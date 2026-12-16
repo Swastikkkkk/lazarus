@@ -16,8 +16,6 @@ Do these things, in this order:
 
 7. Create sonar-project.properties with projectKey Swastikkkkk_lazarus, organization swastikkkkk, sources src, tests test, and sonar.javascript.lcov.reportPaths coverage/lcov.info.
 
-8. Create .github/workflows/ci.yml. On push and pull_request to main it runs: checkout with fetch-depth 0, setup-node 22, npm ci, npm run test:coverage, then the SonarSource sonarqube-scan action using secrets.SONAR_TOKEN. Do not touch the existing tirion.yml workflow.
+8. Do not create or change anything under .github/. The workflow files are written by hand. Do not add secrets. Keep .gitignore and .env.example unchanged.
 
-9. Keep the .gitignore as it is, except add a line for workspace/ at the end. Do not add secrets. Keep .env.example unchanged.
-
-Rules: write only the scaffold described above, no agent logic. Do not add any AI attribution to any file. Do not run git commit or git push; the workflow commits your changes. Before you finish, run npm run build, npm test and npm run test:coverage and confirm they pass. Your final reply should be short: what you built, the test and coverage numbers, and any Omega package that did not exist.
+Rules: write only the scaffold described above, no agent logic, no workflow files. Do not add any AI attribution to any file. Do not run git commit or git push; the workflow commits your changes. Before you finish, run npm run build, npm test and npm run test:coverage and confirm they pass. Your final reply should be short: what you built, the test and coverage numbers, and any Omega package that did not exist.
