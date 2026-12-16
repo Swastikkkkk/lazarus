@@ -67,7 +67,7 @@ Events: `night.started`, `night.resumed`, `triage.vitals`, `plan.ready`, `job.st
 - Omega crew: same laptop, Node 22.18+, plugged in, sleep off.
 - Free models only.
 
-## Build order (each step is one Tirion prompt, see docs/TIRION_PROMPTS.md)
+## Build order (one Tirion prompt per step, logged in docs/TIRION_PROMPTS.md)
 
 1. Scaffold: TypeScript project, state store, JSONL logger, tests, CI with coverage + SonarQube scan
 2. Triage agent: vitals for the patient
@@ -77,3 +77,9 @@ Events: `night.started`, `night.resumed`, `triage.vitals`, `plan.ready`, `job.st
 6. Night runner: the main loop, resume, budgets
 7. Night Nurse: morning report + timeline script
 8. Tests and coverage until this repo's gate is green
+
+## SonarQube Cloud facts (checked Dec 17)
+
+- Organization `swastikkkkk`, projects `Swastikkkkk_lazarus` and `Swastikkkkk_request`.
+- The only gate in the org is the built-in "Sonar way": on new code, A ratings for security, reliability and maintainability, coverage at least 80%, duplication at most 3%, all security hotspots reviewed.
+- Coverage only counts if CI sends an lcov report, so this repo uses the GitHub Actions scanner (automatic analysis must be turned off for CI analysis to run).
