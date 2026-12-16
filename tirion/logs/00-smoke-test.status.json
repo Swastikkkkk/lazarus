@@ -1,1 +1,8 @@
-{"prompt":"00-smoke-test","exit":-1,"note":"failed before Tirion ran","run_id":"49903346918"}
+{
+  "prompt": "tirion/prompts/00-smoke-test.md",
+  "model": "z-ai/glm-5.3-flash",
+  "started": "2026-12-16T21:03:49Z",
+  "finished": "2026-12-16T21:05:53Z",
+  "exit": 0,
+  "run_id": "49904019088"
+}

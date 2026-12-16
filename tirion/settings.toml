@@ -7,3 +7,6 @@ service = "openai_compatible"
 base_url = "https://integrate.api.nvidia.com/v1"
 wire_api = "chat"
 authentication = { primary = { source = "environment", name = "NVIDIA_API_KEY" } }
+
+[update]
+channel = "release"
