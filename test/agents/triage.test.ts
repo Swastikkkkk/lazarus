@@ -1,0 +1,602 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  buildVitals,
+  chooseBuildScript,
+  fetchSonarMetrics,
+  parseAudit,
+  parseOutdated,
+  parseTestOutput,
+  patientCheckoutPath,
+  repoNameFromUrl,
+  runCommand,
+  TRIAGE_STEPS,
+  type CommandOutcome,
+  type CommandRunner,
+} from "../../src/agents/triage.js";
+import { CheckpointStore } from "../../src/state/checkpoint-store.js";
+import { JsonlLogger } from "../../src/log/jsonl-logger.js";
+
+let tmpDir: string;
+let previousOmegaHome: string | undefined;
+
+beforeEach(async () => {
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-triage-"));
+  // Omega's file stores keep their at-rest key in $OMEGA_HOME/store.key; give
+  // each test its own home so the suite never touches (or needs) ~/.omega.
+  previousOmegaHome = process.env.OMEGA_HOME;
+  process.env.OMEGA_HOME = path.join(tmpDir, "omega-home");
+});
+
+afterEach(async () => {
+  if (previousOmegaHome === undefined) {
+    delete process.env.OMEGA_HOME;
+  } else {
+    process.env.OMEGA_HOME = previousOmegaHome;
+  }
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+// -- fixtures ----------------------------------------------------------------
+
+/** npm >= 7 `npm audit --json`: vulnerabilities keyed by package, counts in metadata. */
+const AUDIT_V2_WITH_METADATA = JSON.stringify({
+  vulnerabilities: {
+    "tough-cookie": {
+      name: "tough-cookie",
+      severity: "high",
+      via: [{ source: 1094164, title: "Prototype pollution", severity: "high" }, "form-data"],
+    },
+    "form-data": {
+      name: "form-data",
+      severity: "critical",
+      via: [{ source: 1094165, title: "Unsafe random", severity: "critical" }],
+    },
+    "har-validator": {
+      name: "har-validator",
+      severity: "low",
+      via: ["tough-cookie"],
+    },
+  },
+  metadata: { vulnerabilities: { info: 0, low: 1, moderate: 2, high: 1, critical: 1, total: 5 } },
+});
+
+/** Same shape, no metadata: counts must be computed from the vulnerabilities. */
+const AUDIT_V2_WITHOUT_METADATA = JSON.stringify({
+  vulnerabilities: {
+    "tough-cookie": { severity: "high", via: [{ source: 1, severity: "high" }] },
+    "har-validator": { severity: "low", via: ["tough-cookie"] },
+  },
+});
+
+/** npm 6 legacy `npm audit --json`: advisories keyed by advisory id. */
+const AUDIT_LEGACY = JSON.stringify({
+  advisories: {
+    "100": { module_name: "uuid", severity: "moderate" },
+    "200": { module_name: "hoek", severity: "low" },
+  },
+  metadata: { vulnerabilities: { info: 0, low: 1, moderate: 1, high: 0, critical: 0, total: 2 } },
+});
+
+const OUTDATED_JSON = JSON.stringify({
+  uuid: { current: "3.4.0", wanted: "3.4.0", latest: "11.1.0" },
+  "form-data": { current: "2.5.1", wanted: "2.5.1", latest: "4.0.4" },
+});
+
+const SONAR_MEASURES = {
+  component: {
+    measures: [
+      { metric: "bugs", value: "3" },
+      { metric: "vulnerabilities", value: "1" },
+      { metric: "code_smells", value: "104" },
+      { metric: "security_hotspots", value: "2" },
+      { metric: "coverage", value: "12.5" },
+    ],
+  },
+};
+
+const NIGHT_ENV = {
+  TARGET_REPO_URL: "https://github.com/Swastikkkkk/request.git",
+  TARGET_BRANCH: "master",
+  SONAR_TOKEN: "test-token",
+  SONAR_ORGANIZATION: "test-org",
+  SONAR_PROJECT_KEY_PATIENT: "test-org_request",
+};
+
+const FIXED_NOW = () => new Date("2026-12-19T21:04:11.532Z");
+
+// -- fake runners ------------------------------------------------------------
+
+/** A runner that records every command and answers from a keyed table. */
+function fakeRunner(
+  responses: Record<string, CommandOutcome>,
+  calls: string[] = [],
+): CommandRunner {
+  return async (file, args) => {
+    const key = [file, ...args].join(" ");
+    calls.push(key);
+    const outcome = responses[key];
+    if (outcome === undefined) {
+      throw new Error(`unexpected command: ${key}`);
+    }
+    return outcome;
+  };
+}
+
+const PLAIN_RESPONSES: Record<string, CommandOutcome> = {
+  "npm install": { exitCode: 0, stdout: "", stderr: "" },
+  "npm ci": { exitCode: 0, stdout: "", stderr: "" },
+  "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+  "npm test": { exitCode: 0, stdout: "Tests  3 passed (3)\n", stderr: "" },
+  "npm audit --json": { exitCode: 0, stdout: AUDIT_V2_WITH_METADATA, stderr: "" },
+  "npm outdated --json": { exitCode: 1, stdout: OUTDATED_JSON, stderr: "" },
+};
+
+/** A fetch that records calls and answers from one fixture body. */
+function fakeFetch(body: unknown, status = 200) {
+  const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+  const impl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), init });
+    return new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
+  });
+  return { impl, calls };
+}
+
+async function writePatient(scripts: Record<string, string> | null, withLockfile = false): Promise<string> {
+  const repoPath = path.join(tmpDir, "patient");
+  await fs.mkdir(repoPath, { recursive: true });
+  if (scripts !== null) {
+    await fs.writeFile(path.join(repoPath, "package.json"), JSON.stringify({ name: "patient", scripts }), "utf8");
+  }
+  if (withLockfile) {
+    await fs.writeFile(path.join(repoPath, "package-lock.json"), "{}", "utf8");
+  }
+  return repoPath;
+}
+
+function openCheckpoints() {
+  return CheckpointStore.open({
+    statePath: path.join(tmpDir, "state", "night.json"),
+    runId: "night-test",
+    now: FIXED_NOW,
+    onRecoveryIssue: () => {},
+  });
+}
+
+function openLogger() {
+  return new JsonlLogger({ runsDir: path.join(tmpDir, "runs"), now: FIXED_NOW });
+}
+
+// -- npm audit ---------------------------------------------------------------
+
+describe("parseAudit", () => {
+  it("counts by severity from metadata and lists packages with their own advisories", () => {
+    const result = parseAudit(AUDIT_V2_WITH_METADATA);
+
+    expect(result.counts).toEqual({ info: 0, low: 1, moderate: 2, high: 1, critical: 1 });
+    // har-validator is only vulnerable through tough-cookie: no advisory of its own
+    expect(result.packages).toEqual(["form-data", "tough-cookie"]);
+  });
+
+  it("computes counts from the vulnerabilities when there is no metadata", () => {
+    const result = parseAudit(AUDIT_V2_WITHOUT_METADATA);
+
+    expect(result.counts).toEqual({ info: 0, low: 0, moderate: 0, high: 1, critical: 0 });
+    expect(result.packages).toEqual(["tough-cookie"]);
+  });
+
+  it("reads the npm 6 legacy advisories format", () => {
+    const withMetadata = parseAudit(AUDIT_LEGACY);
+    expect(withMetadata.counts).toEqual({ info: 0, low: 1, moderate: 1, high: 0, critical: 0 });
+    expect(withMetadata.packages).toEqual(["hoek", "uuid"]);
+
+    const withoutMetadata = parseAudit('{"advisories":{"300":{"module_name":"qs","severity":"high"}}}');
+    expect(withoutMetadata.counts).toEqual({ info: 0, low: 0, moderate: 0, high: 1, critical: 0 });
+    expect(withoutMetadata.packages).toEqual(["qs"]);
+  });
+
+  it("treats empty and unparseable output as zero findings", () => {
+    expect(parseAudit("")).toEqual({ counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, packages: [] });
+    expect(parseAudit("npm error lockfile required")).toEqual({
+      counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 },
+      packages: [],
+    });
+    expect(parseAudit("[]")).toEqual({ counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, packages: [] });
+  });
+});
+
+// -- npm outdated ------------------------------------------------------------
+
+describe("parseOutdated", () => {
+  it("counts and names the outdated packages, sorted", () => {
+    const result = parseOutdated(OUTDATED_JSON);
+    expect(result.count).toBe(2);
+    expect(result.names).toEqual(["form-data", "uuid"]);
+  });
+
+  it("treats empty output and {} as nothing outdated", () => {
+    expect(parseOutdated("")).toEqual({ count: 0, names: [] });
+    expect(parseOutdated("{}")).toEqual({ count: 0, names: [] });
+  });
+
+  it("treats unparseable output as nothing outdated", () => {
+    expect(parseOutdated("npm error something")).toEqual({ count: 0, names: [] });
+  });
+});
+
+// -- test output ---------------------------------------------------------------
+
+describe("parseTestOutput", () => {
+  it("reads vitest summaries", () => {
+    expect(parseTestOutput("Test Files  1 failed (1)\n      Tests  2 failed | 10 passed (12)")).toEqual({
+      failed: 2,
+      passed: 10,
+    });
+    expect(parseTestOutput("      Tests  10 passed (10)")).toEqual({ passed: 10, failed: 0 });
+  });
+
+  it("reads jest summaries", () => {
+    expect(parseTestOutput("Tests: 2 failed, 10 passed, 12 total")).toEqual({ failed: 2, passed: 10 });
+    expect(parseTestOutput("Tests: 12 passed, 12 total")).toEqual({ failed: 0, passed: 12 });
+  });
+
+  it("reads TAP and mocha summaries", () => {
+    expect(parseTestOutput("# pass 7\n# fail 1")).toEqual({ passed: 7, failed: 1 });
+    expect(parseTestOutput("12 passing\n1 failing")).toEqual({ passed: 12, failed: 1 });
+    expect(parseTestOutput("3 failures")).toEqual({ passed: 0, failed: 3 });
+  });
+
+  it("returns undefined when no summary is recognized", () => {
+    expect(parseTestOutput("all output, no totals")).toBeUndefined();
+  });
+});
+
+// -- runCommand (real subprocess, no network) ---------------------------------
+
+describe("runCommand", () => {
+  it("captures a non-zero exit as a result, not an error", async () => {
+    const outcome = await runCommand("node", ["-e", "process.exit(3)"], tmpDir);
+    expect(outcome.exitCode).toBe(3);
+  });
+
+  it("captures stdout and a zero exit", async () => {
+    const outcome = await runCommand("node", ["-e", "process.stdout.write('hi')"], tmpDir);
+    expect(outcome).toEqual({ exitCode: 0, stdout: "hi", stderr: "" });
+  });
+
+  it("reports a command that never ran as exitCode null", async () => {
+    const outcome = await runCommand("definitely-not-a-real-binary-xyz", [], tmpDir);
+    expect(outcome.exitCode).toBeNull();
+    expect(outcome.stderr).toMatch(/ENOENT/);
+  });
+
+  it("never interprets shell metacharacters", async () => {
+    const outcome = await runCommand(
+      "node",
+      ["-e", "process.stdout.write(process.argv.slice(1).join(' '))", "a;b", "`pwd`", "$HOME"],
+      tmpDir,
+    );
+    expect(outcome.stdout).toBe("a;b `pwd` $HOME");
+  });
+});
+
+// -- SonarQube Cloud ----------------------------------------------------------
+
+describe("fetchSonarMetrics", () => {
+  it("reads the measures from the SonarQube Cloud web API", async () => {
+    const { impl, calls } = fakeFetch(SONAR_MEASURES);
+    const result = await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: impl, baseUrl: "https://sonar.test/" });
+
+    expect(result).toEqual({
+      status: "ok",
+      metrics: { bugs: 3, vulnerabilities: 1, codeSmells: 104, securityHotspots: 2, coverage: 12.5 },
+    });
+    expect(calls).toHaveLength(1);
+    const url = new URL(calls[0].url);
+    expect(url.origin).toBe("https://sonar.test");
+    expect(url.pathname).toBe("/api/measures/component");
+    expect(url.searchParams.get("component")).toBe("test-org_request");
+    expect(url.searchParams.get("organization")).toBe("test-org");
+    expect(url.searchParams.get("metricKeys")).toBe("bugs,vulnerabilities,code_smells,security_hotspots,coverage");
+    expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
+  });
+
+  it("records missing SonarQube configuration as a missing value, not a failure", async () => {
+    const { impl } = fakeFetch(SONAR_MEASURES);
+
+    const all = await fetchSonarMetrics({}, { fetchImpl: impl });
+    expect(all).toEqual({ status: "missing_config", missing: ["SONAR_TOKEN", "SONAR_ORGANIZATION", "SONAR_PROJECT_KEY_PATIENT"] });
+
+    const partial = await fetchSonarMetrics(
+      { SONAR_TOKEN: "t", SONAR_ORGANIZATION: "o" },
+      { fetchImpl: impl },
+    );
+    expect(partial).toEqual({ status: "missing_config", missing: ["SONAR_PROJECT_KEY_PATIENT"] });
+    expect(impl).not.toHaveBeenCalled();
+  });
+
+  it("records an HTTP error and a network failure as errors", async () => {
+    const failing = fakeFetch("nope", 404);
+    expect(await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: failing.impl })).toEqual({
+      status: "error",
+      error: "SonarQube measures request failed with HTTP 404",
+    });
+
+    const throwing = vi.fn(async () => {
+      throw new Error("connection refused");
+    });
+    expect(await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: throwing })).toEqual({
+      status: "error",
+      error: "connection refused",
+    });
+  });
+
+  it("records a response without measures and blank values honestly", async () => {
+    const noMeasures = fakeFetch({ errors: [{ msg: "not found" }] });
+    expect(await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: noMeasures.impl })).toEqual({
+      status: "error",
+      error: "SonarQube response had no component.measures array",
+    });
+
+    const blankCoverage = fakeFetch({
+      component: { measures: [{ metric: "bugs", value: "0" }, { metric: "coverage" }] },
+    });
+    expect(await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: blankCoverage.impl })).toEqual({
+      status: "ok",
+      metrics: { bugs: 0, vulnerabilities: null, codeSmells: null, securityHotspots: null, coverage: null },
+    });
+  });
+});
+
+// -- build script choice -------------------------------------------------------
+
+describe("chooseBuildScript", () => {
+  it("prefers npm run build", async () => {
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    expect(await chooseBuildScript(repoPath)).toEqual({ name: "build" });
+  });
+
+  it("falls back to the first script that is not a pre/post hook", async () => {
+    const repoPath = await writePatient({ pretest: "x", prepare: "y", test: "z" });
+    expect(await chooseBuildScript(repoPath)).toEqual({ name: "prepare", note: "no build script; fell back to npm run prepare" });
+  });
+
+  it("records why no build could run", async () => {
+    const noPkg = await writePatient(null);
+    expect((await chooseBuildScript(noPkg)).note).toMatch(/no readable package\.json/);
+
+    const badJson = path.join(tmpDir, "badjson");
+    await fs.mkdir(badJson);
+    await fs.writeFile(path.join(badJson, "package.json"), "{oops", "utf8");
+    expect((await chooseBuildScript(badJson)).note).toMatch(/not valid JSON/);
+
+    const noScripts = await writePatient(null);
+    await fs.writeFile(path.join(noScripts, "package.json"), JSON.stringify({ name: "patient" }), "utf8");
+    expect((await chooseBuildScript(noScripts)).note).toMatch(/no scripts/);
+
+    const emptyScripts = await writePatient({});
+    expect((await chooseBuildScript(emptyScripts)).note).toMatch(/no runnable scripts/);
+  });
+});
+
+// -- buildVitals ---------------------------------------------------------------
+
+describe("buildVitals", () => {
+  it("runs every step, logs events and checkpoints them, and records the vitals", async () => {
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    const calls: string[] = [];
+    const runner = fakeRunner(PLAIN_RESPONSES, calls);
+    const { impl: fetchImpl, calls: fetchCalls } = fakeFetch(SONAR_MEASURES);
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      logger,
+      checkpoints,
+      runner,
+      sonar: { fetchImpl, baseUrl: "https://sonar.test" },
+      now: FIXED_NOW,
+    });
+
+    expect(vitals.patient).toEqual({
+      repoUrl: NIGHT_ENV.TARGET_REPO_URL,
+      branch: NIGHT_ENV.TARGET_BRANCH,
+      repoPath,
+    });
+    // no lockfile in the checkout: npm install, not npm ci
+    expect(vitals.install).toEqual({ command: "npm install", exitCode: 0, ok: true });
+    expect(vitals.build).toMatchObject({ command: "npm run build", exitCode: 0, ok: true, outputTail: "built" });
+    expect(vitals.tests).toEqual({ command: "npm test", exitCode: 0, passed: 3, failed: 0, parsed: true });
+    expect(vitals.audit.counts).toEqual({ info: 0, low: 1, moderate: 2, high: 1, critical: 1 });
+    expect(vitals.audit.packages).toEqual(["form-data", "tough-cookie"]);
+    expect(vitals.outdated).toEqual({ count: 2, names: ["form-data", "uuid"] });
+    expect(vitals.sonar).toEqual({
+      status: "ok",
+      metrics: { bugs: 3, vulnerabilities: 1, codeSmells: 104, securityHotspots: 2, coverage: 12.5 },
+    });
+    expect(vitals.recordedAt).toBe("2026-12-19T21:04:11.532Z");
+    expect(calls).toEqual([
+      "npm install",
+      "npm run build",
+      "npm test",
+      "npm audit --json",
+      "npm outdated --json",
+    ]);
+    expect(fetchCalls).toHaveLength(1);
+
+    const records = await checkpoints.load();
+    expect(records.map((r) => `${r.jobId}:${r.step}:${r.status}`)).toEqual(
+      TRIAGE_STEPS.map((step) => `triage:${step}:done`),
+    );
+
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    const events = jsonl.trim().split("\n").map((line) => JSON.parse(line) as { event: string });
+    expect(events.at(-1)?.event).toBe("triage.vitals");
+    for (const step of TRIAGE_STEPS) {
+      expect(events.filter((e) => e.event === "triage.step.started" && (e as { detail?: { step?: string } }).detail?.step === step)).toHaveLength(1);
+      expect(events.filter((e) => e.event === "triage.step.finished" && (e as { detail?: { step?: string } }).detail?.step === step)).toHaveLength(1);
+    }
+  });
+
+  it("uses npm ci when the checkout has a lockfile", async () => {
+    const repoPath = await writePatient({ build: "true" }, true);
+    const calls: string[] = [];
+    const runner = fakeRunner(PLAIN_RESPONSES, calls);
+
+    const vitals = await buildVitals({
+      repoPath,
+      config: { targetRepoUrl: "https://github.com/Swastikkkkk/request.git", targetBranch: "master" },
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+      env: NIGHT_ENV,
+    });
+
+    expect(vitals.install.command).toBe("npm ci");
+    expect(calls[0]).toBe("npm ci");
+  });
+
+  it("resumes without redoing finished steps: results come from the checkpoints", async () => {
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    const checkpoints = await openCheckpoints();
+    const { impl: fetchImpl, calls: fetchCalls } = fakeFetch(SONAR_MEASURES);
+
+    const first = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      checkpoints,
+      runner: fakeRunner(PLAIN_RESPONSES),
+      sonar: { fetchImpl, baseUrl: "https://sonar.test" },
+      now: FIXED_NOW,
+    });
+
+    // A fresh store instance over the same file, like a restarted night.
+    const resumed = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      checkpoints: await openCheckpoints(),
+      runner: fakeRunner({}), // every call would fail: nothing may be redone
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl, baseUrl: "https://sonar.test" },
+      now: FIXED_NOW,
+    });
+
+    expect(resumed.install).toEqual(first.install);
+    expect(resumed.build).toEqual(first.build);
+    expect(resumed.tests).toEqual(first.tests);
+    expect(resumed.audit).toEqual(first.audit);
+    expect(resumed.outdated).toEqual(first.outdated);
+    expect(resumed.sonar).toEqual(first.sonar);
+    expect(fetchCalls).toHaveLength(1); // only the first run fetched
+  });
+
+  it("resumes at the next unfinished step after a crash in the middle", async () => {
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "install", "done", undefined, {
+      command: "npm ci",
+      exitCode: 0,
+      ok: true,
+    });
+    await checkpoints.markStep("triage", "build", "done", undefined, {
+      command: "npm run build",
+      exitCode: 0,
+      ok: true,
+      outputTail: "built earlier",
+    });
+    const calls: string[] = [];
+    const runner = fakeRunner(PLAIN_RESPONSES, calls);
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      checkpoints,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+
+    expect(calls).toEqual(["npm test", "npm audit --json", "npm outdated --json"]);
+    expect(vitals.install.command).toBe("npm ci");
+    expect(vitals.build.outputTail).toBe("built earlier");
+  });
+
+  it("marks a step failed when its work throws, and reruns it on the next night", async () => {
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const responses: Record<string, CommandOutcome> = { ...PLAIN_RESPONSES };
+    // The tests step explodes: an unexpected error, not just a non-zero exit.
+    const runner: CommandRunner = async (file, args) => {
+      const key = [file, ...args].join(" ");
+      if (key === "npm test") {
+        throw new Error("test runner exploded");
+      }
+      const outcome = responses[key];
+      if (outcome === undefined) {
+        throw new Error(`unexpected command: ${key}`);
+      }
+      return outcome;
+    };
+
+    await expect(
+      buildVitals({
+        repoPath,
+        env: NIGHT_ENV,
+        logger,
+        checkpoints,
+        runner,
+        sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+      }),
+    ).rejects.toThrow("test runner exploded");
+
+    const failed = (await checkpoints.load()).find((r) => r.step === "tests");
+    expect(failed).toMatchObject({ jobId: "triage", status: "failed" });
+
+    // The next night reruns the failed step (and nothing before it).
+    const calls: string[] = [];
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      logger,
+      checkpoints,
+      runner: fakeRunner(PLAIN_RESPONSES, calls),
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+    expect(calls).toEqual(["npm test", "npm audit --json", "npm outdated --json"]);
+    expect(vitals.tests).toEqual({ command: "npm test", exitCode: 0, passed: 3, failed: 0, parsed: true });
+  });
+
+  it("records an unparseable test output via the exit status", async () => {
+    const repoPath = await writePatient({ build: "true" });
+    const runner = fakeRunner({
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "", stderr: "" },
+      "npm test": { exitCode: 1, stdout: "no totals here", stderr: "" },
+      "npm audit --json": { exitCode: 0, stdout: "", stderr: "" },
+      "npm outdated --json": { exitCode: 0, stdout: "", stderr: "" },
+    });
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+    expect(vitals.tests).toEqual({ command: "npm test", exitCode: 1, passed: null, failed: 1, parsed: false });
+  });
+});
+
+// -- checkout path -------------------------------------------------------------
+
+describe("patientCheckoutPath", () => {
+  it("derives the path from the configured repo URL, never hardcoded", () => {
+    const config = { targetRepoUrl: "https://github.com/Swastikkkkk/request.git", targetBranch: "master" };
+    expect(patientCheckoutPath(config)).toBe(path.join("workspace", "target", "request"));
+    expect(repoNameFromUrl(config.targetRepoUrl)).toBe("request");
+    expect(repoNameFromUrl("git@github.com:Swastikkkkk/request")).toBe("request");
+    expect(repoNameFromUrl("https://github.com/Swastikkkkk/lazarus/")).toBe("lazarus");
+  });
+});

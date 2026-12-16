@@ -1,0 +1,683 @@
+import { execFile } from "node:child_process";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { loadConfig, type LazarusConfig } from "../config.js";
+import { JsonlLogger } from "../log/jsonl-logger.js";
+import { CheckpointStore, type CheckpointRecord } from "../state/checkpoint-store.js";
+
+/**
+ * Triage admits the patient: it runs the build, the tests, npm audit, npm
+ * outdated and reads the SonarQube Cloud measures of the patient project, and
+ * records the vitals. Every command and fetch goes through an injected runner,
+ * so the parsing logic can be tested without a network or a real patient.
+ *
+ * Each step writes an event to the JSONL logger and a checkpoint through the
+ * CheckpointStore (Omega's durable run store): a crash in the middle resumes
+ * at the next unfinished step and does not redo finished ones.
+ */
+
+export const TRIAGE_JOB = "triage";
+
+/** The steps of one triage admission, in the order they run. */
+export const TRIAGE_STEPS = ["install", "build", "tests", "audit", "outdated", "sonar"] as const;
+export type TriageStep = (typeof TRIAGE_STEPS)[number];
+
+/** How much command output a vitals record keeps (checkpoints hold it on disk). */
+const OUTPUT_TAIL_CHARS = 2000;
+
+/** One command's outcome. exitCode is null when the command never ran (ENOENT, EACCES...). */
+export interface CommandOutcome {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** Injected command runner: how buildVitals runs every command. */
+export type CommandRunner = (file: string, args: readonly string[], cwd: string) => Promise<CommandOutcome>;
+
+/**
+ * Runs one command with node:child_process execFile, no shell. A non-zero
+ * exit is a result, not an exception: the vitals must record it.
+ */
+export function runCommand(file: string, args: readonly string[], cwd: string): Promise<CommandOutcome> {
+  return new Promise((resolve) => {
+    execFile(
+      file,
+      [...args],
+      { cwd, shell: false, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error === undefined || error === null) {
+          resolve({ exitCode: 0, stdout, stderr });
+          return;
+        }
+        const code = (error as NodeJS.ErrnoException & { code?: unknown }).code;
+        const ran = typeof code === "number";
+        resolve({
+          // null: the process never ran (ENOENT, EACCES, ...); its message is the only evidence.
+          exitCode: ran ? code : null,
+          stdout: typeof stdout === "string" ? stdout : "",
+          stderr: ran ? (typeof stderr === "string" ? stderr : "") : `${error.message}\n`,
+        });
+      },
+    );
+  });
+}
+
+/** Where the patient's checkout lives inside the workspace, derived from config, never hardcoded. */
+export function patientCheckoutPath(config: LazarusConfig, workspaceDir = "workspace"): string {
+  return path.join(workspaceDir, "target", repoNameFromUrl(config.targetRepoUrl));
+}
+
+/** The repo name from a git URL (https or scp-like), without its .git suffix. */
+export function repoNameFromUrl(url: string): string {
+  const withoutGit = url.trim().replace(/\.git\/?$/i, "");
+  const last = withoutGit.split(/[\\/:]/).filter((part) => part !== "").pop();
+  return last ?? "patient";
+}
+
+// ---------------------------------------------------------------------------
+// npm audit
+// ---------------------------------------------------------------------------
+
+export type Severity = "info" | "low" | "moderate" | "high" | "critical";
+
+const SEVERITIES: readonly Severity[] = ["info", "low", "moderate", "high", "critical"];
+
+export interface AuditCounts {
+  info: number;
+  low: number;
+  moderate: number;
+  high: number;
+  critical: number;
+}
+
+export interface AuditResult {
+  /** Vulnerability counts by severity. */
+  counts: AuditCounts;
+  /** Package names that carry advisories of their own, sorted. */
+  packages: string[];
+}
+
+/**
+ * Parses `npm audit --json` output. Handles npm >= 7 (vulnerabilities keyed by
+ * package name, counts in metadata.vulnerabilities) and the npm 6 legacy
+ * format (advisories keyed by advisory id). Empty or unparseable output is
+ * zero findings, not an error.
+ */
+export function parseAudit(raw: string): AuditResult {
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    return { counts: zeroCounts(), packages: [] };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return { counts: zeroCounts(), packages: [] };
+  }
+  if (typeof parsed !== "object" || parsed === null) {
+    return { counts: zeroCounts(), packages: [] };
+  }
+  const body = parsed as Record<string, unknown>;
+  const precounted = metadataCounts(body.metadata);
+
+  const vulnerabilities = body.vulnerabilities;
+  if (isPlainObject(vulnerabilities)) {
+    return auditFromVulnerabilities(vulnerabilities, precounted);
+  }
+  const advisories = body.advisories;
+  if (isPlainObject(advisories)) {
+    return auditFromAdvisories(advisories, precounted);
+  }
+  return { counts: zeroCounts(), packages: [] };
+}
+
+function auditFromVulnerabilities(
+  vulnerabilities: Record<string, unknown>,
+  precounted: AuditCounts | null,
+): AuditResult {
+  const counts = precounted ?? zeroCounts();
+  const packages: string[] = [];
+  for (const [name, entry] of Object.entries(vulnerabilities)) {
+    if (!isPlainObject(entry)) {
+      continue;
+    }
+    // A string `via` names a dependency the package is vulnerable through; an
+    // object `via` is an advisory against this package itself.
+    const via = entry.via;
+    const hasOwnAdvisory = Array.isArray(via) && via.some((v) => typeof v === "object" && v !== null);
+    if (!hasOwnAdvisory) {
+      continue;
+    }
+    packages.push(name);
+    if (precounted === null) {
+      const severity = asSeverity(entry.severity);
+      if (severity !== undefined) {
+        counts[severity] += 1;
+      }
+    }
+  }
+  return { counts, packages: packages.sort(compareStrings) };
+}
+
+function auditFromAdvisories(
+  advisories: Record<string, unknown>,
+  precounted: AuditCounts | null,
+): AuditResult {
+  const counts = precounted ?? zeroCounts();
+  const packages: string[] = [];
+  for (const entry of Object.values(advisories)) {
+    if (!isPlainObject(entry)) {
+      continue;
+    }
+    const name = entry.module_name;
+    if (typeof name !== "string" || name === "") {
+      continue;
+    }
+    packages.push(name);
+    if (precounted === null) {
+      const severity = asSeverity(entry.severity);
+      if (severity !== undefined) {
+        counts[severity] += 1;
+      }
+    }
+  }
+  return { counts, packages: packages.sort(compareStrings) };
+}
+
+/** npm puts severity totals in metadata.vulnerabilities; prefer them when present. */
+function metadataCounts(metadata: unknown): AuditCounts | null {
+  if (!isPlainObject(metadata) || !isPlainObject(metadata.vulnerabilities)) {
+    return null;
+  }
+  const counts = zeroCounts();
+  let sawAny = false;
+  for (const severity of SEVERITIES) {
+    const value = (metadata.vulnerabilities as Record<string, unknown>)[severity];
+    if (typeof value === "number" && Number.isFinite(value)) {
+      counts[severity] = value;
+      sawAny = true;
+    }
+  }
+  return sawAny ? counts : null;
+}
+
+function asSeverity(value: unknown): Severity | undefined {
+  return SEVERITIES.find((severity) => severity === value);
+}
+
+function zeroCounts(): AuditCounts {
+  return { info: 0, low: 0, moderate: 0, high: 0, critical: 0 };
+}
+
+// ---------------------------------------------------------------------------
+// npm outdated
+// ---------------------------------------------------------------------------
+
+export interface OutdatedResult {
+  count: number;
+  /** Outdated package names, sorted. */
+  names: string[];
+}
+
+/**
+ * Parses `npm outdated --json` output: a map of package name to info. Empty
+ * output means nothing is outdated (npm prints nothing when all is current).
+ */
+export function parseOutdated(raw: string): OutdatedResult {
+  const trimmed = raw.trim();
+  if (trimmed === "" || trimmed === "{}") {
+    return { count: 0, names: [] };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return { count: 0, names: [] };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return { count: 0, names: [] };
+  }
+  const names = Object.keys(parsed).sort(compareStrings);
+  return { count: names.length, names };
+}
+
+// ---------------------------------------------------------------------------
+// test output
+// ---------------------------------------------------------------------------
+
+export interface TestCounts {
+  passed: number | null;
+  failed: number | null;
+}
+
+/**
+ * Recognizes test totals from the common runners' summary lines (vitest,
+ * jest, TAP/#-style, mocha). Returns undefined when nothing is recognized.
+ */
+export function parseTestOutput(output: string): TestCounts | undefined {
+  // vitest: "Tests  2 failed | 10 passed (12)" / "Tests  10 passed (10)"
+  const both = /Tests?\s+(\d+)\s+failed\s*\|\s*(\d+)\s+passed/.exec(output);
+  if (both !== null) {
+    return { failed: toInt(both[1]), passed: toInt(both[2]) };
+  }
+  const passedOnly = /Tests?\s+(\d+)\s+passed/.exec(output);
+  if (passedOnly !== null) {
+    return { passed: toInt(passedOnly[1]), failed: 0 };
+  }
+  // jest: "Tests: 2 failed, 10 passed, 12 total"
+  const jest = /Tests:\s*(?:(\d+)\s+failed)?(?:,\s*)?(?:(\d+)\s+passed)?/.exec(output);
+  if (jest !== null && (jest[1] !== undefined || jest[2] !== undefined)) {
+    return {
+      failed: jest[1] !== undefined ? toInt(jest[1]) : 0,
+      passed: jest[2] !== undefined ? toInt(jest[2]) : 0,
+    };
+  }
+  // TAP / node --test: "# pass 7" / "# fail 1"
+  const tapPass = /#\s+pass\s+(\d+)/.exec(output);
+  const tapFail = /#\s+fail(?:ed)?\s+(\d+)/.exec(output);
+  if (tapPass !== null || tapFail !== null) {
+    return {
+      passed: tapPass !== null ? toInt(tapPass[1]) : 0,
+      failed: tapFail !== null ? toInt(tapFail[1]) : 0,
+    };
+  }
+  // mocha: "12 passing" / "1 failing"
+  const mochaPass = /(\d+)\s+passing/.exec(output);
+  const mochaFail = /(\d+)\s+(?:failing|failures)/.exec(output);
+  if (mochaPass !== null || mochaFail !== null) {
+    return {
+      passed: mochaPass !== null ? toInt(mochaPass[1]) : 0,
+      failed: mochaFail !== null ? toInt(mochaFail[1]) : 0,
+    };
+  }
+  return undefined;
+}
+
+function toInt(text: string): number {
+  return Number.parseInt(text, 10);
+}
+
+// ---------------------------------------------------------------------------
+// SonarQube Cloud
+// ---------------------------------------------------------------------------
+
+export interface SonarMetrics {
+  bugs: number | null;
+  vulnerabilities: number | null;
+  codeSmells: number | null;
+  securityHotspots: number | null;
+  coverage: number | null;
+}
+
+export type SonarResult =
+  | { status: "ok"; metrics: SonarMetrics }
+  | { status: "missing_config"; missing: string[] }
+  | { status: "error"; error: string };
+
+const SONAR_METRIC_KEYS: readonly string[] = [
+  "bugs",
+  "vulnerabilities",
+  "code_smells",
+  "security_hotspots",
+  "coverage",
+];
+
+const SONAR_METRIC_FIELD: Record<string, keyof SonarMetrics> = {
+  bugs: "bugs",
+  vulnerabilities: "vulnerabilities",
+  code_smells: "codeSmells",
+  security_hotspots: "securityHotspots",
+  coverage: "coverage",
+};
+
+const SONAR_ENV_VARS: readonly string[] = ["SONAR_TOKEN", "SONAR_ORGANIZATION", "SONAR_PROJECT_KEY_PATIENT"];
+
+export interface FetchSonarOptions {
+  fetchImpl?: typeof fetch;
+  /** SonarQube Cloud by default. */
+  baseUrl?: string;
+}
+
+/**
+ * Reads the patient project's measures from the SonarQube Cloud web API.
+ * Credentials and the project key come from the environment (never
+ * hardcoded); missing ones are a missing value in the vitals, not a failure.
+ */
+export async function fetchSonarMetrics(
+  env: NodeJS.ProcessEnv = process.env,
+  options: FetchSonarOptions = {},
+): Promise<SonarResult> {
+  const missing = SONAR_ENV_VARS.filter((name) => env[name]?.trim() === undefined || env[name]?.trim() === "");
+  if (missing.length > 0) {
+    return { status: "missing_config", missing };
+  }
+
+  const baseUrl = (options.baseUrl ?? "https://sonarcloud.io").replace(/\/+$/, "");
+  const url =
+    `${baseUrl}/api/measures/component` +
+    `?component=${encodeURIComponent(env.SONAR_PROJECT_KEY_PATIENT!.trim())}` +
+    `&metricKeys=${SONAR_METRIC_KEYS.join(",")}` +
+    `&organization=${encodeURIComponent(env.SONAR_ORGANIZATION!.trim())}`;
+
+  const doFetch = options.fetchImpl ?? fetch;
+  let response: Response;
+  try {
+    response = await doFetch(url, {
+      headers: { Authorization: `Bearer ${env.SONAR_TOKEN!.trim()}` },
+    });
+  } catch (err) {
+    return { status: "error", error: describe(err) };
+  }
+  if (!response.ok) {
+    return { status: "error", error: `SonarQube measures request failed with HTTP ${response.status}` };
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (err) {
+    return { status: "error", error: `SonarQube response was not JSON: ${describe(err)}` };
+  }
+  const measures = (body as { component?: { measures?: unknown } } | null)?.component?.measures;
+  if (!Array.isArray(measures)) {
+    return { status: "error", error: "SonarQube response had no component.measures array" };
+  }
+  const metrics: SonarMetrics = {
+    bugs: null,
+    vulnerabilities: null,
+    codeSmells: null,
+    securityHotspots: null,
+    coverage: null,
+  };
+  for (const entry of measures) {
+    if (typeof entry !== "object" || entry === null) {
+      continue;
+    }
+    const { metric, value } = entry as { metric?: unknown; value?: unknown };
+    const field = typeof metric === "string" ? SONAR_METRIC_FIELD[metric] : undefined;
+    if (field === undefined || typeof value !== "string" || value.trim() === "") {
+      continue;
+    }
+    const number = Number(value);
+    if (Number.isFinite(number)) {
+      metrics[field] = number;
+    }
+  }
+  return { status: "ok", metrics };
+}
+
+// ---------------------------------------------------------------------------
+// vitals
+// ---------------------------------------------------------------------------
+
+export interface InstallResult {
+  command: string;
+  exitCode: number | null;
+  ok: boolean;
+}
+
+export interface VitalsBuildResult {
+  /** The command that ran, or null when no build could be run. */
+  command: string | null;
+  exitCode: number | null;
+  ok: boolean;
+  /** Why no build ran, or that a fallback script was used. */
+  note?: string;
+  /** Last OUTPUT_TAIL_CHARS of combined output. */
+  outputTail?: string;
+}
+
+export interface VitalsTestResult {
+  command: string;
+  exitCode: number | null;
+  passed: number | null;
+  failed: number | null;
+  /** True when the counts were parsed from the output; false means the exit status decided. */
+  parsed: boolean;
+}
+
+export interface PatientVitals {
+  patient: { repoUrl: string; branch: string; repoPath: string };
+  install: InstallResult;
+  build: VitalsBuildResult;
+  tests: VitalsTestResult;
+  audit: AuditResult;
+  outdated: OutdatedResult;
+  sonar: SonarResult;
+  recordedAt: string;
+}
+
+export interface BuildVitalsOptions {
+  /** Checkout of the patient inside workspace/target. */
+  repoPath: string;
+  /** Defaults to loadConfig(env ?? process.env). */
+  config?: LazarusConfig;
+  logger?: JsonlLogger;
+  checkpoints?: CheckpointStore;
+  /** Injected command runner; defaults to runCommand (execFile, no shell). */
+  runner?: CommandRunner;
+  /** Environment for the config and the SonarQube variables. Defaults to process.env. */
+  env?: NodeJS.ProcessEnv;
+  sonar?: FetchSonarOptions;
+  now?: () => Date;
+}
+
+/**
+ * Admits the patient: runs every triage step (skipping the ones already done
+ * in the checkpoint store), logs each step, and returns the vitals.
+ */
+export async function buildVitals(options: BuildVitalsOptions): Promise<PatientVitals> {
+  const runner = options.runner ?? runCommand;
+  const config = options.config ?? loadConfig(options.env ?? process.env);
+  const now = options.now ?? (() => new Date());
+  const repoPath = path.resolve(options.repoPath);
+
+  const records = new Map<string, CheckpointRecord>();
+  if (options.checkpoints !== undefined) {
+    for (const record of await options.checkpoints.load()) {
+      records.set(`${record.jobId}:${record.step}`, record);
+    }
+  }
+
+  const install = await step("install", options, records, async () => {
+    const hasLockfile = await fileExists(path.join(repoPath, "package-lock.json"));
+    const args = hasLockfile ? ["ci"] : ["install"];
+    const outcome = await runner("npm", args, repoPath);
+    const result: InstallResult = {
+      command: `npm ${args[0]}`,
+      exitCode: outcome.exitCode,
+      ok: outcome.exitCode === 0,
+    };
+    return result;
+  });
+
+  const build = await step("build", options, records, async () => {
+    const chosen = await chooseBuildScript(repoPath);
+    if (chosen.name === null) {
+      const result: VitalsBuildResult = { command: null, exitCode: null, ok: false, note: chosen.note };
+      return result;
+    }
+    const outcome = await runner("npm", ["run", chosen.name], repoPath);
+    const result: VitalsBuildResult = {
+      command: `npm run ${chosen.name}`,
+      exitCode: outcome.exitCode,
+      ok: outcome.exitCode === 0,
+      ...(chosen.note !== undefined ? { note: chosen.note } : {}),
+      outputTail: tail(`${outcome.stdout}\n${outcome.stderr}`),
+    };
+    return result;
+  });
+
+  const tests = await step("tests", options, records, async () => {
+    const outcome = await runner("npm", ["test"], repoPath);
+    const counts = parseTestOutput(`${outcome.stdout}\n${outcome.stderr}`);
+    const result: VitalsTestResult =
+      counts !== undefined
+        ? {
+            command: "npm test",
+            exitCode: outcome.exitCode,
+            passed: counts.passed,
+            failed: counts.failed,
+            parsed: true,
+          }
+        : {
+            // The output was unparseable: the exit status decides, one failure at least.
+            command: "npm test",
+            exitCode: outcome.exitCode,
+            passed: null,
+            failed: outcome.exitCode === 0 ? 0 : 1,
+            parsed: false,
+          };
+    return result;
+  });
+
+  const audit = await step("audit", options, records, async () => {
+    const outcome = await runner("npm", ["audit", "--json"], repoPath);
+    return parseAudit(outcome.stdout);
+  });
+
+  const outdated = await step("outdated", options, records, async () => {
+    const outcome = await runner("npm", ["outdated", "--json"], repoPath);
+    return parseOutdated(outcome.stdout);
+  });
+
+  const sonar = await step("sonar", options, records, async () => {
+    return fetchSonarMetrics(options.env ?? process.env, options.sonar);
+  });
+
+  const vitals: PatientVitals = {
+    patient: { repoUrl: config.targetRepoUrl, branch: config.targetBranch, repoPath },
+    install,
+    build,
+    tests,
+    audit,
+    outdated,
+    sonar,
+    recordedAt: now().toISOString(),
+  };
+  await options.logger?.log({ agent: "triage", event: "triage.vitals", job: TRIAGE_JOB, detail: vitals });
+  return vitals;
+}
+
+/** The build script to run: npm run build, or the first runnable script if there is none. */
+export interface BuildScript {
+  name: string | null;
+  note?: string;
+}
+
+export async function chooseBuildScript(repoPath: string): Promise<BuildScript> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(path.join(repoPath, "package.json"), "utf8");
+  } catch (err) {
+    return { name: null, note: `no readable package.json (${describe(err)})` };
+  }
+  let pkg: unknown;
+  try {
+    pkg = JSON.parse(raw);
+  } catch (err) {
+    return { name: null, note: `package.json is not valid JSON (${describe(err)})` };
+  }
+  const scripts = (pkg as { scripts?: unknown } | null)?.scripts;
+  if (!isPlainObject(scripts)) {
+    return { name: null, note: "package.json has no scripts" };
+  }
+  if (typeof scripts.build === "string" && scripts.build.trim() !== "") {
+    return { name: "build" };
+  }
+  for (const name of Object.keys(scripts)) {
+    if (isHookOfAnotherScript(name, scripts)) {
+      continue; // a hook of another script, not runnable on its own
+    }
+    if (typeof scripts[name] === "string" && scripts[name].trim() !== "") {
+      return { name, note: `no build script; fell back to npm run ${name}` };
+    }
+  }
+  return { name: null, note: "package.json has no runnable scripts" };
+}
+
+/** A script is a pre/post hook only when the script it hooks exists (prepare is not pre + pare). */
+function isHookOfAnotherScript(name: string, scripts: Record<string, unknown>): boolean {
+  if (name.startsWith("pre") && name.length > 3 && name.slice(3) in scripts) {
+    return true;
+  }
+  return name.startsWith("post") && name.length > 4 && name.slice(4) in scripts;
+}
+
+/**
+ * One triage step: skip it when the checkpoint says it finished (reusing its
+ * recorded result), otherwise mark it running, run it, and mark it done with
+ * its result. An unexpected error marks the step failed and rethrows, so a
+ * restart resumes at this step.
+ */
+async function step<T>(
+  name: TriageStep,
+  options: BuildVitalsOptions,
+  records: Map<string, CheckpointRecord>,
+  run: () => Promise<T>,
+): Promise<T> {
+  const previous = records.get(`${TRIAGE_JOB}:${name}`);
+  if (previous?.status === "done" && previous.detail !== undefined) {
+    await options.logger?.log({
+      agent: "triage",
+      event: "triage.step.skipped",
+      job: TRIAGE_JOB,
+      detail: { step: name },
+    });
+    return previous.detail as T;
+  }
+  await options.logger?.log({
+    agent: "triage",
+    event: "triage.step.started",
+    job: TRIAGE_JOB,
+    detail: { step: name },
+  });
+  try {
+    await options.checkpoints?.markStep(TRIAGE_JOB, name, "running");
+    const result = await run();
+    await options.checkpoints?.markStep(TRIAGE_JOB, name, "done", undefined, result);
+    await options.logger?.log({
+      agent: "triage",
+      event: "triage.step.finished",
+      job: TRIAGE_JOB,
+      detail: { step: name },
+    });
+    return result;
+  } catch (err) {
+    const error = describe(err);
+    await options.checkpoints?.markStep(TRIAGE_JOB, name, "failed", undefined, { error });
+    await options.logger?.log({
+      agent: "triage",
+      event: "triage.step.failed",
+      job: TRIAGE_JOB,
+      detail: { step: name, error },
+    });
+    throw err;
+  }
+}
+
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    await fs.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function tail(text: string): string {
+  const trimmed = text.trimEnd();
+  return trimmed.length <= OUTPUT_TAIL_CHARS ? trimmed : `…${trimmed.slice(-OUTPUT_TAIL_CHARS)}`;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function describe(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}

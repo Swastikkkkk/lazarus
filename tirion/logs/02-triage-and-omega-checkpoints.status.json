@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/02-triage-and-omega-checkpoints.md",
+  "model": "z-ai/glm-5.3-flash",
+  "started": "2026-12-16T22:12:42Z",
+  "finished": "2026-12-16T22:29:10Z",
+  "exit": 0,
+  "run_id": "49917822917"
+}

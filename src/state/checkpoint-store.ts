@@ -1,55 +1,104 @@
-import { promises as fs } from "node:fs";
+import {
+  FileWorkflowRunStore,
+  type AgentWorkflow,
+  type AgentWorkflowRunInput,
+  type AgentWorkflowRunOutput,
+  type AgentWorkflowStepResult,
+  type JsonObject,
+} from "@future-agi/omega-core";
 import path from "node:path";
 
 /** Lifecycle of one step inside one job. */
 export type StepStatus = "pending" | "running" | "done" | "failed";
 
-/** One record per (job, step): how far the night crew has got. */
+/**
+ * One record per (job, step): how far the night crew has got. Stored as the
+ * output of one step of Omega's durable run for the night, so the whole
+ * checkpoint state lives in Omega's own file-backed workflow run store.
+ */
 export interface CheckpointRecord {
   jobId: string;
   step: string;
   status: StepStatus;
   commitSha?: string;
   timestamp: string;
+  /**
+   * The step's payload (for example a Triage step's result), so a resume can
+   * reuse finished work without redoing it. Must be JSON-serializable: it is
+   * written to disk inside Omega's run record.
+   */
+  detail?: unknown;
 }
 
 export interface CheckpointStoreOptions {
-  /** Where the state file lives. Defaults to runs/state/night.json. */
+  /** Where the Omega run store file lives. Defaults to runs/state/night.json. */
   statePath?: string;
+  /** One durable run per night. Defaults to night-<UTC date of the clock>. */
+  runId?: string;
   /** Clock, injectable for tests. */
   now?: () => Date;
   /** Where recovery notices go. Defaults to console.warn. */
   onRecoveryIssue?: (message: string) => void;
 }
 
-interface CheckpointFile {
-  version: 1;
-  steps: CheckpointRecord[];
-}
-
 const DEFAULT_STATE_PATH = path.join("runs", "state", "night.json");
+const NIGHT_WORKFLOW_ID = "lazarus-night";
+
+/** Omega step statuses for each Lazarus step status. */
+const STATUS_TO_OMEGA: Record<StepStatus, AgentWorkflowStepResult["status"]> = {
+  pending: "skipped",
+  running: "waiting",
+  done: "succeeded",
+  failed: "failed",
+};
+
+const OMEGA_TO_STATUS: Record<AgentWorkflowStepResult["status"], StepStatus> = {
+  succeeded: "done",
+  failed: "failed",
+  waiting: "running",
+  skipped: "pending",
+};
 
 /**
- * Crash-safe store for night state: one record per step, written to disk
- * after every change so a kill at any point can resume where it stopped.
+ * The workflow definition every night run carries. Lazarus does not execute
+ * this graph; it only uses Omega's durable run store to hold the night's
+ * records, so a minimal valid workflow is enough.
+ */
+const NIGHT_WORKFLOW: AgentWorkflow = {
+  id: NIGHT_WORKFLOW_ID,
+  name: "Lazarus night",
+  description: "Durable night state: one record per job step.",
+  nodes: [],
+  edges: [],
+};
+
+/**
+ * Crash-safe store for night state: one durable Omega run per night, one
+ * record per (job, step). Omega's FileWorkflowRunStore provides the
+ * cross-process file lock, the merge into a fresh read and the
+ * missing-file-as-empty behavior; this class is a thin adapter over it.
  */
 export class CheckpointStore {
   readonly statePath: string;
+  readonly runId: string;
   /** Set when the last load had to start from empty state; undefined otherwise. */
   loadIssue: string | undefined;
 
   private records: CheckpointRecord[] = [];
+  private readonly store: FileWorkflowRunStore;
   private readonly now: () => Date;
   private readonly onRecoveryIssue: (message: string) => void;
 
   constructor(options: CheckpointStoreOptions = {}) {
     this.statePath = options.statePath ?? DEFAULT_STATE_PATH;
     this.now = options.now ?? (() => new Date());
+    this.runId = options.runId ?? `night-${this.now().toISOString().slice(0, 10)}`;
     this.onRecoveryIssue =
       options.onRecoveryIssue ?? ((message) => console.warn(`[lazarus] ${message}`));
+    this.store = new FileWorkflowRunStore(this.statePath);
   }
 
-  /** Open a store and load its state file, ready to resume. */
+  /** Open a store and load its night run, ready to resume. */
   static async open(options: CheckpointStoreOptions = {}): Promise<CheckpointStore> {
     const store = new CheckpointStore(options);
     await store.load();
@@ -57,54 +106,44 @@ export class CheckpointStore {
   }
 
   /**
-   * (Re)load the state file. A missing or corrupt file must not crash the
-   * night: the store starts empty and reports the problem instead.
+   * (Re)load the night's run from the store. A missing run (first night) or an
+   * unreadable file must not crash the night: the store starts empty and
+   * reports the problem instead. Returns the loaded records, oldest first.
    */
-  async load(): Promise<void> {
+  async load(): Promise<CheckpointRecord[]> {
     this.loadIssue = undefined;
     this.records = [];
-    let raw: string;
+    let run: AgentWorkflowRunOutput | undefined;
     try {
-      raw = await fs.readFile(this.statePath, "utf8");
+      const record = await this.store.get(this.runId);
+      run = record?.run;
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-        this.recover(`no checkpoint file at ${this.statePath}; starting with empty state`);
-      } else {
-        this.recover(
-          `could not read checkpoint file at ${this.statePath} (${describe(err)}); starting with empty state`,
-        );
+      this.recover(
+        `could not read checkpoint run ${this.runId} from ${this.statePath} (${describe(err)}); starting with empty state`,
+      );
+      return [];
+    }
+    if (run === undefined) {
+      this.recover(`no checkpoint run ${this.runId} in ${this.statePath}; starting with empty state`);
+      return [];
+    }
+    for (const stepResult of run.steps) {
+      const record = isRecord(stepResult.output) ? stepResult.output : decodeStepResult(stepResult);
+      if (record !== undefined) {
+        this.records.push(record);
       }
-      return;
     }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch (err) {
-      this.recover(
-        `checkpoint file at ${this.statePath} is corrupt (${describe(err)}); starting with empty state`,
-      );
-      return;
-    }
-    const steps = (parsed as CheckpointFile | null)?.steps;
-    if (!Array.isArray(steps)) {
-      this.recover(
-        `checkpoint file at ${this.statePath} has an unexpected shape; starting with empty state`,
-      );
-      return;
-    }
-    this.records = steps.filter(isRecord);
+    return this.records;
   }
 
   /**
-   * Persist all records with write-then-rename, so a kill mid-write can never
-   * leave a torn night.json behind.
+   * Persist the night's records through Omega's store. Saves take a
+   * cross-process file lock and merge into a fresh read, so a parallel writer
+   * (for example another Lazarus process on the same state file) is never lost.
    */
   async save(): Promise<void> {
-    const file: CheckpointFile = { version: 1, steps: this.records };
-    await fs.mkdir(path.dirname(this.statePath), { recursive: true });
-    const tmpPath = `${this.statePath}.tmp`;
-    await fs.writeFile(tmpPath, `${JSON.stringify(file, null, 2)}\n`, "utf8");
-    await fs.rename(tmpPath, this.statePath);
+    const input: AgentWorkflowRunInput = { input: { runId: this.runId } };
+    await this.store.save({ workflow: NIGHT_WORKFLOW, input, run: this.toRunOutput() });
   }
 
   /**
@@ -116,12 +155,14 @@ export class CheckpointStore {
     step: string,
     status: StepStatus,
     commitSha?: string,
+    detail?: unknown,
   ): Promise<CheckpointRecord> {
     const record: CheckpointRecord = {
       jobId,
       step,
       status,
       ...(commitSha !== undefined ? { commitSha } : {}),
+      ...(detail !== undefined ? { detail } : {}),
       timestamp: this.now().toISOString(),
     };
     const existing = this.records.findIndex((r) => r.jobId === jobId && r.step === step);
@@ -157,6 +198,67 @@ export class CheckpointStore {
     this.loadIssue = message;
     this.onRecoveryIssue(message);
   }
+
+  /** The durable Omega run that carries the night's records, one step per record. */
+  private toRunOutput(): AgentWorkflowRunOutput {
+    const timestamps = this.records.map((r) => r.timestamp);
+    const now = this.now().toISOString();
+    const startedAt = timestamps.length > 0 ? timestamps.reduce(earlier) : now;
+    const endedAt = timestamps.length > 0 ? timestamps.reduce(later) : now;
+    return {
+      id: this.runId,
+      workflowId: NIGHT_WORKFLOW_ID,
+      traceId: this.runId,
+      status: this.records.every((r) => r.status === "done") ? "succeeded" : "waiting",
+      startedAt,
+      endedAt,
+      supersteps: 0,
+      output: { recordCount: this.records.length },
+      steps: this.records.map(toStepResult),
+      checkpoints: [],
+    };
+  }
+}
+
+/** Node id that encodes one (job, step) record inside the night run. */
+function stepNodeId(jobId: string, step: string): string {
+  return `${jobId}:${step}`;
+}
+
+function toStepResult(record: CheckpointRecord): AgentWorkflowStepResult {
+  return {
+    nodeId: stepNodeId(record.jobId, record.step),
+    kind: "tool",
+    status: STATUS_TO_OMEGA[record.status],
+    superstep: 0,
+    startedAt: record.timestamp,
+    endedAt: record.timestamp,
+    input: { jobId: record.jobId, step: record.step },
+    output: record as unknown as JsonObject,
+  };
+}
+
+/**
+ * Fallback for a stored step without a checkpoint-record output (for example
+ * one written by other tooling): decode the record from the node id and status.
+ */
+function decodeStepResult(stepResult: AgentWorkflowStepResult): CheckpointRecord | undefined {
+  const separator = stepResult.nodeId.indexOf(":");
+  if (separator <= 0) {
+    return undefined;
+  }
+  const jobId = stepResult.nodeId.slice(0, separator);
+  const step = stepResult.nodeId.slice(separator + 1);
+  const status = OMEGA_TO_STATUS[stepResult.status];
+  if (status === undefined) {
+    return undefined;
+  }
+  return {
+    jobId,
+    step,
+    status,
+    timestamp: stepResult.endedAt,
+  };
 }
 
 function isRecord(value: unknown): value is CheckpointRecord {
@@ -171,6 +273,14 @@ function isRecord(value: unknown): value is CheckpointRecord {
     typeof r.timestamp === "string" &&
     (r.commitSha === undefined || typeof r.commitSha === "string")
   );
+}
+
+function earlier(a: string, b: string): string {
+  return a < b ? a : b;
+}
+
+function later(a: string, b: string): string {
+  return a > b ? a : b;
 }
 
 function describe(err: unknown): string {
