@@ -1,0 +1,9 @@
+schema_version = 1
+
+# Tirion's model for the build: NVIDIA's free OpenAI-compatible API.
+# The key comes from the NVIDIA_API_KEY environment variable (a GitHub Actions secret), never from this file.
+[provider_profiles.nvidia]
+service = "openai_compatible"
+base_url = "https://integrate.api.nvidia.com/v1"
+wire_api = "chat"
+authentication = { primary = { source = "environment", name = "NVIDIA_API_KEY" } }

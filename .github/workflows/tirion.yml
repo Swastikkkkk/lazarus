@@ -1,0 +1,122 @@
+# Runs Tirion headless on a prompt file and commits what it wrote.
+# Push a new file under tirion/prompts/ to start a run. Prompts run one at a time.
+name: tirion
+
+on:
+  push:
+    branches: [main]
+    paths: ["tirion/prompts/**"]
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "File name under tirion/prompts/"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tirion
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
+      MODELS: "z-ai/glm-5.3 qwen/qwen3-coder-480b-a35b-instruct deepseek-ai/deepseek-v4.1-flash moonshotai/kimi-k2.6"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Pick the prompt
+        id: pick
+        env:
+          INPUT_PROMPT: ${{ inputs.prompt }}
+        run: |
+          if [ -n "$INPUT_PROMPT" ]; then
+            f="tirion/prompts/$(basename "$INPUT_PROMPT")"
+          else
+            f=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- tirion/prompts | sort | tail -n 1)
+          fi
+          test -f "$f" || { echo "no prompt file found"; exit 1; }
+          name=$(basename "$f" .md)
+          echo "file=$f" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          mkdir -p tirion/logs
+
+      - name: Pick a model that answers
+        id: model
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NAME: ${{ steps.pick.outputs.name }}
+        run: |
+          test -n "$NVIDIA_API_KEY" || { echo "NVIDIA_API_KEY secret is missing"; exit 1; }
+          curl -fsS https://integrate.api.nvidia.com/v1/models -H "Authorization: Bearer $NVIDIA_API_KEY" \
+            | jq -r '.data[].id' | sort > /tmp/models.txt
+          cp /tmp/models.txt tirion/logs/available-models.txt
+          for m in $MODELS; do
+            if grep -qx "$m" /tmp/models.txt; then
+              code=$(curl -s -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
+                -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" \
+                -d "{\"model\":\"$m\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}")
+              if [ "$code" = "200" ]; then echo "model=$m" >> "$GITHUB_OUTPUT"; echo "using $m"; exit 0; fi
+              echo "$m answered $code"
+            fi
+          done
+          echo "no model answered"; exit 1
+
+      - name: Install Tirion
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh -s -- --no-app --no-shell-update
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run Tirion
+        id: run
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          FILE: ${{ steps.pick.outputs.file }}
+          NAME: ${{ steps.pick.outputs.name }}
+          MODEL: ${{ steps.model.outputs.model }}
+        run: |
+          set +e
+          started=$(date -u +%FT%TZ)
+          tirion --prompt "@$FILE" \
+            --build-provider-profile nvidia --build-base-model "$MODEL" \
+            --mode build --access auto --allow-network \
+            --prompt-permission-mode allow-and-record \
+            --timeout 5400 --format jsonl \
+            -o "tirion/logs/$NAME.answer.md" > "/tmp/$NAME.jsonl" 2> "/tmp/$NAME.stderr"
+          code=$?
+          finished=$(date -u +%FT%TZ)
+          gzip -c "/tmp/$NAME.jsonl" > "tirion/logs/$NAME.jsonl.gz"
+          tail -c 20000 "/tmp/$NAME.stderr" > "tirion/logs/$NAME.stderr.txt"
+          jq -n --arg prompt "$FILE" --arg model "$MODEL" --arg started "$started" --arg finished "$finished" \
+            --argjson exit "$code" --arg run "${{ github.run_id }}" \
+            '{prompt:$prompt, model:$model, started:$started, finished:$finished, exit:$exit, run_id:$run}' \
+            > "tirion/logs/$NAME.status.json"
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Commit what Tirion wrote
+        if: always()
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NAME: ${{ steps.pick.outputs.name }}
+        run: |
+          mkdir -p tirion/logs
+          [ -f "tirion/logs/$NAME.status.json" ] || echo "{\"prompt\":\"$NAME\",\"exit\":-1,\"note\":\"failed before Tirion ran\",\"run_id\":\"${{ github.run_id }}\"}" > "tirion/logs/$NAME.status.json"
+          git add -A
+          # Never commit the key, even if a tool printed it.
+          if [ -n "$NVIDIA_API_KEY" ] && git diff --cached -z --name-only | xargs -0 -r grep -lzF -- "$NVIDIA_API_KEY" 2>/dev/null | grep -q .; then
+            echo "key found in output, not committing"; git reset -q; exit 1
+          fi
+          git -c user.name="Tirion (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "tirion: $NAME" || { echo "nothing to commit"; exit 0; }
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main
