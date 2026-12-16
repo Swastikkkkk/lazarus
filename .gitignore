@@ -21,3 +21,6 @@ runs/state/
 Thumbs.db
 .vscode/
 .idea/
+
+# Tirion's clone of the patient repo (Night Shift)
+workspace/
