@@ -1,0 +1,18 @@
+Continue building Lazarus in this repository. Read README.md, docs/PLAN.md, src/, and test/ first. Steps 1 to 3 are done: the scaffold, the Omega checkpoint adapter, Triage, and the Planner.
+
+Build the Surgeon agent in src/agents/surgeon.ts. The Surgeon takes one job from the plan and gets Tirion to do the code change. The Surgeon never edits patient code itself. Tirion is the only thing that writes code.
+
+Contract:
+- Input: one job from the Planner (id, branch, tirionPrompt, doneCondition) and the patient checkout path under workspace/target.
+- The Surgeon creates a git worktree for the job at workspace/worktrees/<job-id> on a new branch lazarus/job-<id>, based on the target branch named by TARGET_BRANCH. If the branch or worktree already exists from an earlier run, reuse it. Never delete it.
+- It runs the command `tirion --prompt <tirionPrompt>` headless with the worktree as the working directory. Build the arguments as an array and run them with execFile, with no shell. Pass these flags, the same ones the Actions workflow uses: --build-provider-profile and --build-base-model (from env TIRION_PROVIDER_PROFILE and TIRION_BASE_MODEL), --mode build, --access auto, --allow-network, --prompt-permission-mode allow-and-record, --timeout 5400, --format jsonl. Write the JSONL stream to runs/<run-start>/tirion-<job-id>.jsonl through the logger's directory, and the final answer to runs/<run-start>/tirion-<job-id>.answer.md.
+- Environment: use an allowlist. Pass only PATH, HOME, NVIDIA_API_KEY, TIRION_SETTINGS_PATH and the TIRION_* variables. Do not pass GITHUB_TOKEN, SONAR_TOKEN or any other variable. Set inheritEnv to false in the shape of the options object.
+- The Surgeon never asks a human. If Tirion exits non-zero, times out or prompts for input, the Surgeon records a failed step and returns that result. It does not retry on its own; the Planner decides about retries.
+- After Tirion exits, the Surgeon checks git status in the worktree. If Tirion changed files, the Surgeon stages them and commits them on the job branch with the message "job <id>: <title>" and the author "Lazarus Surgeon <lazarus@localhost>". Never add AI attribution, and never add a Co-Authored-By trailer. If Tirion changed nothing, the step records "no change" and does not commit.
+- It returns a result: job id, branch, commit sha (or null), Tirion exit code, duration, and the path of the answer file.
+- Every step is checkpointed through the Omega-backed adapter: surgeon:<job-id>:start, surgeon:<job-id>:tirion, surgeon:<job-id>:commit. A resumed night skips steps that are already done. A Tirion run that succeeded is never launched again.
+- The logger writes events: surgeon.started, tirion.finished (with exit code and duration), surgeon.committed or surgeon.no_change.
+
+Split it into functions that take an injected command runner and an injected git runner, so the logic can be unit tested. Unit tests in test/agents/surgeon.test.ts use fakes for both runners and cover: the argument array and flags, the env allowlist, the commit author and message, the no-change path, the failed-Tirion path, resume with a finished step, and a timeout. No network and no real tirion in unit tests. Keep coverage of src/agents/surgeon.ts at 85% or more.
+
+Rules: do not create or change anything under .github/. Do not add secrets. Do not add AI attribution anywhere. Do not run git commit or git push for this repo. The workflow commits. Before you finish, run npm run build, npm test and npm run test:coverage and make them pass. Your final reply should be short: the contract as built, the test count, the coverage number, and anything you could not do.
