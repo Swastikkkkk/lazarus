@@ -57,6 +57,8 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           NAME: ${{ steps.pick.outputs.name }}
         run: |
+          # A pasted key can carry a trailing newline, which breaks the auth header.
+          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
           test -n "$NVIDIA_API_KEY" || { echo "NVIDIA_API_KEY secret is missing"; exit 1; }
           curl -fsS https://integrate.api.nvidia.com/v1/models -H "Authorization: Bearer $NVIDIA_API_KEY" \
             | jq -r '.data[].id' | sort > /tmp/models.txt
@@ -85,6 +87,7 @@ jobs:
           NAME: ${{ steps.pick.outputs.name }}
           MODEL: ${{ steps.model.outputs.model }}
         run: |
+          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
           set +e
           started=$(date -u +%FT%TZ)
           tirion --prompt "@$FILE" \
@@ -109,6 +112,7 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           NAME: ${{ steps.pick.outputs.name }}
         run: |
+          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
           mkdir -p tirion/logs
           [ -f "tirion/logs/$NAME.status.json" ] || echo "{\"prompt\":\"$NAME\",\"exit\":-1,\"note\":\"failed before Tirion ran\",\"run_id\":\"${{ github.run_id }}\"}" > "tirion/logs/$NAME.status.json"
           git add -A
