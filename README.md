@@ -1,0 +1,43 @@
+# Lazarus
+
+**Your company runs on code nobody maintains. Lazarus brings it back overnight.**
+
+`request` was the HTTP library for Node.js. It was deprecated in February 2020, and its last real change was merged in 2018. It still gets around 14 million downloads a week. That's a big part of the JavaScript world running on code nobody looks after: a build that no longer passes on current Node, dependencies with known CVEs, and over a hundred issues that will never get an answer.
+
+Every company has its own version of this: the internal service nobody touched in years, the library everyone depends on and nobody owns.
+
+Lazarus is a night crew of AI agents. You point it at an abandoned repo before you go to bed. By morning the patient builds again on current Node, its vulnerable dependencies are replaced, it has tests, and SonarQube shows the drop in issues. Every change is written by Tirion and nothing is merged until SonarQube passes it.
+
+## The crew
+
+| Agent | Job |
+|---|---|
+| Triage | Admits the patient: runs the install and tests on current Node, reads `npm audit`, outdated deps and SonarQube issues, and records the vitals. |
+| Planner | Turns the vitals into an ordered treatment plan: get the build green first, then security, then dependencies, tests and code smells. |
+| Surgeon (Tirion) | Takes one job at a time and fixes it on its own branch, with SonarQube checks (Vortex) running while it writes. |
+| Verifier | Reruns the build and tests, then waits for SonarQube's quality gate. Only a green gate gets merged. A fail goes back to the Surgeon, at most twice, then it's marked for a human. |
+| Night Nurse | Keeps the chart: a timestamped log of every step, and the morning report. |
+
+The agents run on [Omega](https://github.com/future-agi/omega). The code in this repo is written with [Tirion](https://www.tirioncode.com/).
+
+## Crash safe
+
+Every finished step is saved to disk before the next one starts. Kill the process at any point and restart it: it picks up at the job it was on ("resumed at job 23 of 60"), and nothing that already passed is redone.
+
+## The morning report
+
+A hospital-style chart for the repo: build red to green, coverage before and after, SonarQube issues before and after, CVEs closed, and what still needs a human. Every number links to its proof (the commit, the test run, the SonarQube analysis).
+
+## Status
+
+Being built for the WeMakeDevs Night Shift hackathon (Dec 17 to 23, 2026). See [docs/PLAN.md](docs/PLAN.md).
+
+## Tools used
+
+- Tirion (Sonar): writes the code in this repo and the fixes on the patient.
+- Omega (Future AGI): runs the agents.
+- SonarQube Cloud: quality gate for this repo and for every fix on the patient.
+
+## License
+
+Apache-2.0

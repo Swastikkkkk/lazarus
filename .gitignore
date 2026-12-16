@@ -1,0 +1,23 @@
+# deps and builds
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# local night-shift working dirs
+patients/
+worktrees/
+runs/state/
+*.sqlite
+*.sqlite-journal
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
