@@ -1,0 +1,323 @@
+import type { CheckpointStore } from "../state/checkpoint-store.js";
+import type { JsonlLogger } from "../log/jsonl-logger.js";
+import type { PatientVitals, VitalsTestResult } from "./triage.js";
+
+/**
+ * The Planner turns a vitals record from Triage into an ordered list of fix
+ * jobs for the patient. It is a pure rule engine: no model call, no clock, no
+ * randomness, so the same vitals always give the same plan.
+ *
+ * The plan follows one fixed rule order (docs/PLAN.md: "a fixed rule order as
+ * fallback"): the treatment concerns in the order build, tests, security,
+ * deps, smells, bugs, and inside each concern the safest jobs first — a job
+ * that changes a dependency version (or the install that resolves them)
+ * before a job that changes code that depends on it. One concern per job, one
+ * package per security/deps job: two advisories against different packages
+ * are never merged into one job.
+ *
+ * Sonar findings (code smells, hotspots, vulnerabilities, reliability bugs)
+ * all ride under the `smells` concern; the `bugs` concern is reserved for
+ * open issues from the patient's tracker, when the caller hands any in.
+ */
+
+/** The concern a job treats. One job carries exactly one. */
+export type Concern = "build" | "tests" | "security" | "deps" | "smells" | "bugs";
+
+/** The fixed treatment order, safest concern first. */
+export const CONCERN_ORDER: readonly Concern[] = ["build", "tests", "security", "deps", "smells", "bugs"];
+
+/** The plan never carries more jobs than this; the rest are counted, not lost silently. */
+export const PLAN_JOB_CAP = 60;
+
+export const PLANNER_JOB = "planner";
+
+/** The one checkpoint step of the planner. */
+export const PLANNER_STEP = "plan";
+
+/** One fix job for the Surgeon (Tirion) to carry out on its own branch. */
+export interface Job {
+  /** "J01", "J02", ... — stable for the same vitals. */
+  id: string;
+  concern: Concern;
+  /** A short imperative sentence about this one concern. */
+  title: string;
+  /** A concrete check a Verifier can run, e.g. "npm run build exits 0". */
+  doneCondition: string;
+  branch: string;
+  /** The exact text to send to `tirion --prompt` for this job. */
+  tirionPrompt: string;
+}
+
+/** One open issue on the patient's tracker, when the caller has any. */
+export interface OpenIssue {
+  /** The issue number on the patient repo. */
+  number: number;
+  /** The issue title, reused in the job title. */
+  title?: string;
+  /** What the issue says, copied into the Surgeon's prompt. */
+  summary?: string;
+}
+
+/** The planned treatment: the jobs, and how much did not fit under the cap. */
+export interface Plan {
+  jobs: Job[];
+  /** How many findings produced a candidate job before the cap. */
+  totalFindings: number;
+  /** Findings left without a job because of the cap. */
+  droppedCount: number;
+}
+
+/**
+ * The deterministic planner: vitals in, the same plan out, every time.
+ * Open issues (if any are given) become the trailing bug-fix jobs.
+ */
+export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[] = []): Plan {
+  const seeds: JobSeed[] = [];
+
+  // build — the install resolves the dependency tree, so it is repaired
+  // before any build code changes (safest first).
+  if (!vitals.install.ok) {
+    seeds.push({
+      concern: "build",
+      title: `Make ${vitals.install.command} exit 0`,
+      doneCondition: `${vitals.install.command} exits 0`,
+    });
+  }
+  if (!vitals.build.ok) {
+    const command = vitals.build.command ?? "npm run build";
+    seeds.push({ concern: "build", title: `Make ${command} exit 0`, doneCondition: `${command} exits 0` });
+  }
+
+  // tests — a red suite is diagnosed before anything else is touched further
+  // down the plan.
+  if (vitals.tests.failed !== 0 || vitals.tests.exitCode !== 0) {
+    seeds.push(testsSeed(vitals.tests));
+  }
+
+  // security — one job per package carrying npm audit advisories, sorted.
+  for (const name of [...vitals.audit.packages].sort(compareStrings)) {
+    seeds.push({
+      concern: "security",
+      title: `Upgrade ${name} to clear its npm audit advisories`,
+      doneCondition: `npm audit reports no advisories for ${name}`,
+    });
+  }
+
+  // deps — one job per outdated package, sorted. Dependency-version changes
+  // come before the code changes that may follow from them.
+  for (const name of [...vitals.outdated.names].sort(compareStrings)) {
+    seeds.push({
+      concern: "deps",
+      title: `Update ${name} to the latest version`,
+      doneCondition: `npm outdated no longer lists ${name}`,
+    });
+  }
+
+  // smells — the Sonar findings, mechanical cleanups first and
+  // behavior-changing fixes last.
+  if (vitals.sonar.status === "ok") {
+    const metrics = vitals.sonar.metrics;
+    if (positive(metrics.codeSmells)) {
+      seeds.push({
+        concern: "smells",
+        title: `Clear the ${metrics.codeSmells} SonarQube code smells`,
+        doneCondition: "SonarQube reports 0 code smells for the patient project",
+      });
+    }
+    if (positive(metrics.securityHotspots)) {
+      seeds.push({
+        concern: "smells",
+        title: `Review and clear the ${metrics.securityHotspots} SonarQube security hotspots`,
+        doneCondition: "SonarQube reports 0 security hotspots in need of review",
+      });
+    }
+    if (positive(metrics.vulnerabilities)) {
+      seeds.push({
+        concern: "smells",
+        title: `Clear the ${metrics.vulnerabilities} SonarQube-reported vulnerabilities`,
+        doneCondition: "SonarQube reports 0 vulnerabilities for the patient project",
+      });
+    }
+    if (positive(metrics.bugs)) {
+      seeds.push({
+        concern: "smells",
+        title: `Clear the ${metrics.bugs} SonarQube reliability bugs`,
+        doneCondition: "SonarQube reports 0 bugs for the patient project",
+      });
+    }
+  }
+
+  // bugs — one job per open issue, in the order the caller gave them.
+  for (const issue of openIssues) {
+    const label = `issue #${issue.number}`;
+    const summary = issue.title?.trim();
+    seeds.push({
+      concern: "bugs",
+      title: summary ? `Fix ${label}: ${summary}` : `Fix ${label}`,
+      doneCondition: `npm test passes with a regression test for ${label}`,
+      ...(issue.summary !== undefined ? { promptNote: `The patient's ${label} says: ${issue.summary}` } : {}),
+    });
+  }
+
+  const jobs = seeds.slice(0, PLAN_JOB_CAP).map((seed, index) => toJob(seed, index, vitals.patient.repoPath));
+  return {
+    jobs,
+    totalFindings: seeds.length,
+    droppedCount: Math.max(0, seeds.length - jobs.length),
+  };
+}
+
+/** A job before it gets its id, branch and prompt. Internal only. */
+interface JobSeed {
+  concern: Concern;
+  title: string;
+  doneCondition: string;
+  /** Extra line for the Surgeon's prompt (e.g. what an open issue says). */
+  promptNote?: string;
+}
+
+function testsSeed(tests: VitalsTestResult): JobSeed {
+  if (tests.failed !== null && tests.failed > 0) {
+    return {
+      concern: "tests",
+      title: `Fix the ${tests.failed} failing tests`,
+      doneCondition: `npm test exits 0 and reports ${tests.passed ?? 0} passing and 0 failing`,
+    };
+  }
+  // No count to name (unparseable output, or the runner itself failed): the
+  // exit status is the concrete check.
+  return { concern: "tests", title: "Make npm test exit 0", doneCondition: "npm test exits 0" };
+}
+
+/** Fills in the id, branch and tirionPrompt from the seed and its position. */
+function toJob(seed: JobSeed, index: number, repoPath: string): Job {
+  const id = `J${String(index + 1).padStart(2, "0")}`;
+  const branch = `lazarus/job-${id}`;
+  const lines = [
+    "You are the Surgeon on the Lazarus night crew.",
+    `Work in the patient checkout at ${repoPath}, on branch ${branch}.`,
+    `Job ${id} (concern: ${seed.concern}): ${seed.title}`,
+    `Done when: ${seed.doneCondition}`,
+  ];
+  if (seed.promptNote !== undefined) {
+    lines.push(seed.promptNote);
+  }
+  lines.push("Change only what this job needs; leave the work on the branch for the Verifier.");
+  return {
+    id,
+    concern: seed.concern,
+    title: seed.title,
+    doneCondition: seed.doneCondition,
+    branch,
+    tirionPrompt: lines.join("\n"),
+  };
+}
+
+function positive(value: number | null): boolean {
+  return value !== null && value > 0;
+}
+
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// the model-backed seam, not wired into the night yet
+// ---------------------------------------------------------------------------
+
+/**
+ * The model planner the later Omega agent step will provide
+ * (docs/PLAN.md: "Omega agent step that orders the jobs, with a fixed rule
+ * order as fallback"). Nothing in the night calls it by default; when the
+ * model version lands it plugs in here and planJobs stays the fallback.
+ */
+export type ModelPlanner = (vitals: PatientVitals, openIssues: readonly OpenIssue[]) => Plan | Promise<Plan>;
+
+/**
+ * The reserved hook for the model-backed planner. Not called by the night
+ * runner: without an injected planner it simply falls back to planJobs.
+ */
+export async function planJobsWithModel(
+  vitals: PatientVitals,
+  openIssues: readonly OpenIssue[] = [],
+  modelPlanner?: ModelPlanner,
+): Promise<Plan> {
+  if (modelPlanner === undefined) {
+    return planJobs(vitals, openIssues);
+  }
+  return modelPlanner(vitals, openIssues);
+}
+
+// ---------------------------------------------------------------------------
+// the night step: plan, log plan.ready, checkpoint
+// ---------------------------------------------------------------------------
+
+export interface BuildPlanOptions {
+  /** The vitals Triage recorded. */
+  vitals: PatientVitals;
+  /** Open issues on the patient, when the caller has them. */
+  openIssues?: readonly OpenIssue[];
+  logger?: JsonlLogger;
+  checkpoints?: CheckpointStore;
+}
+
+/**
+ * Plans the night's treatment and records that it happened: one plan.ready
+ * event through the logger and a planner:plan checkpoint through the store,
+ * so a resumed night returns the recorded plan instead of planning twice.
+ */
+export async function buildPlan(options: BuildPlanOptions): Promise<Plan> {
+  const { vitals, logger, checkpoints } = options;
+  const openIssues = options.openIssues ?? [];
+
+  const records = checkpoints === undefined ? [] : await checkpoints.load();
+  const previous = records.find((record) => record.jobId === PLANNER_JOB && record.step === PLANNER_STEP);
+  if (previous?.status === "done" && previous.detail !== undefined) {
+    await logger?.log({
+      agent: "planner",
+      event: "plan.step.skipped",
+      job: PLANNER_JOB,
+      detail: { step: PLANNER_STEP },
+    });
+    return previous.detail as Plan;
+  }
+
+  await logger?.log({
+    agent: "planner",
+    event: "plan.step.started",
+    job: PLANNER_JOB,
+    detail: { step: PLANNER_STEP },
+  });
+  try {
+    await checkpoints?.markStep(PLANNER_JOB, PLANNER_STEP, "running");
+    const plan = planJobs(vitals, openIssues);
+    await checkpoints?.markStep(PLANNER_JOB, PLANNER_STEP, "done", undefined, plan);
+    await logger?.log({
+      agent: "planner",
+      event: "plan.step.finished",
+      job: PLANNER_JOB,
+      detail: { step: PLANNER_STEP },
+    });
+    await logger?.log({
+      agent: "planner",
+      event: "plan.ready",
+      job: PLANNER_JOB,
+      detail: {
+        jobCount: plan.jobs.length,
+        droppedCount: plan.droppedCount,
+        firstTitles: plan.jobs.slice(0, 5).map((job) => job.title),
+      },
+    });
+    return plan;
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    await checkpoints?.markStep(PLANNER_JOB, PLANNER_STEP, "failed", undefined, { error });
+    await logger?.log({
+      agent: "planner",
+      event: "plan.step.failed",
+      job: PLANNER_JOB,
+      detail: { step: PLANNER_STEP, error },
+    });
+    throw err;
+  }
+}

@@ -1,0 +1,416 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  buildPlan,
+  CONCERN_ORDER,
+  planJobs,
+  planJobsWithModel,
+  PLAN_JOB_CAP,
+  PLANNER_STEP,
+  type OpenIssue,
+  type Plan,
+} from "../../src/agents/planner.js";
+import type { PatientVitals } from "../../src/agents/triage.js";
+import { CheckpointStore } from "../../src/state/checkpoint-store.js";
+import { JsonlLogger } from "../../src/log/jsonl-logger.js";
+
+let tmpDir: string;
+let previousOmegaHome: string | undefined;
+
+beforeEach(async () => {
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-planner-"));
+  // Omega's file stores keep their at-rest key in $OMEGA_HOME/store.key; give
+  // each test its own home so the suite never touches (or needs) ~/.omega.
+  previousOmegaHome = process.env.OMEGA_HOME;
+  process.env.OMEGA_HOME = path.join(tmpDir, "omega-home");
+});
+
+afterEach(async () => {
+  if (previousOmegaHome === undefined) {
+    delete process.env.OMEGA_HOME;
+  } else {
+    process.env.OMEGA_HOME = previousOmegaHome;
+  }
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+// -- fixtures -----------------------------------------------------------------
+
+const REPO_PATH = path.join("workspace", "target", "request");
+
+/** Nothing wrong with the patient: no findings, so no jobs. */
+const HEALTHY: PatientVitals = {
+  patient: { repoUrl: "https://github.com/Swastikkkkk/request.git", branch: "master", repoPath: REPO_PATH },
+  install: { command: "npm ci", exitCode: 0, ok: true },
+  build: { command: "npm run build", exitCode: 0, ok: true },
+  tests: { command: "npm test", exitCode: 0, passed: 10, failed: 0, parsed: true },
+  audit: { counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, packages: [] },
+  outdated: { count: 0, names: [] },
+  sonar: {
+    status: "ok",
+    metrics: { bugs: 0, vulnerabilities: 0, codeSmells: 0, securityHotspots: 0, coverage: 12.5 },
+  },
+  recordedAt: "2026-12-19T21:04:11.532Z",
+};
+
+/** The classic abandoned repo: everything is red. */
+function sickVitals(): PatientVitals {
+  return {
+    ...HEALTHY,
+    install: { command: "npm ci", exitCode: 1, ok: false },
+    build: { command: "npm run build", exitCode: 2, ok: false, outputTail: "error TS2304: Cannot find name 'foo'." },
+    tests: { command: "npm test", exitCode: 1, passed: 8, failed: 2, parsed: true },
+    audit: {
+      counts: { info: 0, low: 0, moderate: 1, high: 1, critical: 0 },
+      packages: ["tough-cookie", "form-data"],
+    },
+    outdated: { count: 2, names: ["uuid", "form-data"] },
+    sonar: {
+      status: "ok",
+      metrics: { bugs: 3, vulnerabilities: 1, codeSmells: 104, securityHotspots: 2, coverage: 12.5 },
+    },
+  };
+}
+
+const ISSUES: OpenIssue[] = [
+  { number: 17, title: "Request hangs on redirects", summary: "After 10 redirects the agent hangs forever." },
+];
+
+const FIXED_NOW = () => new Date("2026-12-19T21:04:11.532Z");
+
+interface LoggedEvent {
+  event: string;
+  agent: string;
+  job?: string;
+  detail?: Record<string, unknown>;
+}
+
+function openLogger(): JsonlLogger {
+  return new JsonlLogger({ runsDir: path.join(tmpDir, "runs"), now: FIXED_NOW });
+}
+
+function openCheckpoints(): Promise<CheckpointStore> {
+  return CheckpointStore.open({
+    statePath: path.join(tmpDir, "state", "night.json"),
+    runId: "night-test",
+    now: FIXED_NOW,
+    onRecoveryIssue: () => {},
+  });
+}
+
+async function readEvents(logger: JsonlLogger): Promise<LoggedEvent[]> {
+  await logger.flush();
+  const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+  return jsonl
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as LoggedEvent);
+}
+
+// -- planJobs -----------------------------------------------------------------
+
+describe("planJobs", () => {
+  it("orders the treatment build, tests, security, deps, smells, bugs", () => {
+    const plan = planJobs(sickVitals(), ISSUES);
+
+    expect(plan.jobs.map((job) => job.concern)).toEqual([
+      "build", // install first: the dependency tree is resolved before build code changes
+      "build",
+      "tests",
+      "security",
+      "security",
+      "deps",
+      "deps",
+      "smells",
+      "smells",
+      "smells",
+      "smells",
+      "bugs",
+    ]);
+    expect(plan.totalFindings).toBe(12);
+    expect(plan.droppedCount).toBe(0);
+  });
+
+  it("repairs the install before the build code (safest first inside a concern)", () => {
+    const plan = planJobs(sickVitals());
+
+    expect(plan.jobs[0]).toMatchObject({ concern: "build", title: "Make npm ci exit 0" });
+    expect(plan.jobs[1]).toMatchObject({ concern: "build", title: "Make npm run build exit 0" });
+  });
+
+  it("sorts packages within a concern, whatever order the vitals listed them in", () => {
+    const plan = planJobs(sickVitals());
+
+    const security = plan.jobs.filter((job) => job.concern === "security");
+    expect(security.map((job) => job.title)).toEqual([
+      "Upgrade form-data to clear its npm audit advisories",
+      "Upgrade tough-cookie to clear its npm audit advisories",
+    ]);
+    const deps = plan.jobs.filter((job) => job.concern === "deps");
+    expect(deps.map((job) => job.title)).toEqual([
+      "Update form-data to the latest version",
+      "Update uuid to the latest version",
+    ]);
+  });
+
+  it("gives stable ids and branches, and every job exactly one known concern", () => {
+    const plan = planJobs(sickVitals(), ISSUES);
+
+    plan.jobs.forEach((job, index) => {
+      expect(job.id).toBe(`J${String(index + 1).padStart(2, "0")}`);
+      expect(job.branch).toBe(`lazarus/job-${job.id}`);
+      expect(CONCERN_ORDER).toContain(job.concern);
+    });
+    expect(plan.jobs.map((job) => job.id)).toEqual([
+      "J01", "J02", "J03", "J04", "J05", "J06", "J07", "J08", "J09", "J10", "J11", "J12",
+    ]);
+    expect(plan.jobs.at(-1)?.branch).toBe("lazarus/job-J12");
+  });
+
+  it("keeps one concern per job and one package per security job", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      audit: {
+        counts: { info: 0, low: 1, moderate: 1, high: 1, critical: 0 },
+        packages: ["tough-cookie", "form-data", "hoek"],
+      },
+    };
+    const plan = planJobs(vitals);
+
+    const security = plan.jobs.filter((job) => job.concern === "security");
+    expect(security).toHaveLength(3);
+    expect(security.map((job) => job.doneCondition)).toEqual([
+      "npm audit reports no advisories for form-data",
+      "npm audit reports no advisories for hoek",
+      "npm audit reports no advisories for tough-cookie",
+    ]);
+    // never two advisories against different packages in one job
+    for (const job of security) {
+      expect((job.title.match(/Upgrade \S+/) ?? [])[0]).toMatch(/^Upgrade [a-z0-9@/.-]+$/);
+    }
+  });
+
+  it("writes a concrete doneCondition and a tirionPrompt with the target path and done condition", () => {
+    const plan = planJobs(sickVitals(), ISSUES);
+
+    const build = plan.jobs[1];
+    expect(build.doneCondition).toBe("npm run build exits 0");
+    expect(build.tirionPrompt).toContain(`Work in the patient checkout at ${REPO_PATH}`);
+    expect(build.tirionPrompt).toContain("on branch lazarus/job-J02");
+    expect(build.tirionPrompt).toContain("Job J02 (concern: build): Make npm run build exit 0");
+    expect(build.tirionPrompt).toContain("Done when: npm run build exits 0");
+
+    const audit = plan.jobs.find((job) => job.concern === "security");
+    expect(audit?.tirionPrompt).toContain("Upgrade form-data to clear its npm audit advisories");
+    expect(audit?.tirionPrompt).toContain("Done when: npm audit reports no advisories for form-data");
+
+    const bug = plan.jobs.at(-1);
+    expect(bug?.title).toBe("Fix issue #17: Request hangs on redirects");
+    expect(bug?.doneCondition).toBe("npm test passes with a regression test for issue #17");
+    expect(bug?.tirionPrompt).toContain(
+      "The patient's issue #17 says: After 10 redirects the agent hangs forever.",
+    );
+  });
+
+  it("falls back to the exit status when the test counts are unusable", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: { command: "npm test", exitCode: 1, passed: null, failed: null, parsed: false },
+    };
+    const plan = planJobs(vitals);
+
+    expect(plan.jobs.map((job) => job.title)).toEqual(["Make npm test exit 0"]);
+    expect(plan.jobs[0].doneCondition).toBe("npm test exits 0");
+  });
+
+  it("names the failing counts when they were parsed", () => {
+    const plan = planJobs(sickVitals());
+
+    const tests = plan.jobs.find((job) => job.concern === "tests");
+    expect(tests?.title).toBe("Fix the 2 failing tests");
+    expect(tests?.doneCondition).toBe("npm test exits 0 and reports 8 passing and 0 failing");
+  });
+
+  it("fills in defaults when triage could not record a detail", () => {
+    // no build script found: the plan still names the canonical check
+    const noBuild: PatientVitals = {
+      ...HEALTHY,
+      build: { command: null, exitCode: null, ok: false, note: "package.json has no runnable scripts" },
+    };
+    const build = planJobs(noBuild).jobs[0];
+    expect(build.title).toBe("Make npm run build exit 0");
+    expect(build.doneCondition).toBe("npm run build exits 0");
+
+    // failing tests whose passed count was never parsed
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: { command: "npm test", exitCode: 1, passed: null, failed: 2, parsed: true },
+    };
+    const tests = planJobs(vitals).jobs[0];
+    expect(tests.doneCondition).toBe("npm test exits 0 and reports 0 passing and 0 failing");
+  });
+
+  it("caps the plan at 60 jobs and records how many findings were dropped", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      audit: {
+        counts: { info: 0, low: 10, moderate: 10, high: 10, critical: 0 },
+        packages: Array.from({ length: 30 }, (_, i) => `pkg-${String(i).padStart(2, "0")}`),
+      },
+      outdated: {
+        count: 40,
+        names: Array.from({ length: 40 }, (_, i) => `dep-${String(i).padStart(2, "0")}`),
+      },
+    };
+    const plan = planJobs(vitals);
+
+    expect(PLAN_JOB_CAP).toBe(60);
+    expect(plan.jobs).toHaveLength(PLAN_JOB_CAP);
+    expect(plan.totalFindings).toBe(70);
+    expect(plan.droppedCount).toBe(10);
+    expect(plan.jobs.at(-1)?.id).toBe("J60");
+    // the cap keeps the front of the fixed rule order: security before deps
+    expect(plan.jobs[0].concern).toBe("security");
+    expect(plan.jobs.at(-1)?.concern).toBe("deps");
+  });
+
+  it("is deterministic: the same vitals always give the same plan", () => {
+    const first = planJobs(sickVitals(), ISSUES);
+    const second = planJobs(sickVitals(), ISSUES);
+
+    expect(second).toEqual(first);
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+  });
+
+  it("plans nothing for a healthy patient, and nothing when Sonar data is missing", () => {
+    expect(planJobs(HEALTHY)).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0 });
+
+    const noSonar: PatientVitals = {
+      ...HEALTHY,
+      sonar: { status: "missing_config", missing: ["SONAR_TOKEN"] },
+    };
+    expect(planJobs(noSonar)).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0 });
+  });
+
+  it("skips zero-valued Sonar metrics and tolerates an issue with no title or summary", () => {
+    const bare = planJobs(HEALTHY, [{ number: 9 }]);
+    expect(bare.jobs).toHaveLength(1);
+    expect(bare.jobs[0].title).toBe("Fix issue #9");
+    expect(bare.jobs[0].tirionPrompt).not.toContain("says:");
+  });
+});
+
+// -- planJobsWithModel ----------------------------------------------------------
+
+describe("planJobsWithModel", () => {
+  it("is not wired in: without an injected planner it falls back to the rules", async () => {
+    const vitals = sickVitals();
+    expect(await planJobsWithModel(vitals, ISSUES)).toEqual(planJobs(vitals, ISSUES));
+  });
+
+  it("accepts a model planner for the later Omega agent step", async () => {
+    const modelPlan: Plan = { jobs: [], totalFindings: 0, droppedCount: 0 };
+    const modelPlanner = () => modelPlan;
+    expect(await planJobsWithModel(sickVitals(), [], modelPlanner)).toBe(modelPlan);
+  });
+});
+
+// -- buildPlan ----------------------------------------------------------------
+
+describe("buildPlan", () => {
+  it("plans, logs plan.ready and checkpoints the step", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const plan = await buildPlan({ vitals: sickVitals(), logger, checkpoints });
+
+    expect(plan.jobs).toHaveLength(11);
+    const records = await checkpoints.load();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ jobId: "planner", step: PLANNER_STEP, status: "done" });
+    expect(records[0].detail).toEqual(plan);
+
+    const events = await readEvents(logger);
+    expect(events.map((event) => event.event)).toEqual(["plan.step.started", "plan.step.finished", "plan.ready"]);
+    const ready = events.at(-1);
+    expect(ready?.agent).toBe("planner");
+    expect(ready?.job).toBe("planner");
+    expect(ready?.detail?.jobCount).toBe(11);
+    expect(ready?.detail?.droppedCount).toBe(0);
+    expect(ready?.detail?.firstTitles).toEqual(plan.jobs.slice(0, 5).map((job) => job.title));
+  });
+
+  it("does not plan twice on a resumed night: the recorded plan comes back as-is", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const first = await buildPlan({ vitals: sickVitals(), logger, checkpoints });
+
+    // A fresh store over the same state file, like a restarted night, and
+    // vitals that would plan differently: the recorded plan must win.
+    const second = await buildPlan({
+      vitals: HEALTHY,
+      logger,
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(second).toEqual(first);
+    const events = await readEvents(logger);
+    expect(events.map((event) => event.event)).toEqual([
+      "plan.step.started",
+      "plan.step.finished",
+      "plan.ready",
+      "plan.step.skipped",
+    ]);
+  });
+
+  it("marks the step failed when planning throws, and plans again on the next run", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    await expect(
+      buildPlan({ vitals: {} as unknown as PatientVitals, logger, checkpoints }),
+    ).rejects.toThrow();
+
+    const failed = (await checkpoints.load()).at(-1);
+    expect(failed).toMatchObject({ jobId: "planner", step: PLANNER_STEP, status: "failed" });
+
+    const plan = await buildPlan({ vitals: sickVitals(), logger, checkpoints });
+    expect(plan.jobs).toHaveLength(11);
+
+    const events = await readEvents(logger);
+    expect(events.map((event) => event.event)).toEqual([
+      "plan.step.started",
+      "plan.step.failed",
+      "plan.step.started",
+      "plan.step.finished",
+      "plan.ready",
+    ]);
+  });
+
+  it("records a non-Error throw as the failure message", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const vitals = {};
+    Object.defineProperty(vitals, "install", {
+      get() {
+        throw "install exploded";
+      },
+    });
+
+    const thrown = await buildPlan({ vitals: vitals as unknown as PatientVitals, logger, checkpoints }).catch(
+      (err: unknown) => err,
+    );
+    expect(thrown).toBe("install exploded");
+
+    const failed = (await checkpoints.load()).at(-1);
+    expect(failed).toMatchObject({ status: "failed", detail: { error: "install exploded" } });
+  });
+
+  it("works without a logger or checkpoints", async () => {
+    const plan = await buildPlan({ vitals: HEALTHY });
+    expect(plan).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0 });
+  });
+});
