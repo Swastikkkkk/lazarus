@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 120
     env:
       TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
-      MODELS: "z-ai/glm-5.3 qwen/qwen3-coder-480b-a35b-instruct deepseek-ai/deepseek-v4.1-flash moonshotai/kimi-k2.6"
+      MODELS: "moonshotai/kimi-k3.1-pro z-ai/glm-5.3-flash minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b qwen/qwen4-35b-a3b"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,15 +63,17 @@ jobs:
           curl -fsS https://integrate.api.nvidia.com/v1/models -H "Authorization: Bearer $NVIDIA_API_KEY" \
             | jq -r '.data[].id' | sort > /tmp/models.txt
           cp /tmp/models.txt tirion/logs/available-models.txt
+          ok=""
           for m in $MODELS; do
             if grep -qx "$m" /tmp/models.txt; then
               code=$(curl -s -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
                 -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" \
-                -d "{\"model\":\"$m\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}")
-              if [ "$code" = "200" ]; then echo "model=$m" >> "$GITHUB_OUTPUT"; echo "using $m"; exit 0; fi
+                -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}")
               echo "$m answered $code"
+              [ "$code" = "200" ] && ok="$ok $m"
             fi
           done
+          if [ -n "$ok" ]; then echo "models=$ok" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "no model answered"; exit 1
 
       - name: Install Tirion
@@ -85,19 +87,27 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           FILE: ${{ steps.pick.outputs.file }}
           NAME: ${{ steps.pick.outputs.name }}
-          MODEL: ${{ steps.model.outputs.model }}
+          MODEL_LIST: ${{ steps.model.outputs.models }}
         run: |
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
           set +e
-          started=$(date -u +%FT%TZ)
-          tirion --prompt "@$FILE" \
-            --build-provider-profile nvidia --build-base-model "$MODEL" \
-            --mode build --access auto --allow-network \
-            --prompt-permission-mode allow-and-record \
-            --timeout 5400 --format jsonl \
-            -o "tirion/logs/$NAME.answer.md" > "/tmp/$NAME.jsonl" 2> "/tmp/$NAME.stderr"
-          code=$?
-          finished=$(date -u +%FT%TZ)
+          code=1
+          for MODEL in $MODEL_LIST; do
+            started=$(date -u +%FT%TZ)
+            tirion --prompt "@$FILE" \
+              --build-provider-profile nvidia --build-base-model "$MODEL" \
+              --mode build --access auto --allow-network \
+              --prompt-permission-mode allow-and-record \
+              --timeout 5400 --format jsonl \
+              -o "tirion/logs/$NAME.answer.md" > "/tmp/$NAME.jsonl" 2> "/tmp/$NAME.stderr"
+            code=$?
+            finished=$(date -u +%FT%TZ)
+            echo "$MODEL exited $code"
+            tail -n 5 "/tmp/$NAME.stderr"
+            [ "$code" = "0" ] && break
+            # A failed attempt leaves nothing behind for the next model.
+            git checkout -q -- . ; git clean -qfd -e tirion/logs
+          done
           gzip -c "/tmp/$NAME.jsonl" > "tirion/logs/$NAME.jsonl.gz"
           tail -c 20000 "/tmp/$NAME.stderr" > "tirion/logs/$NAME.stderr.txt"
           jq -n --arg prompt "$FILE" --arg model "$MODEL" --arg started "$started" --arg finished "$finished" \
