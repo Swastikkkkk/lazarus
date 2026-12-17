@@ -247,7 +247,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
       for (const [name, count] of currentCounts) {
         for (let i = 0; i < count; i++) failedNames.push(name);
       }
-      failedNames.sort();
+      failedNames.sort((a, b) => a.localeCompare(b));
       
       // Recompute newFailures after retry
       newFailures = Array.from(currentCounts.entries())
@@ -707,7 +707,7 @@ async function readBaselineFailedNames(
   if (!Array.isArray(failedNames)) {
     return null;
   }
-  return failedNames.filter((n): n is string => typeof n === "string").sort();
+  return failedNames.filter((n): n is string => typeof n === "string").sort((a, b) => a.localeCompare(b));
 }
 
 async function safeRun(

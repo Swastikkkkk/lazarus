@@ -412,20 +412,36 @@ export function parseFailedTestNames(output: string): string[] {
       continue;
     }
     // TAP: "not ok 12 should work" or "not ok 12 - should work"
-    const tapMatch = /^not\s+ok\s+\d+\s*(?:-\s*)?(.+)$/i.exec(trimmed);
-    if (tapMatch !== null) {
-      const assertion = tapMatch[1].trim();
-      if (assertion !== "") {
-        const name = currentHeader !== "" ? `${currentHeader} > ${assertion}` : assertion;
-        names.push(name);
+    const lowerTrimmed = trimmed.toLowerCase();
+    if (lowerTrimmed.startsWith("not ok ")) {
+      let rest = trimmed.slice(7); // skip "not ok "
+      const numMatch = /^\d+/.exec(rest);
+      if (numMatch !== null) {
+        rest = rest.slice(numMatch[0].length);
+        rest = rest.trimStart();
+        if (rest.startsWith("-")) {
+          rest = rest.slice(1).trimStart();
+        }
+        const assertion = rest.trim();
+        if (assertion !== "") {
+          const name = currentHeader !== "" ? `${currentHeader} > ${assertion}` : assertion;
+          names.push(name);
+        }
       }
       continue;
     }
     // vitest: lines like "FAIL  src/test.ts > should work" or "  × should work"
-    const vitestMatch = /^(?:FAIL|\s*[×✕])\s+(.+)$/.exec(line);
-    if (vitestMatch !== null) {
+    let name = "";
+    if (line.startsWith("FAIL ")) {
+      name = line.slice(5).trimStart();
+    } else {
+      const trimmedLine = line.trimStart();
+      if (trimmedLine.startsWith("×") || trimmedLine.startsWith("✕")) {
+        name = trimmedLine.slice(1).trimStart();
+      }
+    }
+    if (name !== "") {
       // For FAIL lines, extract just the test name after the last ' > '
-      let name = vitestMatch[1].trim();
       if (name.startsWith("FAIL ")) {
         name = name.slice(5).trim();
       }
@@ -439,7 +455,8 @@ export function parseFailedTestNames(output: string): string[] {
       continue;
     }
     // mocha: failing test names often appear as "  1) should work"
-    const mochaMatch = /^\s*\d+\)\s+(.+)$/.exec(line);
+    const trimmedLine = line.trimStart();
+    const mochaMatch = /^\d+\)\s+(.+)$/.exec(trimmedLine);
     if (mochaMatch !== null) {
       const name = mochaMatch[1].trim();
       if (name !== "") {
@@ -448,7 +465,7 @@ export function parseFailedTestNames(output: string): string[] {
       continue;
     }
   }
-  names.sort();
+  names.sort((a, b) => a.localeCompare(b));
   return names.length > MAX_FAILED_NAMES ? names.slice(0, MAX_FAILED_NAMES) : names;
 }
 
