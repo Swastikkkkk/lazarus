@@ -1,0 +1,3 @@
+- Inlined `PATH: "/usr/local/bin:/usr/bin:/bin"` in `runGitCommand` and removed the unused `fixedCommandPath()`. `HOME` handling remains unchanged.
+- No tests changed. `npm run build`, `npm test`, and `npm run test:coverage` pass: **208 tests**.
+- `src/agents/surgeon.ts` coverage: **82.42% lines**, **82.06% statements**.

@@ -209,7 +209,7 @@ export function runTirionCommand(
 
 /** Default git runner. Non-zero exits are returned for the caller to handle. */
 export function runGitCommand(args: readonly string[], cwd: string): Promise<GitOutcome> {
-  const env: NodeJS.ProcessEnv = { PATH: fixedCommandPath() };
+  const env: NodeJS.ProcessEnv = { PATH: "/usr/local/bin:/usr/bin:/bin" };
   if (process.env.HOME !== undefined) {
     env.HOME = process.env.HOME;
   }
@@ -233,11 +233,6 @@ export function runGitCommand(args: readonly string[], cwd: string): Promise<Git
       },
     );
   });
-}
-
-/** A fixed command lookup path containing only fixed, unwriteable directories. */
-function fixedCommandPath(): string {
-  return "/usr/local/bin:/usr/bin:/bin";
 }
 
 /** Copies only the variables Tirion is allowed to see. */
