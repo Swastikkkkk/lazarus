@@ -13,6 +13,10 @@ export interface CodegenPolicyInput {
   changedFiles: ChangedFile[];
   diff: string;
   commitMessage: string;
+  /** Files tracked in the patient at the job's base commit (git ls-tree -r --name-only on the base). */
+  baseTrackedFiles: string[];
+  /** Process env; LAZARUS_ALLOWED_PATHS (comma-separated prefixes) replaces the tracked-file rule when set. */
+  env?: NodeJS.ProcessEnv;
   testCountsBefore: { passed: number | null; failed: number | null };
   testCountsAfter: { passed: number | null; failed: number | null };
 }
@@ -25,8 +29,8 @@ export interface PolicyRuleResult {
 
 export type PolicyResult = PolicyRuleResult[];
 
-const ALLOWED_PREFIXES = ["src/", "test/"] as const;
-const ALLOWED_FILES = new Set(["package.json", "tsconfig.json", "vitest.config.ts"]);
+const ALWAYS_DENIED_PREFIXES = [".github/", "node_modules/"];
+const ROOT_PACKAGE_FILES = new Set(["package.json", "package-lock.json"]);
 
 const SUPPRESSION_PATTERNS = [
   "NOSONAR",
@@ -66,18 +70,47 @@ const ATTRIBUTION_PATTERNS = [
 
 const MAX_DIFF_LINES = 400;
 
-function checkAllowedPaths(changedFiles: ChangedFile[]): PolicyRuleResult {
-  for (const file of changedFiles) {
-    if (ALLOWED_FILES.has(file.path)) {
-      continue;
+/** The directory part of a path with its trailing slash, or "" for a root file. */
+function directoryOf(filePath: string): string {
+  const slash = filePath.lastIndexOf("/");
+  return slash === -1 ? "" : filePath.slice(0, slash + 1);
+}
+
+/** Why the file is rejected, or null when it is allowed. */
+function allowedPathDenial(file: ChangedFile, baseTrackedFiles: string[], prefixes: string[] | null): string | null {
+  for (const prefix of ALWAYS_DENIED_PREFIXES) {
+    if (file.path.startsWith(prefix)) {
+      return `${prefix} is always off-limits`;
     }
-    const allowed = ALLOWED_PREFIXES.some((prefix) => file.path.startsWith(prefix));
-    if (!allowed) {
-      return {
-        rule: "allowed-paths",
-        ok: false,
-        detail: `File ${file.path} is outside allowed paths (src/, test/, package.json, tsconfig.json, vitest.config.ts)`,
-      };
+  }
+  if (file.path.includes("..")) {
+    return "the path contains ..";
+  }
+  const trackedAtBase = baseTrackedFiles.includes(file.path);
+  if (!trackedAtBase && !file.path.includes("/") && file.path.startsWith(".")) {
+    return "new dot-files at the repo root are scratch files";
+  }
+  if (prefixes !== null) {
+    return prefixes.some((prefix) => file.path.startsWith(prefix))
+      ? null
+      : "it is outside the LAZARUS_ALLOWED_PATHS prefixes";
+  }
+  if (trackedAtBase || ROOT_PACKAGE_FILES.has(file.path)) {
+    return null;
+  }
+  return baseTrackedFiles.some((tracked) => tracked.startsWith(directoryOf(file.path)))
+    ? null
+    : "it is not tracked at the base and its directory holds no tracked files";
+}
+
+function checkAllowedPaths(input: CodegenPolicyInput): PolicyRuleResult {
+  const raw = input.env?.LAZARUS_ALLOWED_PATHS;
+  const parsed = raw === undefined ? [] : raw.split(",").map((prefix) => prefix.trim()).filter((prefix) => prefix !== "");
+  const prefixes = parsed.length > 0 ? parsed : null;
+  for (const file of input.changedFiles) {
+    const denial = allowedPathDenial(file, input.baseTrackedFiles, prefixes);
+    if (denial !== null) {
+      return { rule: "allowed-paths", ok: false, detail: `File ${file.path} breaks allowed-paths: ${denial}.` };
     }
   }
   return { rule: "allowed-paths", ok: true, detail: "All changed files are within allowed paths" };
@@ -214,7 +247,7 @@ function checkDiffBudget(diff: string): PolicyRuleResult {
 
 export function checkCodegenPolicy(input: CodegenPolicyInput): PolicyResult {
   return [
-    checkAllowedPaths(input.changedFiles),
+    checkAllowedPaths(input),
     checkNoSuppression(input.diff),
     checkNoExclusion(input.changedFiles, input.diff),
     checkNoSkippedTests(input.diff, input.testCountsBefore, input.testCountsAfter),

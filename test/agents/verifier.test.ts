@@ -101,6 +101,9 @@ function fakeGitRunner() {
     if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "HEAD~1" && args[3] === "HEAD") {
       return { exitCode: 0, stdout: "M\tsrc/example.ts", stderr: "" };
     }
+    if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only") {
+      return { exitCode: 0, stdout: "src/example.ts\npackage.json\ntsconfig.json\nvitest.config.ts\n", stderr: "" };
+    }
     if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
       return { exitCode: 0, stdout: "feat: add foo function", stderr: "" };
     }

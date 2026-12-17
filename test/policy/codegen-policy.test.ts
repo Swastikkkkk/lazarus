@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkCodegenPolicy, type CodegenPolicyInput } from "../../src/policy/codegen-policy.js";
 
 const baseInput: CodegenPolicyInput = {
-  changedFiles: [{ path: "src/example.ts", status: "modified" }],
+  changedFiles: [{ path: "lib/request.js", status: "modified" }],
   diff: `--- a/src/example.ts
 +++ b/src/example.ts
 @@ -1,3 +1,4 @@
@@ -12,21 +12,22 @@ const baseInput: CodegenPolicyInput = {
 +export function bar(): number { return 2; }
 `,
   commitMessage: "feat: add bar function",
+  baseTrackedFiles: ["index.js", "package.json", "lib/request.js", "tests/request.test.js"],
   testCountsBefore: { passed: 10, failed: 0 },
   testCountsAfter: { passed: 11, failed: 0 },
 };
 
 describe("checkCodegenPolicy", () => {
   describe("allowed-paths", () => {
-    it("passes for files under src/", () => {
-      const input = { ...baseInput, changedFiles: [{ path: "src/foo.ts", status: "added" }] };
+    it("passes for a tracked lib/ file", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "lib/request.js", status: "modified" }] };
       const result = checkCodegenPolicy(input);
       const rule = result.find((r) => r.rule === "allowed-paths")!;
       expect(rule.ok).toBe(true);
     });
 
-    it("passes for files under test/", () => {
-      const input = { ...baseInput, changedFiles: [{ path: "test/foo.test.ts", status: "added" }] };
+    it("passes for a new file in a directory that held tracked files", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "tests/extra.test.js", status: "added" }] };
       const result = checkCodegenPolicy(input);
       const rule = result.find((r) => r.rule === "allowed-paths")!;
       expect(rule.ok).toBe(true);
@@ -50,6 +51,66 @@ describe("checkCodegenPolicy", () => {
       const input = { ...baseInput, changedFiles: [{ path: "vitest.config.ts", status: "modified" }] };
       const result = checkCodegenPolicy(input);
       const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("fails for a new root dot-file", () => {
+      const input = { ...baseInput, changedFiles: [{ path: ".verify-install", status: "added" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain(".verify-install");
+    });
+
+    it("fails for a new root dot-file even when LAZARUS_ALLOWED_PATHS would cover it", () => {
+      const input = { ...baseInput, env: { LAZARUS_ALLOWED_PATHS: "." }, changedFiles: [{ path: ".verify-install", status: "added" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+    });
+
+    it("fails for node_modules/", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "node_modules/left-pad/index.js", status: "added" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("node_modules/left-pad/index.js");
+    });
+
+    it("fails for paths containing ..", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "../escape.js", status: "added" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("..");
+    });
+
+    it("fails for .github/ even when tracked at the base", () => {
+      const input = {
+        ...baseInput,
+        baseTrackedFiles: [...baseInput.baseTrackedFiles, ".github/workflows/ci.yml"],
+        changedFiles: [{ path: ".github/workflows/ci.yml", status: "modified" }],
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain(".github/workflows/ci.yml");
+    });
+
+    it("LAZARUS_ALLOWED_PATHS replaces the tracked-file rule when set", () => {
+      const env = { LAZARUS_ALLOWED_PATHS: "docs/" };
+      const inside = { ...baseInput, env, changedFiles: [{ path: "docs/UPGRADE.md", status: "modified" }] };
+      expect(checkCodegenPolicy(inside).find((r) => r.rule === "allowed-paths")!.ok).toBe(true);
+      const trackedButOutside = { ...baseInput, env, changedFiles: [{ path: "lib/request.js", status: "modified" }] };
+      expect(checkCodegenPolicy(trackedButOutside).find((r) => r.rule === "allowed-paths")!.ok).toBe(false);
+    });
+
+    it("passes the Lazarus repo layout when its tracked list is given", () => {
+      const input = {
+        ...baseInput,
+        baseTrackedFiles: ["package.json", "tsconfig.json", "vitest.config.ts", "src/policy/codegen-policy.ts", "test/policy/codegen-policy.test.ts"],
+        changedFiles: [
+          { path: "src/policy/codegen-policy.ts", status: "modified" },
+          { path: "test/policy/codegen-policy.test.ts", status: "modified" },
+        ],
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "allowed-paths")!;
       expect(rule.ok).toBe(true);
     });
 

@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/25-patient-allowed-paths.md",
+  "model": "qwen/qwen4-35b-a3b",
+  "started": "2026-12-17T18:22:03Z",
+  "finished": "2026-12-17T18:35:26Z",
+  "exit": 0,
+  "run_id": "50120894224"
+}

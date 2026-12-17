@@ -115,7 +115,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
 
   // Run codegen policy check before build
   const gitRunner = options.gitRunner ?? runGitCommand;
-  const policyResult = await runCodegenPolicyCheck(job, commitSha, worktreePath, gitRunner, logger, checkpoints, checkpointStep);
+  const policyResult = await runCodegenPolicyCheck(job, commitSha, worktreePath, env, gitRunner, logger, checkpoints, checkpointStep);
   const policyResults = policyResult.policyResults;
   if (!policyResult.passed) {
     return policyResult.result;
@@ -217,6 +217,7 @@ async function runCodegenPolicyCheck(
   job: Job,
   commitSha: string,
   worktreePath: string,
+  env: NodeJS.ProcessEnv,
   gitRunner: GitRunner,
   logger: JsonlLogger | undefined,
   checkpoints: CheckpointStore | undefined,
@@ -256,6 +257,13 @@ async function runCodegenPolicyCheck(
   // Get changed files with status
   const nameStatusOutcome = await gitRunner(["diff", "--name-status", "HEAD~1", "HEAD"], worktreePath);
   const changedFiles = parseNameStatus(nameStatusOutcome.stdout);
+	  
+	  // Files tracked in the patient at the job's base commit; the policy judges changes against this list.
+	  const lsTreeOutcome = await gitRunner(["ls-tree", "-r", "--name-only", "HEAD~1"], worktreePath);
+	  if (lsTreeOutcome.exitCode !== 0) {
+	    return failedPolicyCheck(job, commitSha, "git ls-tree failed");
+	  }
+	  const baseTrackedFiles = lsTreeOutcome.stdout.split("\n").map((line) => line.trim()).filter((line) => line !== "");
 
   // Get test counts before and after (simplified: use current test run as after, before is unknown)
   // For now we'll use null for before since we don't have access to previous run
@@ -270,6 +278,8 @@ async function runCodegenPolicyCheck(
     changedFiles,
     diff,
     commitMessage,
+    baseTrackedFiles,
+    env,
     testCountsBefore,
     testCountsAfter,
   };
@@ -309,7 +319,35 @@ async function runCodegenPolicyCheck(
   return { passed: true, result: null as any, policyResults };
 }
 
-function parseNameStatus(output: string): { path: string; status: "added" | "modified" | "deleted" }[] {
+/** Every policy rule, so one git failure can fail the whole check with a single reason. */
+	const POLICY_RULE_NAMES = ["allowed-paths", "no-suppression", "no-exclusion", "no-skipped-tests", "no-secrets", "no-attribution", "diff-budget"];
+	
+	/** A verification result failing every policy rule because a git command could not run. */
+	function failedPolicyCheck(
+	  job: Job,
+	  commitSha: string,
+	  reason: string,
+	): { passed: false; result: VerificationResult; policyResults: PolicyResult } {
+	  const policyResults: PolicyResult = POLICY_RULE_NAMES.map((rule) => ({ rule, ok: false, detail: reason }));
+	  return {
+	    passed: false,
+	    result: {
+	      jobId: job.id,
+	      commitSha,
+	      status: "failed",
+	      passed: false,
+	      build: { command: null, exitCode: null, ok: false, note: reason },
+	      tests: { command: "", exitCode: null, passed: null, failed: null, coverage: null },
+	      coverage: null,
+	      doneCondition: { passed: false, reasons: [reason] },
+	      reasons: [reason],
+	      policy: policyResults,
+	    },
+	    policyResults,
+	  };
+	}
+	
+	function parseNameStatus(output: string): { path: string; status: "added" | "modified" | "deleted" }[] {
   const lines = output.trim().split("\n").filter((line) => line.trim() !== "");
   return lines.map((line) => {
     const [status, ...pathParts] = line.split("\t");
