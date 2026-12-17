@@ -157,6 +157,17 @@ export interface AuditResult {
   counts: AuditCounts;
   /** Package names that carry advisories of their own, sorted. */
   packages: string[];
+  /** Optional per-package details for npm >= 7 vulnerabilities format. */
+  details?: Record<string, AuditDetail>;
+}
+
+export interface AuditDetail {
+  /** Whether the package is a direct dependency of the project. */
+  isDirect: boolean;
+  /** Package names this vulnerability comes through (transitive path), at most 3. */
+  via: string[];
+  /** Fix availability: false, true, or { name, version, isSemVerMajor }. */
+  fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean };
 }
 
 /**
@@ -199,6 +210,7 @@ function auditFromVulnerabilities(
 ): AuditResult {
   const counts = precounted ?? zeroCounts();
   const packages: string[] = [];
+  const details: Record<string, AuditDetail> = {};
   for (const [name, entry] of Object.entries(vulnerabilities)) {
     if (!isPlainObject(entry)) {
       continue;
@@ -217,8 +229,30 @@ function auditFromVulnerabilities(
         counts[severity] += 1;
       }
     }
+    // Extract details for npm >= 7 vulnerabilities format
+    const viaStrings = Array.isArray(via)
+      ? via.filter((v): v is string => typeof v === "string").slice(0, 3)
+      : [];
+    const fixAvailable = entry.fixAvailable;
+    let fixDetail: AuditDetail["fixAvailable"] = false;
+    if (fixAvailable === true) {
+      fixDetail = true;
+    } else if (isPlainObject(fixAvailable)) {
+      const fa = fixAvailable as Record<string, unknown>;
+      if (typeof fa.name === "string" && typeof fa.version === "string" && typeof fa.isSemVerMajor === "boolean") {
+        fixDetail = { name: fa.name, version: fa.version, isSemVerMajor: fa.isSemVerMajor };
+      }
+    }
+    // isDirect: prefer explicit field, otherwise infer from nodes (empty = direct)
+    let isDirect = false;
+    if (typeof entry.direct === "boolean") {
+      isDirect = entry.direct;
+    } else if (Array.isArray(entry.nodes)) {
+      isDirect = entry.nodes.length === 0;
+    }
+    details[name] = { isDirect, via: viaStrings, fixAvailable: fixDetail };
   }
-  return { counts, packages: packages.sort(compareStrings) };
+  return { counts, packages: packages.sort(compareStrings), details };
 }
 
 function auditFromAdvisories(
@@ -243,7 +277,7 @@ function auditFromAdvisories(
       }
     }
   }
-  return { counts, packages: packages.sort(compareStrings) };
+  return { counts, packages: packages.sort(compareStrings), details: {} };
 }
 
 /** npm puts severity totals in metadata.vulnerabilities; prefer them when present. */

@@ -1,7 +1,7 @@
 import type { OmegaAgent, RunOutput } from "@future-agi/omega-sdk";
 import type { CheckpointStore } from "../state/checkpoint-store.js";
 import type { JsonlLogger } from "../log/jsonl-logger.js";
-import type { PatientVitals, VitalsTestResult } from "./triage.js";
+import type { PatientVitals, VitalsTestResult, AuditDetail } from "./triage.js";
 
 /**
  * The Planner turns a vitals record from Triage into an ordered list of fix
@@ -97,9 +97,21 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
 
   // security — one job per package carrying npm audit advisories, sorted.
   for (const name of [...vitals.audit.packages].sort(compareStrings)) {
+    const detail = vitals.audit.details?.[name];
+    let title: string;
+    if (!detail) {
+      // No details available (legacy format or missing): use original default.
+      title = `Upgrade ${name} to clear its npm audit advisories`;
+    } else if (detail.isDirect) {
+      title = `Upgrade ${name} to clear its npm audit advisories`;
+    } else if (detail.fixAvailable && typeof detail.fixAvailable === "object") {
+      title = `Upgrade ${detail.fixAvailable.name} to ${detail.fixAvailable.version} in package.json, which clears ${name}`;
+    } else {
+      title = `Add an npm overrides entry in package.json that pins ${name} to the lowest version that clears the advisories, then install`;
+    }
     seeds.push({
       concern: "security",
-      title: `Upgrade ${name} to clear its npm audit advisories`,
+      title,
       doneCondition: `npm audit reports no advisories for ${name}`,
     });
   }
@@ -207,7 +219,7 @@ const CONCERN_GUIDANCE: Record<Concern, string> = {
   tests:
     "Run the test command in LAZARUS_PATIENT_TEST_COMMAND when set (else npm test), fix the code or the test that is wrong, and do not delete or skip tests.",
   security:
-    "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test.",
+    "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test. If the package is not listed in package.json, upgrade its parent or add an npm overrides entry; never edit node_modules.",
   deps: "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test.",
   smells: "Keep the change minimal and covered by the existing tests.",
   bugs: "Keep the change minimal and covered by the existing tests.",

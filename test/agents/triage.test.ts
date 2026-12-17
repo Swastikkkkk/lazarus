@@ -66,6 +66,44 @@ const AUDIT_V2_WITH_METADATA = JSON.stringify({
   metadata: { vulnerabilities: { info: 0, low: 1, moderate: 2, high: 1, critical: 1, total: 5 } },
 });
 
+/** npm >= 7 with fixAvailable, isDirect, and transitive via chains. */
+const AUDIT_V2_WITH_DETAILS = JSON.stringify({
+  vulnerabilities: {
+    "lodash": {
+      name: "lodash",
+      severity: "high",
+      direct: true,
+      via: [{ source: 1001, title: "Prototype pollution", severity: "high" }],
+      fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false },
+    },
+    "elliptic": {
+      name: "elliptic",
+      severity: "critical",
+      direct: false,
+      nodes: ["browserify", "elliptic"],
+      via: [{ source: 1002, title: "ECDSA signature malleability", severity: "critical" }, "browserify"],
+      fixAvailable: { name: "browserify", version: "17.0.0", isSemVerMajor: true },
+    },
+    "browserify": {
+      name: "browserify",
+      severity: "moderate",
+      direct: false,
+      nodes: ["browserify"],
+      via: [{ source: 1003, title: "Prototype pollution", severity: "moderate" }],
+      fixAvailable: false,
+    },
+    "deep-package": {
+      name: "deep-package",
+      severity: "low",
+      direct: false,
+      nodes: ["a", "b", "c", "d", "deep-package"],
+      via: [{ source: 1004, title: "Some vulnerability", severity: "low" }, "a", "b", "c", "d"],
+      fixAvailable: true,
+    },
+  },
+  metadata: { vulnerabilities: { info: 0, low: 1, moderate: 1, high: 1, critical: 1, total: 4 } },
+});
+
 /** Same shape, no metadata: counts must be computed from the vulnerabilities. */
 const AUDIT_V2_WITHOUT_METADATA = JSON.stringify({
   vulnerabilities: {
@@ -207,6 +245,47 @@ describe("parseAudit", () => {
       packages: [],
     });
     expect(parseAudit("[]")).toEqual({ counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, packages: [] });
+  });
+
+  it("returns details for npm >= 7 vulnerabilities format with fixAvailable and isDirect", () => {
+    const result = parseAudit(AUDIT_V2_WITH_DETAILS);
+
+    expect(result.counts).toEqual({ info: 0, low: 1, moderate: 1, high: 1, critical: 1 });
+    expect(result.packages).toEqual(["browserify", "deep-package", "elliptic", "lodash"]);
+    expect(result.details).toBeDefined();
+
+    // Direct dependency with fixAvailable object
+    expect(result.details?.lodash).toEqual({
+      isDirect: true,
+      via: [],
+      fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false },
+    });
+
+    // Transitive with fixAvailable object pointing to parent
+    expect(result.details?.elliptic).toEqual({
+      isDirect: false,
+      via: ["browserify"],
+      fixAvailable: { name: "browserify", version: "17.0.0", isSemVerMajor: true },
+    });
+
+    // Transitive with fixAvailable false
+    expect(result.details?.browserify).toEqual({
+      isDirect: false,
+      via: [],
+      fixAvailable: false,
+    });
+
+    // Transitive with fixAvailable true (boolean)
+    expect(result.details?.['deep-package']).toEqual({
+      isDirect: false,
+      via: ["a", "b", "c"], // at most 3
+      fixAvailable: true,
+    });
+  });
+
+  it("returns empty details for legacy advisories format", () => {
+    const result = parseAudit(AUDIT_LEGACY);
+    expect(result.details).toEqual({});
   });
 });
 

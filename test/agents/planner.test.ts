@@ -80,6 +80,18 @@ const ISSUES: OpenIssue[] = [
 
 const FIXED_NOW = () => new Date("2026-12-19T21:04:11.532Z");
 
+/** Helper to create vitals with audit details for testing security seeds. */
+function vitalsWithAuditDetails(packages: string[], details: Record<string, { isDirect: boolean; via: string[]; fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean } }>): PatientVitals {
+  return {
+    ...HEALTHY,
+    audit: {
+      counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 },
+      packages,
+      details,
+    },
+  };
+}
+
 interface LoggedEvent {
   event: string;
   agent: string;
@@ -190,6 +202,46 @@ describe("planJobs", () => {
     for (const job of security) {
       expect((job.title.match(/Upgrade \S+/) ?? [])[0]).toMatch(/^Upgrade [a-z0-9@/.-]+$/);
     }
+  });
+
+  it("security seed for direct dependency uses default title", () => {
+    const vitals = vitalsWithAuditDetails(["lodash"], {
+      lodash: { isDirect: true, via: [], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false } },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.find((j) => j.concern === "security");
+    expect(security?.title).toBe("Upgrade lodash to clear its npm audit advisories");
+    expect(security?.doneCondition).toBe("npm audit reports no advisories for lodash");
+  });
+
+  it("security seed for transitive with fixAvailable object names parent upgrade", () => {
+    const vitals = vitalsWithAuditDetails(["elliptic"], {
+      elliptic: { isDirect: false, via: ["browserify"], fixAvailable: { name: "browserify", version: "17.0.0", isSemVerMajor: true } },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.find((j) => j.concern === "security");
+    expect(security?.title).toBe("Upgrade browserify to 17.0.0 in package.json, which clears elliptic");
+    expect(security?.doneCondition).toBe("npm audit reports no advisories for elliptic");
+  });
+
+  it("security seed for transitive with no usable fix suggests overrides", () => {
+    const vitals = vitalsWithAuditDetails(["browserify"], {
+      browserify: { isDirect: false, via: [], fixAvailable: false },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.find((j) => j.concern === "security");
+    expect(security?.title).toBe("Add an npm overrides entry in package.json that pins browserify to the lowest version that clears the advisories, then install");
+    expect(security?.doneCondition).toBe("npm audit reports no advisories for browserify");
+  });
+
+  it("security seed for transitive with fixAvailable true suggests overrides", () => {
+    const vitals = vitalsWithAuditDetails(["deep-package"], {
+      'deep-package': { isDirect: false, via: ["a", "b", "c"], fixAvailable: true },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.find((j) => j.concern === "security");
+    expect(security?.title).toBe("Add an npm overrides entry in package.json that pins deep-package to the lowest version that clears the advisories, then install");
+    expect(security?.doneCondition).toBe("npm audit reports no advisories for deep-package");
   });
 
   it("writes a tirionPrompt that names the worktree, the done condition and per-concern guidance", () => {
