@@ -29,6 +29,11 @@ import { readLessons, type Lesson } from "../memory/lessons.js";
  * ran and why.
  *
  * The tool only reads the data the caller passed in: no commands, no network.
+ *
+ * Priority is an integer where 1 runs first. Example job object:
+ * {"id":"J01","kind":"build","title":"...","priority":1}
+ * When priority is missing or does not parse to a finite number, the entry's
+ * 1-based position in the model's array is used instead.
  */
 
 /** The path a plan took: the Omega agent, or the deterministic fallback. */
@@ -54,6 +59,8 @@ export interface PlannerAgentResult {
   droppedJobs: DroppedJob[];
   /** The trace id of the Planner's traced agent run; null when no traced run produced one. */
   traceId: string | null;
+  /** How many priorities were filled from the entry's 1-based position in the model's array. */
+  filledFromPosition: number;
 }
 
 /** The data planJobsWithAgent plans from. */
@@ -87,6 +94,7 @@ export interface LessonBrief {
 export const PLANNER_SYSTEM_PROMPT = [
   "You order repair jobs for a deprecated npm library.",
   "Return only a JSON array of job objects with fields id, kind, title, and priority.",
+  "Priority is an integer where 1 runs first. Example: {\"id\":\"J01\",\"kind\":\"build\",\"title\":\"...\",\"priority\":1}",
   "Never invent job ids that are not in the vitals.",
   "Never include a job that touches .github/, tirion/ or docs/.",
   "Put jobs whose kind failed at the same stage in the last two nights after the others, and say so in the reason.",
@@ -259,9 +267,20 @@ function invalidJobReason(
     return `job "${id}" touches a forbidden path (.github/, tirion/ or docs/)`;
   }
   const priority = job.priority;
-  if (typeof priority !== "number" || !Number.isFinite(priority)) {
+  if (typeof priority === "number") {
+    if (!Number.isFinite(priority)) {
+      return `job "${id}" has no finite priority`;
+    }
+  } else if (typeof priority === "string") {
+    const parsed = Number(priority);
+    if (!Number.isFinite(parsed)) {
+      return `job "${id}" has no finite priority`;
+    }
+  } else if (priority !== undefined) {
+    // priority was provided but is not a number or string (e.g., null, boolean)
     return `job "${id}" has no finite priority`;
   }
+  // missing priority (undefined) is valid - selectModelJobs will use 1-based position
   return undefined;
 }
 
@@ -274,10 +293,11 @@ function invalidJobReason(
 function selectModelJobs(
   entries: readonly unknown[],
   candidates: Plan,
-): { jobs: Job[]; dropped: DroppedJob[] } {
+): { jobs: Job[]; dropped: DroppedJob[]; filledFromPosition: number } {
   const candidatesById = new Map(candidates.jobs.map((job) => [job.id, job]));
   const dropped: DroppedJob[] = [];
   const kept: Array<{ job: Job; priority: number; index: number }> = [];
+  let filledFromPosition = 0;
   for (const [index, entry] of entries.entries()) {
     const reason = invalidJobReason(entry, candidatesById, new Set(kept.map((item) => item.job.id)));
     if (reason !== undefined) {
@@ -286,13 +306,23 @@ function selectModelJobs(
     }
     // invalidJobReason already proved the id maps to a candidate.
     const candidate = candidatesById.get((entry as { id: string }).id)!;
-    kept.push({ job: candidate, priority: (entry as { priority: number }).priority, index });
+    const entryObj = entry as { priority?: unknown };
+    let priority: number;
+    if (typeof entryObj.priority === "number" && Number.isFinite(entryObj.priority)) {
+      priority = entryObj.priority;
+    } else if (typeof entryObj.priority === "string" && Number.isFinite(Number(entryObj.priority))) {
+      priority = Number(entryObj.priority);
+    } else {
+      priority = index + 1;
+      filledFromPosition++;
+    }
+    kept.push({ job: candidate, priority, index });
   }
   const jobs = kept
     .sort((a, b) => a.priority - b.priority || a.index - b.index)
     .slice(0, PLAN_JOB_CAP)
     .map((item) => item.job);
-  return { jobs, dropped };
+  return { jobs, dropped, filledFromPosition };
 }
 
 /** Where the planner reads lessons from: the explicit dir, LAZARUS_STATE_DIR, or runs/state. */
@@ -389,6 +419,7 @@ async function orderJobs(
     reason,
     droppedJobs,
     traceId,
+    filledFromPosition: 0,
   });
 
   const runner = options.runAgent;
@@ -435,9 +466,9 @@ async function orderJobs(
     return fallback("model output was not a JSON array");
   }
 
-  const { jobs, dropped } = selectModelJobs(parsed as unknown[], candidates);
+  const { jobs, dropped, filledFromPosition } = selectModelJobs(parsed as unknown[], candidates);
   if (jobs.length === 0) {
-    return fallback(`no job survived validation (${dropped.length} dropped)`, dropped);
+    return fallback(`no job survived validation (${dropped.length} dropped)`, dropped, traceId);
   }
 
   return {
@@ -450,6 +481,7 @@ async function orderJobs(
     reason: "model plan accepted",
     droppedJobs: dropped,
     traceId,
+    filledFromPosition,
   };
 }
 
@@ -593,6 +625,7 @@ export async function planJobsWithMode(options: import("./planner.js").BuildPlan
       reason: `omega runner unavailable: ${message}`,
       droppedJobs: [],
       traceId: null,
+      filledFromPosition: 0,
     };
   }
   await options.logger?.log({
@@ -605,6 +638,7 @@ export async function planJobsWithMode(options: import("./planner.js").BuildPlan
       model: modelConfig?.model,
       droppedJobs: result.droppedJobs,
       traceId: result.traceId,
+      filledFromPosition: result.filledFromPosition,
     },
   });
   return result.plan;

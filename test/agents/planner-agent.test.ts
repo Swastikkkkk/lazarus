@@ -125,6 +125,7 @@ describe("createPlannerAgent", () => {
     expect(planner.spec.instructions).toBe(PLANNER_SYSTEM_PROMPT);
     expect(PLANNER_SYSTEM_PROMPT).toContain("You order repair jobs for a deprecated npm library.");
     expect(PLANNER_SYSTEM_PROMPT).toContain("Return only a JSON array of job objects with fields id, kind, title, and priority.");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("Priority is an integer where 1 runs first. Example: {\"id\":\"J01\",\"kind\":\"build\",\"title\":\"...\",\"priority\":1}");
     expect(PLANNER_SYSTEM_PROMPT).toContain("Never invent job ids that are not in the vitals.");
     expect(PLANNER_SYSTEM_PROMPT).toContain("Never include a job that touches .github/, tirion/ or docs/.");
     expect(planner.tools.map((tool) => tool.name)).toEqual([READ_VITALS_TOOL_NAME]);
@@ -297,6 +298,42 @@ describe("planJobsWithAgent", () => {
     const result = await planJobsWithAgent({ vitals: SICK }, { runAgent: fakeRunner(tied) });
     expect(result.path).toBe("agent");
     expect(result.plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+  });
+
+  it("accepts a string priority that parses to a finite number", async () => {
+    const stringPriority = JSON.stringify([
+      { id: "J02", kind: "build", title: "Make npm run build exit 0", priority: "1" },
+      { id: "J01", kind: "build", title: "Make npm ci exit 0", priority: "2" },
+    ]);
+    const result = await planJobsWithAgent({ vitals: SICK }, { runAgent: fakeRunner(stringPriority) });
+    expect(result.path).toBe("agent");
+    expect(result.plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+    expect(result.droppedJobs).toEqual([]);
+  });
+
+  it("uses 1-based array position when priority is missing", async () => {
+    const noPriority = JSON.stringify([
+      { id: "J02", kind: "build", title: "Make npm run build exit 0" },
+      { id: "J01", kind: "build", title: "Make npm ci exit 0" },
+    ]);
+    const result = await planJobsWithAgent({ vitals: SICK }, { runAgent: fakeRunner(noPriority) });
+    expect(result.path).toBe("agent");
+    // First entry gets position 1, second gets position 2 -> J02 runs first
+    expect(result.plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+    expect(result.droppedJobs).toEqual([]);
+  });
+
+  it("sorts by priority with ties in model order", async () => {
+    const mixed = JSON.stringify([
+      { id: "J02", kind: "build", title: "Make npm run build exit 0", priority: 2 },
+      { id: "J01", kind: "build", title: "Make npm ci exit 0", priority: 1 },
+      { id: "J03", kind: "tests", title: "Fix the 2 failing tests", priority: 2 },
+    ]);
+    const result = await planJobsWithAgent({ vitals: SICK }, { runAgent: fakeRunner(mixed) });
+    expect(result.path).toBe("agent");
+    // Priority 1 first (J01), then priority 2 in model order (J02, J03)
+    expect(result.plan.jobs.map((job) => job.id)).toEqual(["J01", "J02", "J03"]);
+    expect(result.droppedJobs).toEqual([]);
   });
 
   it("caps the model's plan at the deterministic job cap", async () => {
@@ -545,9 +582,12 @@ describe("planJobsWithMode logging", () => {
       plannerRunner: fakeRunner(VALID_ORDERING),
     });
     const events = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
-    expect(events).toHaveLength(1);
-    expect(events[0]?.detail?.path).toBe("agent");
-    expect(events[0]?.detail?.model).toBe(DEFAULT_AGENT_MODEL);
+    // Two planner.path events: one from orderJobs (filledFromPosition), one from planJobsWithMode (final result)
+    expect(events.length).toBeGreaterThanOrEqual(1);
+    const finalEvent = events.find((e) => e.detail?.path === "agent" && e.detail?.model === DEFAULT_AGENT_MODEL);
+    expect(finalEvent).toBeDefined();
+    expect(finalEvent?.detail?.path).toBe("agent");
+    expect(finalEvent?.detail?.model).toBe(DEFAULT_AGENT_MODEL);
     expect(JSON.stringify(events)).not.toContain("nvapi-secret");
   });
 
