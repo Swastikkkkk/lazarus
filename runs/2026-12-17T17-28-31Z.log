@@ -1,0 +1,43 @@
+2026-12-17T17:28:32.083Z night night.started {"patientPath":"/home/runner/work/lazarus/lazarus/workspace/target","targetBranch":"master","runId":"night-2026-12-17"}
+2026-12-17T17:28:32.085Z triage triage.step.started [triage] {"step":"install"}
+2026-12-17T17:28:33.294Z triage triage.step.finished [triage] {"step":"install"}
+2026-12-17T17:28:33.295Z triage triage.step.started [triage] {"step":"build"}
+2026-12-17T17:28:33.488Z triage triage.step.finished [triage] {"step":"build"}
+2026-12-17T17:28:33.488Z triage triage.step.started [triage] {"step":"tests"}
+2026-12-17T17:28:33.689Z triage triage.step.finished [triage] {"step":"tests"}
+2026-12-17T17:28:33.690Z triage triage.step.started [triage] {"step":"audit"}
+2026-12-17T17:28:33.982Z triage triage.step.finished [triage] {"step":"audit"}
+2026-12-17T17:28:33.982Z triage triage.step.started [triage] {"step":"outdated"}
+2026-12-17T17:28:34.415Z triage triage.step.finished [triage] {"step":"outdated"}
+2026-12-17T17:28:34.415Z triage triage.step.started [triage] {"step":"sonar"}
+2026-12-17T17:28:34.996Z triage triage.step.finished [triage] {"step":"sonar"}
+2026-12-17T17:28:34.996Z triage triage.vitals [triage] {"patient":{"repoUrl":"https://github.com/Swastikkkkk/request.git","branch":"master","repoPath":"/home/runner/work/lazarus/lazarus/workspace/target"},"install":{"command":"npm install","exitCode":1,"ok":false},"build":{"command":"npm run test","exitCode":127,"ok":false,"note":"no build script; fell back to npm run test","outputTail":"\n> request@2.88.1 test\n> npm run lint && npm run test-ci && npm run test-browser\n\n\n> request@2.88.1 lint\n> standard\n\n\nsh: 1: standard: not found"},"tests":{"command":"npm test","exitCode":127,"passed":null,"failed":1,"parsed":false},"audit":{"counts":{"info":0,"low":0,"moderate":0,"high":0,"critical":0},"packages":[]},"outdated":{"count":20,"names":["aws-sign2","aws4","caseless","combined-stream","extend","forever-agent","form-data","har-validator","http-signature","is-typedarray","isstream","json-stringify-safe","mime-types","oauth-sign","performance-now","qs","safe-buffer","tough-cookie","tunnel-agent","uuid"]},"sonar":{"status":"ok","metrics":{"bugs":null,"vulnerabilities":null,"codeSmells":null,"securityHotspots":null,"coverage":null}},"recordedAt":"2026-12-17T17:28:34.996Z"}
+2026-12-17T17:28:35.056Z planner planner.path {"mode":"agent","path":"fallback","reason":"model output was not valid JSON","droppedJobs":[]}
+2026-12-17T17:28:35.066Z night job.started [J01] {"title":"Make npm install exit 0","branch":"lazarus/job-J01"}
+2026-12-17T17:28:35.069Z surgeon surgeon.started [J01] {"branch":"lazarus/job-J01","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J01","doneCondition":"npm install exits 0","timeoutMinutes":10}
+2026-12-17T17:35:13.802Z surgeon tirion.finished [J01] {"exitCode":0,"duration":398462,"timedOut":false,"promptedForInput":false}
+2026-12-17T17:35:13.812Z surgeon surgeon.no_change [J01] {"commitSha":null}
+2026-12-17T17:35:13.813Z night job.rejected [J01] {"stage":"surgeon","reasons":["Surgeon ended with status no_change"]}
+2026-12-17T17:35:13.818Z surgeon surgeon.started [J01] {"branch":"lazarus/job-J01","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J01","doneCondition":"npm install exits 0","timeoutMinutes":10}
+2026-12-17T17:42:16.563Z surgeon tirion.finished [J01] {"exitCode":0,"duration":422670,"timedOut":false,"promptedForInput":false}
+2026-12-17T17:42:16.588Z surgeon surgeon.committed [J01] {"commitSha":"b19aefd252f9a3eab95da0a85ce654bc773580b0"}
+2026-12-17T17:42:16.610Z verifier job.rejected [J01] {"stage":"policy","reasons":["policy:allowed-paths: File .verify-install is outside allowed paths (src/, test/, package.json, tsconfig.json, vitest.config.ts)"]}
+2026-12-17T17:42:16.614Z night job.needs_human [J01] {"attempts":2,"reasons":["policy:allowed-paths: File .verify-install is outside allowed paths (src/, test/, package.json, tsconfig.json, vitest.config.ts)"]}
+2026-12-17T17:42:16.614Z night job.started [J02] {"title":"Make npm run test exit 0","branch":"lazarus/job-J02"}
+2026-12-17T17:42:16.617Z surgeon surgeon.started [J02] {"branch":"lazarus/job-J02","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J02","doneCondition":"npm run test exits 0","timeoutMinutes":10}
+2026-12-17T17:49:05.310Z surgeon tirion.finished [J02] {"exitCode":1,"duration":408585,"timedOut":false,"promptedForInput":false}
+2026-12-17T17:49:05.310Z night job.rejected [J02] {"stage":"surgeon","reasons":["Tirion exited with code 1"]}
+2026-12-17T17:49:05.315Z surgeon surgeon.started [J02] {"branch":"lazarus/job-J02","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J02","doneCondition":"npm run test exits 0","timeoutMinutes":10}
+2026-12-17T17:58:59.987Z surgeon tirion.finished [J02] {"exitCode":0,"duration":594564,"timedOut":false,"promptedForInput":false}
+2026-12-17T17:58:59.997Z surgeon surgeon.no_change [J02] {"commitSha":null}
+2026-12-17T17:58:59.997Z night job.rejected [J02] {"stage":"surgeon","reasons":["Surgeon ended with status no_change"]}
+2026-12-17T17:58:59.999Z night job.needs_human [J02] {"attempts":2,"reasons":["Surgeon ended with status no_change"]}
+2026-12-17T17:59:00.000Z night job.started [J03] {"title":"Fix the 1 failing tests","branch":"lazarus/job-J03"}
+2026-12-17T17:59:00.003Z surgeon surgeon.started [J03] {"branch":"lazarus/job-J03","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J03","doneCondition":"npm test exits 0 and reports 0 passing and 0 failing","timeoutMinutes":10}
+2026-12-17T18:04:53.115Z surgeon tirion.finished [J03] {"exitCode":1,"duration":352957,"timedOut":false,"promptedForInput":false}
+2026-12-17T18:04:53.115Z night job.rejected [J03] {"stage":"surgeon","reasons":["Tirion exited with code 1"]}
+2026-12-17T18:04:53.121Z surgeon surgeon.started [J03] {"branch":"lazarus/job-J03","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J03","doneCondition":"npm test exits 0 and reports 0 passing and 0 failing","timeoutMinutes":10}
+2026-12-17T18:11:52.685Z surgeon tirion.finished [J03] {"exitCode":1,"duration":419413,"timedOut":false,"promptedForInput":false}
+2026-12-17T18:11:52.686Z night job.rejected [J03] {"stage":"surgeon","reasons":["Tirion exited with code 1"]}
+2026-12-17T18:11:52.688Z night job.needs_human [J03] {"attempts":2,"reasons":["Tirion exited with code 1"]}
+2026-12-17T18:11:52.692Z night night.finished {"reason":"NIGHT_MAX_JOBS","jobsAttempted":3,"jobsMerged":0,"jobsNeedsHuman":3,"jobsSkipped":0,"runStamp":"2026-12-17T17-28-31Z"}

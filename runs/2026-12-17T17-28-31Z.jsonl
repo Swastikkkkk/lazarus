@@ -1,0 +1,43 @@
+{"ts":"2026-12-17T17:28:32.083Z","agent":"night","event":"night.started","detail":{"patientPath":"/home/runner/work/lazarus/lazarus/workspace/target","targetBranch":"master","runId":"night-2026-12-17"}}
+{"ts":"2026-12-17T17:28:32.085Z","agent":"triage","event":"triage.step.started","job":"triage","detail":{"step":"install"}}
+{"ts":"2026-12-17T17:28:33.294Z","agent":"triage","event":"triage.step.finished","job":"triage","detail":{"step":"install"}}
+{"ts":"2026-12-17T17:28:33.295Z","agent":"triage","event":"triage.step.started","job":"triage","detail":{"step":"build"}}
+{"ts":"2026-12-17T17:28:33.488Z","agent":"triage","event":"triage.step.finished","job":"triage","detail":{"step":"build"}}
+{"ts":"2026-12-17T17:28:33.488Z","agent":"triage","event":"triage.step.started","job":"triage","detail":{"step":"tests"}}
+{"ts":"2026-12-17T17:28:33.689Z","agent":"triage","event":"triage.step.finished","job":"triage","detail":{"step":"tests"}}
+{"ts":"2026-12-17T17:28:33.690Z","agent":"triage","event":"triage.step.started","job":"triage","detail":{"step":"audit"}}
+{"ts":"2026-12-17T17:28:33.982Z","agent":"triage","event":"triage.step.finished","job":"triage","detail":{"step":"audit"}}
+{"ts":"2026-12-17T17:28:33.982Z","agent":"triage","event":"triage.step.started","job":"triage","detail":{"step":"outdated"}}
+{"ts":"2026-12-17T17:28:34.415Z","agent":"triage","event":"triage.step.finished","job":"triage","detail":{"step":"outdated"}}
+{"ts":"2026-12-17T17:28:34.415Z","agent":"triage","event":"triage.step.started","job":"triage","detail":{"step":"sonar"}}
+{"ts":"2026-12-17T17:28:34.996Z","agent":"triage","event":"triage.step.finished","job":"triage","detail":{"step":"sonar"}}
+{"ts":"2026-12-17T17:28:34.996Z","agent":"triage","event":"triage.vitals","job":"triage","detail":{"patient":{"repoUrl":"https://github.com/Swastikkkkk/request.git","branch":"master","repoPath":"/home/runner/work/lazarus/lazarus/workspace/target"},"install":{"command":"npm install","exitCode":1,"ok":false},"build":{"command":"npm run test","exitCode":127,"ok":false,"note":"no build script; fell back to npm run test","outputTail":"\n> request@2.88.1 test\n> npm run lint && npm run test-ci && npm run test-browser\n\n\n> request@2.88.1 lint\n> standard\n\n\nsh: 1: standard: not found"},"tests":{"command":"npm test","exitCode":127,"passed":null,"failed":1,"parsed":false},"audit":{"counts":{"info":0,"low":0,"moderate":0,"high":0,"critical":0},"packages":[]},"outdated":{"count":20,"names":["aws-sign2","aws4","caseless","combined-stream","extend","forever-agent","form-data","har-validator","http-signature","is-typedarray","isstream","json-stringify-safe","mime-types","oauth-sign","performance-now","qs","safe-buffer","tough-cookie","tunnel-agent","uuid"]},"sonar":{"status":"ok","metrics":{"bugs":null,"vulnerabilities":null,"codeSmells":null,"securityHotspots":null,"coverage":null}},"recordedAt":"2026-12-17T17:28:34.996Z"}}
+{"ts":"2026-12-17T17:28:35.056Z","agent":"planner","event":"planner.path","detail":{"mode":"agent","path":"fallback","reason":"model output was not valid JSON","droppedJobs":[]}}
+{"ts":"2026-12-17T17:28:35.066Z","agent":"night","event":"job.started","job":"J01","detail":{"title":"Make npm install exit 0","branch":"lazarus/job-J01"}}
+{"ts":"2026-12-17T17:28:35.069Z","agent":"surgeon","event":"surgeon.started","job":"J01","detail":{"branch":"lazarus/job-J01","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J01","doneCondition":"npm install exits 0","timeoutMinutes":10}}
+{"ts":"2026-12-17T17:35:13.802Z","agent":"surgeon","event":"tirion.finished","job":"J01","detail":{"exitCode":0,"duration":398462,"timedOut":false,"promptedForInput":false}}
+{"ts":"2026-12-17T17:35:13.812Z","agent":"surgeon","event":"surgeon.no_change","job":"J01","detail":{"commitSha":null}}
+{"ts":"2026-12-17T17:35:13.813Z","agent":"night","event":"job.rejected","job":"J01","detail":{"stage":"surgeon","reasons":["Surgeon ended with status no_change"]}}
+{"ts":"2026-12-17T17:35:13.818Z","agent":"surgeon","event":"surgeon.started","job":"J01","detail":{"branch":"lazarus/job-J01","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J01","doneCondition":"npm install exits 0","timeoutMinutes":10}}
+{"ts":"2026-12-17T17:42:16.563Z","agent":"surgeon","event":"tirion.finished","job":"J01","detail":{"exitCode":0,"duration":422670,"timedOut":false,"promptedForInput":false}}
+{"ts":"2026-12-17T17:42:16.588Z","agent":"surgeon","event":"surgeon.committed","job":"J01","detail":{"commitSha":"b19aefd252f9a3eab95da0a85ce654bc773580b0"}}
+{"ts":"2026-12-17T17:42:16.610Z","agent":"verifier","event":"job.rejected","job":"J01","detail":{"stage":"policy","reasons":["policy:allowed-paths: File .verify-install is outside allowed paths (src/, test/, package.json, tsconfig.json, vitest.config.ts)"]}}
+{"ts":"2026-12-17T17:42:16.614Z","agent":"night","event":"job.needs_human","job":"J01","detail":{"attempts":2,"reasons":["policy:allowed-paths: File .verify-install is outside allowed paths (src/, test/, package.json, tsconfig.json, vitest.config.ts)"]}}
+{"ts":"2026-12-17T17:42:16.614Z","agent":"night","event":"job.started","job":"J02","detail":{"title":"Make npm run test exit 0","branch":"lazarus/job-J02"}}
+{"ts":"2026-12-17T17:42:16.617Z","agent":"surgeon","event":"surgeon.started","job":"J02","detail":{"branch":"lazarus/job-J02","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J02","doneCondition":"npm run test exits 0","timeoutMinutes":10}}
+{"ts":"2026-12-17T17:49:05.310Z","agent":"surgeon","event":"tirion.finished","job":"J02","detail":{"exitCode":1,"duration":408585,"timedOut":false,"promptedForInput":false}}
+{"ts":"2026-12-17T17:49:05.310Z","agent":"night","event":"job.rejected","job":"J02","detail":{"stage":"surgeon","reasons":["Tirion exited with code 1"]}}
+{"ts":"2026-12-17T17:49:05.315Z","agent":"surgeon","event":"surgeon.started","job":"J02","detail":{"branch":"lazarus/job-J02","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J02","doneCondition":"npm run test exits 0","timeoutMinutes":10}}
+{"ts":"2026-12-17T17:58:59.987Z","agent":"surgeon","event":"tirion.finished","job":"J02","detail":{"exitCode":0,"duration":594564,"timedOut":false,"promptedForInput":false}}
+{"ts":"2026-12-17T17:58:59.997Z","agent":"surgeon","event":"surgeon.no_change","job":"J02","detail":{"commitSha":null}}
+{"ts":"2026-12-17T17:58:59.997Z","agent":"night","event":"job.rejected","job":"J02","detail":{"stage":"surgeon","reasons":["Surgeon ended with status no_change"]}}
+{"ts":"2026-12-17T17:58:59.999Z","agent":"night","event":"job.needs_human","job":"J02","detail":{"attempts":2,"reasons":["Surgeon ended with status no_change"]}}
+{"ts":"2026-12-17T17:59:00.000Z","agent":"night","event":"job.started","job":"J03","detail":{"title":"Fix the 1 failing tests","branch":"lazarus/job-J03"}}
+{"ts":"2026-12-17T17:59:00.003Z","agent":"surgeon","event":"surgeon.started","job":"J03","detail":{"branch":"lazarus/job-J03","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J03","doneCondition":"npm test exits 0 and reports 0 passing and 0 failing","timeoutMinutes":10}}
+{"ts":"2026-12-17T18:04:53.115Z","agent":"surgeon","event":"tirion.finished","job":"J03","detail":{"exitCode":1,"duration":352957,"timedOut":false,"promptedForInput":false}}
+{"ts":"2026-12-17T18:04:53.115Z","agent":"night","event":"job.rejected","job":"J03","detail":{"stage":"surgeon","reasons":["Tirion exited with code 1"]}}
+{"ts":"2026-12-17T18:04:53.121Z","agent":"surgeon","event":"surgeon.started","job":"J03","detail":{"branch":"lazarus/job-J03","worktreePath":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J03","doneCondition":"npm test exits 0 and reports 0 passing and 0 failing","timeoutMinutes":10}}
+{"ts":"2026-12-17T18:11:52.685Z","agent":"surgeon","event":"tirion.finished","job":"J03","detail":{"exitCode":1,"duration":419413,"timedOut":false,"promptedForInput":false}}
+{"ts":"2026-12-17T18:11:52.686Z","agent":"night","event":"job.rejected","job":"J03","detail":{"stage":"surgeon","reasons":["Tirion exited with code 1"]}}
+{"ts":"2026-12-17T18:11:52.688Z","agent":"night","event":"job.needs_human","job":"J03","detail":{"attempts":2,"reasons":["Tirion exited with code 1"]}}
+{"ts":"2026-12-17T18:11:52.692Z","agent":"night","event":"night.finished","detail":{"reason":"NIGHT_MAX_JOBS","jobsAttempted":3,"jobsMerged":0,"jobsNeedsHuman":3,"jobsSkipped":0,"runStamp":"2026-12-17T17-28-31Z"}}
