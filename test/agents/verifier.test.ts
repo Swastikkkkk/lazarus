@@ -452,18 +452,18 @@ describe("verifyJob", () => {
     expect(result.passed).toBe(false);
     expect(result.tests.exitCode).toBe(1);
     expect(result.tests.failed).toBe(2);
-    expect(result.reasons.some((r) => r.includes("exited with code 1"))).toBe(true);
+    expect(result.reasons.some((r) => r.includes("failed 2 tests with no recorded baseline"))).toBe(true);
   });
 
-  it("fails when no build script exists (falls back to test script)", async () => {
+  it("skips the build when no build script exists and passes", async () => {
     const worktreePath = await writeWorktree(false, true);
     const calls: string[] = [];
-    const runner = fakeRunner(NO_BUILD_SCRIPT_RESPONSES, calls);
+    const runner = fakeRunner({ "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" } }, calls);
     const logger = openLogger();
     const checkpoints = await openCheckpoints();
 
     const result = await verifyJob({
-      job: SAMPLE_JOB,
+      job: { ...SAMPLE_JOB, doneCondition: "npm test exits 0 and reports 5 passing and 0 failing" },
       commitSha: "abc123",
       worktreePath,
       runner,
@@ -473,13 +473,12 @@ describe("verifyJob", () => {
       env: NIGHT_ENV,
     });
 
-    expect(result.status).toBe("failed");
-    expect(result.passed).toBe(false);
-    // chooseBuildScript falls back to 'test' script when no 'build' script exists
-    expect(result.build.command).toBe("npm run test");
-    expect(result.build.ok).toBe(true); // test script succeeds
-    // The done condition still fails because we expect 'npm run build exits 0'
-    expect(result.doneCondition.passed).toBe(false);
+    expect(result.status).toBe("passed");
+    expect(result.build.command).toBeNull();
+    expect(result.build.ok).toBe(true);
+    expect(result.build.note).toContain("skipped");
+    expect(result.doneCondition.passed).toBe(true);
+    expect(calls).toEqual(["npm test -- --coverage"]);
   });
 
   it("fails when coverage report is missing", async () => {
@@ -500,10 +499,9 @@ describe("verifyJob", () => {
       env: NIGHT_ENV,
     });
 
-    expect(result.status).toBe("failed");
-    expect(result.passed).toBe(false);
+    expect(result.status).toBe("passed");
     expect(result.coverage).toBeNull();
-    expect(result.reasons.some((r) => r.includes("coverage report was not found"))).toBe(true);
+    expect(result.reasons).toEqual([]);
   });
 
   it("fails when done condition is not met", async () => {
@@ -607,6 +605,7 @@ describe("verifyJob additional branches", () => {
       build: { command: "npm run build", exitCode: 0, ok: true },
       tests: { command: "npm test -- --coverage", exitCode: 0, passed: 5, failed: 0, coverage: 83.33 },
       coverage: 83.33,
+      baselineFailed: null,
       doneCondition: { passed: true, reasons: [] },
       reasons: [],
     };
@@ -695,7 +694,7 @@ describe("verifyJob additional branches", () => {
       env: NIGHT_ENV,
     });
 
-    expect(result.build.command).toBe("npm run test");
+    expect(result.build.command).toBeNull();
     expect(result.build.ok).toBe(true);
     expect(result.status).toBe("passed");
   });
@@ -743,8 +742,8 @@ describe("verifyJob additional branches", () => {
     });
 
     expect(result.coverage).toBeNull();
-    expect(result.reasons.some((r) => r.includes("coverage report was not found"))).toBe(true);
-    expect(result.status).toBe("failed");
+    expect(result.reasons).toEqual([]);
+    expect(result.status).toBe("passed");
   });
 
   it("handles test exit code non-zero", async () => {
@@ -769,7 +768,7 @@ describe("verifyJob additional branches", () => {
     });
 
     expect(result.tests.exitCode).toBe(1);
-    expect(result.reasons.some((r) => r.includes("exited with code 1"))).toBe(true);
+    expect(result.reasons.some((r) => r.includes("failed 2 tests with no recorded baseline"))).toBe(true);
     expect(result.status).toBe("failed");
   });
 
@@ -1018,5 +1017,111 @@ end_of_record
     expect(result.linesFound).toBe(300);
     expect(result.linesHit).toBe(230);
     expect(result.percentage).toBe(76.67);
+  });
+});
+
+// -- baseline comparison and patient test command -----------------------------
+
+describe("verifyJob baseline and patient test command", () => {
+  async function verifyWithBaseline(responses: Record<string, CommandOutcome>, baselineFailed: number | null) {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    if (baselineFailed !== null) {
+      await checkpoints.markStep("triage", "tests", "done", undefined, {
+        command: "npm test -- --coverage",
+        exitCode: 1,
+        passed: 3,
+        failed: baselineFailed,
+        parsed: true,
+      });
+    }
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(responses),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    return result;
+  }
+
+  const FAIL_TWO: Record<string, CommandOutcome> = {
+    "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+    "npm test -- --coverage": { exitCode: 1, stdout: "Tests  2 failed | 3 passed (5)\n", stderr: "" },
+  };
+
+  it("passes when the run fails fewer tests than the baseline", async () => {
+    const result = await verifyWithBaseline(FAIL_TWO, 5);
+    expect(result.status).toBe("passed");
+    expect(result.baselineFailed).toBe(5);
+  });
+
+  it("passes when the run fails exactly as many tests as the baseline", async () => {
+    const result = await verifyWithBaseline(FAIL_TWO, 2);
+    expect(result.status).toBe("passed");
+  });
+
+  it("rejects when the run fails more tests than the baseline and logs both counts", async () => {
+    const logger = openLogger();
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage", exitCode: 1, passed: 3, failed: 2, parsed: true,
+    });
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm test -- --coverage": { exitCode: 1, stdout: "Tests  4 failed | 1 passed (5)\n", stderr: "" },
+      }),
+      gitRunner: fakeGitRunner(),
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    expect(result.status).toBe("failed");
+    expect(result.reasons.some((r) => r.includes("failed 4 tests (baseline: 2)"))).toBe(true);
+    await logger.flush();
+    const events = (await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8"))
+      .trim().split("\n").map((line) => JSON.parse(line) as { event: string; detail?: Record<string, unknown> });
+    expect(events.find((e) => e.event === "job.rejected")?.detail).toMatchObject({
+      stage: "verification",
+      baselineFailed: 2,
+      failed: 4,
+    });
+  });
+
+  it("rejects when the tests could not run at all", async () => {
+    const result = await verifyWithBaseline({
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+    }, 5);
+    expect(result.status).toBe("failed");
+    expect(result.reasons.some((r) => r.includes("could not run"))).toBe(true);
+  });
+
+  it("runs LAZARUS_PATIENT_TEST_COMMAND instead of the default", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const calls: string[] = [];
+    const result = await verifyJob({
+      job: { ...SAMPLE_JOB, doneCondition: "npm test exits 0" },
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm run test-cov": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" },
+      }, calls),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      env: { ...NIGHT_ENV, LAZARUS_PATIENT_TEST_COMMAND: "npm run test-cov" },
+    });
+    expect(result.tests.command).toBe("npm run test-cov");
+    expect(result.status).toBe("passed");
+    expect(calls).toEqual(["npm run build", "npm run test-cov"]);
   });
 });

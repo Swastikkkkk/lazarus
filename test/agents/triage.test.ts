@@ -10,6 +10,7 @@ import {
   parseOutdated,
   parseTestOutput,
   patientCheckoutPath,
+  patientTestCommand,
   repoNameFromUrl,
   runCommand,
   TRIAGE_STEPS,
@@ -129,7 +130,7 @@ const PLAIN_RESPONSES: Record<string, CommandOutcome> = {
   "npm install": { exitCode: 0, stdout: "", stderr: "" },
   "npm ci": { exitCode: 0, stdout: "", stderr: "" },
   "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
-  "npm test": { exitCode: 0, stdout: "Tests  3 passed (3)\n", stderr: "" },
+  "npm test -- --coverage": { exitCode: 0, stdout: "Tests  3 passed (3)\n", stderr: "" },
   "npm audit --json": { exitCode: 0, stdout: AUDIT_V2_WITH_METADATA, stderr: "" },
   "npm outdated --json": { exitCode: 1, stdout: OUTDATED_JSON, stderr: "" },
 };
@@ -358,9 +359,9 @@ describe("chooseBuildScript", () => {
     expect(await chooseBuildScript(repoPath)).toEqual({ name: "build" });
   });
 
-  it("falls back to the first script that is not a pre/post hook", async () => {
+  it("skips the build when there is no build script", async () => {
     const repoPath = await writePatient({ pretest: "x", prepare: "y", test: "z" });
-    expect(await chooseBuildScript(repoPath)).toEqual({ name: "prepare", note: "no build script; fell back to npm run prepare" });
+    expect(await chooseBuildScript(repoPath)).toEqual({ name: null, note: "no build script; build skipped" });
   });
 
   it("records why no build could run", async () => {
@@ -377,7 +378,7 @@ describe("chooseBuildScript", () => {
     expect((await chooseBuildScript(noScripts)).note).toMatch(/no scripts/);
 
     const emptyScripts = await writePatient({});
-    expect((await chooseBuildScript(emptyScripts)).note).toMatch(/no runnable scripts/);
+    expect((await chooseBuildScript(emptyScripts)).note).toMatch(/no build script/);
   });
 });
 
@@ -410,7 +411,7 @@ describe("buildVitals", () => {
     // no lockfile in the checkout: npm install, not npm ci
     expect(vitals.install).toEqual({ command: "npm install", exitCode: 0, ok: true });
     expect(vitals.build).toMatchObject({ command: "npm run build", exitCode: 0, ok: true, outputTail: "built" });
-    expect(vitals.tests).toEqual({ command: "npm test", exitCode: 0, passed: 3, failed: 0, parsed: true });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true });
     expect(vitals.audit.counts).toEqual({ info: 0, low: 1, moderate: 2, high: 1, critical: 1 });
     expect(vitals.audit.packages).toEqual(["form-data", "tough-cookie"]);
     expect(vitals.outdated).toEqual({ count: 2, names: ["form-data", "uuid"] });
@@ -422,7 +423,7 @@ describe("buildVitals", () => {
     expect(calls).toEqual([
       "npm install",
       "npm run build",
-      "npm test",
+      "npm test -- --coverage",
       "npm audit --json",
       "npm outdated --json",
     ]);
@@ -518,7 +519,7 @@ describe("buildVitals", () => {
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
 
-    expect(calls).toEqual(["npm test", "npm audit --json", "npm outdated --json"]);
+    expect(calls).toEqual(["npm test -- --coverage", "npm audit --json", "npm outdated --json"]);
     expect(vitals.install.command).toBe("npm ci");
     expect(vitals.build.outputTail).toBe("built earlier");
   });
@@ -531,7 +532,7 @@ describe("buildVitals", () => {
     // The tests step explodes: an unexpected error, not just a non-zero exit.
     const runner: CommandRunner = async (file, args) => {
       const key = [file, ...args].join(" ");
-      if (key === "npm test") {
+      if (key === "npm test -- --coverage") {
         throw new Error("test runner exploded");
       }
       const outcome = responses[key];
@@ -565,8 +566,8 @@ describe("buildVitals", () => {
       runner: fakeRunner(PLAIN_RESPONSES, calls),
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
-    expect(calls).toEqual(["npm test", "npm audit --json", "npm outdated --json"]);
-    expect(vitals.tests).toEqual({ command: "npm test", exitCode: 0, passed: 3, failed: 0, parsed: true });
+    expect(calls).toEqual(["npm test -- --coverage", "npm audit --json", "npm outdated --json"]);
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true });
   });
 
   it("records an unparseable test output via the exit status", async () => {
@@ -574,7 +575,7 @@ describe("buildVitals", () => {
     const runner = fakeRunner({
       "npm install": { exitCode: 0, stdout: "", stderr: "" },
       "npm run build": { exitCode: 0, stdout: "", stderr: "" },
-      "npm test": { exitCode: 1, stdout: "no totals here", stderr: "" },
+      "npm test -- --coverage": { exitCode: 1, stdout: "no totals here", stderr: "" },
       "npm audit --json": { exitCode: 0, stdout: "", stderr: "" },
       "npm outdated --json": { exitCode: 0, stdout: "", stderr: "" },
     });
@@ -585,7 +586,65 @@ describe("buildVitals", () => {
       runner,
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
-    expect(vitals.tests).toEqual({ command: "npm test", exitCode: 1, passed: null, failed: 1, parsed: false });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: null, failed: 1, parsed: false });
+  });
+
+  it("runs LAZARUS_PATIENT_TEST_COMMAND instead of the default", async () => {
+    const repoPath = await writePatient({ build: "true" });
+    const calls: string[] = [];
+    const runner = fakeRunner(
+      { ...PLAIN_RESPONSES, "npm run test-cov": { exitCode: 0, stdout: "Tests  4 passed (4)\n", stderr: "" } },
+      calls,
+    );
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: { ...NIGHT_ENV, LAZARUS_PATIENT_TEST_COMMAND: "npm run test-cov" },
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+    expect(vitals.tests).toEqual({ command: "npm run test-cov", exitCode: 0, passed: 4, failed: 0, parsed: true });
+    expect(calls).toContain("npm run test-cov");
+  });
+
+  it("records the failing test count at the base", async () => {
+    const repoPath = await writePatient({ build: "true" });
+    const runner = fakeRunner({
+      ...PLAIN_RESPONSES,
+      "npm test -- --coverage": { exitCode: 1, stdout: "Tests  2 failed | 3 passed (5)\n", stderr: "" },
+    });
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: 3, failed: 2, parsed: true });
+  });
+});
+
+// -- patient test command ------------------------------------------------------
+
+describe("patientTestCommand", () => {
+  it("defaults to the coverage test run", () => {
+    expect(patientTestCommand({})).toEqual({
+      command: "npm test -- --coverage",
+      file: "npm",
+      args: ["test", "--", "--coverage"],
+    });
+  });
+
+  it("splits LAZARUS_PATIENT_TEST_COMMAND on spaces, shell-free", () => {
+    expect(patientTestCommand({ LAZARUS_PATIENT_TEST_COMMAND: "npm run test-cov" })).toEqual({
+      command: "npm run test-cov",
+      file: "npm",
+      args: ["run", "test-cov"],
+    });
+  });
+
+  it("falls back to the default when the variable is blank", () => {
+    expect(patientTestCommand({ LAZARUS_PATIENT_TEST_COMMAND: "   " }).command).toBe("npm test -- --coverage");
   });
 });
 

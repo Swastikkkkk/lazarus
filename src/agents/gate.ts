@@ -114,6 +114,7 @@ export function buildSonarScannerArgs(options: {
   organization: string;
   branch: string;
   coverageExclusions?: string;
+  lcovReportPath?: string;
 }): string[] {
   const args = [
     `-Dsonar.projectKey=${options.projectKey}`,
@@ -122,6 +123,9 @@ export function buildSonarScannerArgs(options: {
   ];
   if (options.coverageExclusions !== undefined && options.coverageExclusions.trim() !== "") {
     args.push(`-Dsonar.coverage.exclusions=${options.coverageExclusions}`);
+  }
+  if (options.lcovReportPath !== undefined && options.lcovReportPath.trim() !== "") {
+    args.push(`-Dsonar.javascript.lcov.reportPaths=${options.lcovReportPath}`);
   }
   return args;
 }
@@ -169,11 +173,13 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   }
 
   const coverageExclusions = await readCoverageExclusions(worktreePath);
+  const lcovReportPath = await findLcovReport(worktreePath);
   const args = buildSonarScannerArgs({
     projectKey: projectKey!,
     organization: organization!,
     branch,
     ...(coverageExclusions === undefined ? {} : { coverageExclusions }),
+    ...(lcovReportPath === undefined ? {} : { lcovReportPath }),
   });
   const runner = options.runner ?? runScannerCommand;
   let scanner: CommandOutcome;
@@ -442,6 +448,16 @@ export function runScannerCommand(
  * sonar-project.properties. The Gate never invents exclusions of its own:
  * when the patient configures none, none is passed to the scanner.
  */
+/** The coverage report passed to the scanner, relative to the worktree, when it exists. */
+async function findLcovReport(worktreePath: string): Promise<string | undefined> {
+  try {
+    await fs.access(path.join(worktreePath, "coverage", "lcov.info"));
+    return "coverage/lcov.info";
+  } catch {
+    return undefined;
+  }
+}
+
 async function readCoverageExclusions(worktreePath: string): Promise<string | undefined> {
   let text: string;
   try {

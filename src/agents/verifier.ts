@@ -9,7 +9,9 @@ import {
   parseAudit,
   parseOutdated,
   parseTestOutput,
+  patientTestCommand,
   runCommand,
+  TRIAGE_JOB,
   type CommandOutcome,
   type CommandRunner,
   type FetchSonarOptions,
@@ -64,6 +66,8 @@ export interface VerificationResult {
   build: VerificationBuildResult;
   tests: VerificationTestResult;
   coverage: number | null;
+  /** Failing tests Triage recorded at the base commit; null when not measured. */
+  baselineFailed?: number | null;
   doneCondition: DoneConditionResult;
   reasons: string[];
   policy: PolicyResult;
@@ -125,7 +129,8 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   let build: VerificationBuildResult;
   let buildStderr = "";
   if (chosen.name === null) {
-    build = { command: null, exitCode: null, ok: false, note: chosen.note };
+    // No build script: the build step is skipped, and a skipped build never rejects a job.
+    build = { command: null, exitCode: null, ok: true, note: chosen.note };
   } else {
     const outcome = await safeRun(runner, "npm", ["run", chosen.name], worktreePath);
     buildStderr = outcome.stderr;
@@ -137,12 +142,13 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     };
   }
 
-  const testCommand = "npm test -- --coverage";
-  const testOutcome = await safeRun(runner, "npm", ["test", "--", "--coverage"], worktreePath);
+  const testCommand = patientTestCommand(env);
+  const testOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
   const counts = parseTestOutput(`${testOutcome.stdout}\n${testOutcome.stderr}`);
   const coverage = await readLcovCoverage(path.join(worktreePath, "coverage", "lcov.info"));
+  const baselineFailed = await readBaselineFailedTests(checkpoints);
   const tests: VerificationTestResult = {
-    command: testCommand,
+    command: testCommand.command,
     exitCode: testOutcome.exitCode,
     passed: counts?.passed ?? (testOutcome.exitCode === 0 ? 0 : null),
     failed: counts?.failed ?? (testOutcome.exitCode === 0 ? 0 : null),
@@ -161,19 +167,22 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   const doneCondition = await checker(job, context);
   const reasons: string[] = [];
   if (!build.ok) {
-    if (build.command === null) {
-      reasons.push(`patient build could not run: ${build.note ?? "no build script"}`);
-    } else if (build.exitCode === null) {
+    if (build.exitCode === null) {
       reasons.push(`${build.command} failed to start: ${buildStderr.trim() || "unknown error"}`);
     } else {
       reasons.push(`${build.command} exited with code ${build.exitCode}`);
     }
   }
-  if (testOutcome.exitCode !== 0) {
-    reasons.push(`${testCommand} exited with code ${testOutcome.exitCode}`);
-  }
-  if (coverage === null) {
-    reasons.push("coverage report was not found at coverage/lcov.info");
+  if (testOutcome.exitCode === null) {
+    reasons.push(`${testCommand.command} could not run: ${testOutcome.stderr.trim() || "unknown error"}`);
+  } else if (counts === undefined && testOutcome.exitCode !== 0) {
+    reasons.push(`${testCommand.command} exited with code ${testOutcome.exitCode} and reported no test counts`);
+  } else if (tests.failed !== null && (baselineFailed === null ? tests.failed > 0 : tests.failed > baselineFailed)) {
+    reasons.push(
+      baselineFailed === null
+        ? `${testCommand.command} failed ${tests.failed} tests with no recorded baseline`
+        : `${testCommand.command} failed ${tests.failed} tests (baseline: ${baselineFailed})`,
+    );
   }
   reasons.push(...doneCondition.reasons);
 
@@ -186,6 +195,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     build,
     tests,
     coverage: tests.coverage,
+    baselineFailed,
     doneCondition,
     reasons,
     policy: policyResults,
@@ -196,7 +206,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
       agent: VERIFIER_AGENT,
       event: "job.rejected",
       job: job.id,
-      detail: { stage: "verification", reasons },
+      detail: { stage: "verification", reasons, baselineFailed, failed: tests.failed },
     });
   }
   await checkpoints?.markStep(
@@ -480,6 +490,24 @@ function sumLcovValues(report: string, key: "LF" | "LH"): number {
     total += Number(match[1]);
   }
   return total;
+}
+
+/**
+ * The failing test count Triage recorded at the base (the triage "tests"
+ * checkpoint detail). null when triage never ran, did not finish, or could
+ * not parse a count.
+ */
+async function readBaselineFailedTests(
+  checkpoints: CheckpointStore | undefined,
+): Promise<number | null> {
+  if (checkpoints === undefined) {
+    return null;
+  }
+  const record = (await checkpoints.load()).find(
+    (entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done",
+  );
+  const failed = (record?.detail as { failed?: unknown } | undefined)?.failed;
+  return typeof failed === "number" && Number.isFinite(failed) ? failed : null;
 }
 
 async function safeRun(

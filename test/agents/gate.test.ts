@@ -233,6 +233,13 @@ describe("buildSonarScannerArgs", () => {
     ]);
   });
 
+  it("passes the lcov report path only when given", () => {
+    const withLcov = buildSonarScannerArgs({ projectKey: "k", organization: "o", branch: "b", lcovReportPath: "coverage/lcov.info" });
+    expect(withLcov).toContain("-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info");
+    const withoutLcov = buildSonarScannerArgs({ projectKey: "k", organization: "o", branch: "b" });
+    expect(withoutLcov.some((arg) => arg.startsWith("-Dsonar.javascript.lcov.reportPaths="))).toBe(false);
+  });
+
   it("adds coverage exclusions only when the patient configures them", () => {
     const withExclusions = buildSonarScannerArgs({
       projectKey: "k",
@@ -346,6 +353,44 @@ describe("runGate", () => {
     const records = await checkpoints.load();
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({ jobId: GATE_AGENT, step: SAMPLE_JOB.id, status: "done" });
+  });
+
+  it("passes the coverage report to the scanner when coverage/lcov.info exists", async () => {
+    await writeWorktree();
+    await fs.mkdir(path.join(worktreePath(), "coverage"), { recursive: true });
+    await fs.writeFile(path.join(worktreePath(), "coverage", "lcov.info"), "LF:10\nLH:5\n", "utf8");
+    const scanner = fakeScanner();
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(scanner.calls[0]!.args).toContain("-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info");
+  });
+
+  it("does not pass a coverage report when coverage/lcov.info is missing", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(scanner.calls[0]!.args.some((arg) => arg.startsWith("-Dsonar.javascript.lcov.reportPaths="))).toBe(false);
   });
 
   it("fails a gate ERROR with its failing conditions", async () => {

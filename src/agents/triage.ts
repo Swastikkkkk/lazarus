@@ -35,6 +35,34 @@ export interface CommandOutcome {
 /** Injected command runner: how buildVitals runs every command. */
 export type CommandRunner = (file: string, args: readonly string[], cwd: string) => Promise<CommandOutcome>;
 
+/** The patient test command used when LAZARUS_PATIENT_TEST_COMMAND is unset. */
+export const DEFAULT_PATIENT_TEST_COMMAND = "npm test -- --coverage";
+
+/** The patient's test command, split for a shell-free execFile call. */
+export interface PatientTestCommand {
+  /** The full command line, as it would be written in a shell. */
+  command: string;
+  /** The executable to run. */
+  file: string;
+  /** The arguments, already split on spaces. */
+  args: string[];
+}
+
+/**
+ * The patient's test command: LAZARUS_PATIENT_TEST_COMMAND is a shell-free
+ * command line split on spaces ("npm run test-cov"); the default is the
+ * coverage test run. Triage and the Verifier both run this, so the baseline
+ * and the job run are compared like for like.
+ */
+export function patientTestCommand(env: NodeJS.ProcessEnv): PatientTestCommand {
+  const configured = env.LAZARUS_PATIENT_TEST_COMMAND?.trim();
+  const parts = (configured === undefined || configured === "" ? DEFAULT_PATIENT_TEST_COMMAND : configured)
+    .split(/\s+/)
+    .filter((part) => part !== "");
+  const [file, ...args] = parts;
+  return { command: parts.join(" "), file: file ?? "npm", args };
+}
+
 /**
  * Runs one command with node:child_process execFile, no shell. A non-zero
  * exit is a result, not an exception: the vitals must record it.
@@ -449,7 +477,7 @@ export interface VitalsBuildResult {
   command: string | null;
   exitCode: number | null;
   ok: boolean;
-  /** Why no build ran, or that a fallback script was used. */
+  /** Why no build ran, or that the step was skipped. */
   note?: string;
   /** Last OUTPUT_TAIL_CHARS of combined output. */
   outputTail?: string;
@@ -522,7 +550,8 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
   const build = await step("build", options, records, async () => {
     const chosen = await chooseBuildScript(repoPath);
     if (chosen.name === null) {
-      const result: VitalsBuildResult = { command: null, exitCode: null, ok: false, note: chosen.note };
+      // No build script: the step is skipped, never a fallback to another script.
+      const result: VitalsBuildResult = { command: null, exitCode: null, ok: true, note: chosen.note };
       return result;
     }
     const outcome = await runner("npm", ["run", chosen.name], repoPath);
@@ -536,13 +565,14 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
     return result;
   });
 
+  const testCommand = patientTestCommand(options.env ?? process.env);
   const tests = await step("tests", options, records, async () => {
-    const outcome = await runner("npm", ["test"], repoPath);
+    const outcome = await runner(testCommand.file, testCommand.args, repoPath);
     const counts = parseTestOutput(`${outcome.stdout}\n${outcome.stderr}`);
     const result: VitalsTestResult =
       counts !== undefined
         ? {
-            command: "npm test",
+            command: testCommand.command,
             exitCode: outcome.exitCode,
             passed: counts.passed,
             failed: counts.failed,
@@ -550,7 +580,7 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
           }
         : {
             // The output was unparseable: the exit status decides, one failure at least.
-            command: "npm test",
+            command: testCommand.command,
             exitCode: outcome.exitCode,
             passed: null,
             failed: outcome.exitCode === 0 ? 0 : 1,
@@ -587,7 +617,7 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
   return vitals;
 }
 
-/** The build script to run: npm run build, or the first runnable script if there is none. */
+/** The build script to run: npm run build, or a skip note when the patient has none. */
 export interface BuildScript {
   name: string | null;
   note?: string;
@@ -613,23 +643,8 @@ export async function chooseBuildScript(repoPath: string): Promise<BuildScript> 
   if (typeof scripts.build === "string" && scripts.build.trim() !== "") {
     return { name: "build" };
   }
-  for (const name of Object.keys(scripts)) {
-    if (isHookOfAnotherScript(name, scripts)) {
-      continue; // a hook of another script, not runnable on its own
-    }
-    if (typeof scripts[name] === "string" && scripts[name].trim() !== "") {
-      return { name, note: `no build script; fell back to npm run ${name}` };
-    }
-  }
-  return { name: null, note: "package.json has no runnable scripts" };
-}
-
-/** A script is a pre/post hook only when the script it hooks exists (prepare is not pre + pare). */
-function isHookOfAnotherScript(name: string, scripts: Record<string, unknown>): boolean {
-  if (name.startsWith("pre") && name.length > 3 && name.slice(3) in scripts) {
-    return true;
-  }
-  return name.startsWith("post") && name.length > 4 && name.slice(4) in scripts;
+  // No build script: the build step is skipped, never a fallback to another script.
+  return { name: null, note: "no build script; build skipped" };
 }
 
 /**

@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/26-verifier-baseline.md",
+  "model": "z-ai/glm-5.3-flash",
+  "started": "2026-12-17T18:47:46Z",
+  "finished": "2026-12-17T19:02:24Z",
+  "exit": 0,
+  "run_id": "50129804621"
+}

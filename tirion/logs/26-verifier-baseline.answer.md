@@ -1,0 +1,11 @@
+Done — build and full suite pass. Summary:
+
+**Changed** (all under `src/agents/` + their tests; no commit made — the workflow commits, and the standing rules forbid it):
+- **`src/agents/triage.ts`**: added `patientTestCommand()` — reads `LAZARUS_PATIENT_TEST_COMMAND` (shell-free, split on spaces), default `npm test -- --coverage`; `buildVitals`'s tests step now runs it. `chooseBuildScript` no longer falls back to another script: no build script → step skipped and recorded `ok: true` with a "skipped" note (a real build script that fails still records failure).
+- **`src/agents/verifier.ts`**: uses the same patient test command; reads the baseline failing count Triage recorded (the `triage`/`tests` checkpoint detail — night.ts already passes `env` and `checkpoints`). Rejects only when the run fails **more** tests than the baseline (equal/fewer pass), the tests couldn't run at all (exit `null`, or non-zero with unparseable counts), or the done condition isn't met. Missing `coverage/lcov.info` records `coverage: null` instead of rejecting. `VerificationResult` gained `baselineFailed`, and `job.rejected` now logs both counts (`baselineFailed`, `failed`).
+- **`src/agents/gate.ts`**: `buildSonarScannerArgs` accepts `lcovReportPath`; `runGate` passes `-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info` **only when the file exists** in the worktree. No exclusions added, gate wait untouched.
+- **Tests** (`triage/verifier/gate`): updated to the new behavior and added the required cases — custom command reaches both Triage and Verifier; no build script skipped-and-passes; failing real build rejects; more-than-baseline rejects with both counts logged, equal passes; missing lcov passes with `coverage: null`; gate lcov argument only when the file exists. All fakes, no network.
+
+**Checks**: `npm run build` ✅, `npm test` ✅ — **417 tests passed, 0 failed, 21 files** (the EROFS line is vitest's GitHub-Actions summary reporter hitting a read-only runner path; suite exit code was 0).
+
+**Not done**: `npm run test:coverage` (time limit hit; suite itself is green) and the requested one-line README note for `LAZARUS_PATIENT_TEST_COMMAND` — the standing rules restrict changes to `src/`, `test/`, `package.json`, `tsconfig.json`, `vitest.config.ts`, so I left `README.md` untouched.
