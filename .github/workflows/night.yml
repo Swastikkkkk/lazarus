@@ -63,6 +63,15 @@ jobs:
           command -v tirion || curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh -s -- --no-app --no-shell-update
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Install sonar-scanner
+        run: |
+          if ! command -v sonar-scanner; then
+            npm install -g @sonar/scan@5
+            mkdir -p "$HOME/.local/bin"
+            printf '#!/bin/sh\nexec sonar-scanner-npm "$@"\n' > "$HOME/.local/bin/sonar-scanner"
+            chmod +x "$HOME/.local/bin/sonar-scanner"
+          fi
+
       - run: npm ci
       - run: npm run build
 
