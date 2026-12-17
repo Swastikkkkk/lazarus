@@ -98,9 +98,11 @@ jobs:
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
           set +e
           code=1
+          # Standing rules go first, so every run gets them without repeating them in each prompt.
+          FULL="/tmp/$NAME.full.md"; cat tirion/RULES.md "$FILE" > "$FULL"
           for MODEL in $MODEL_LIST; do
             started=$(date -u +%FT%TZ)
-            tirion --prompt "@$FILE" \
+            tirion --prompt "@$FULL" \
               --build-provider-profile nvidia --build-base-model "$MODEL" \
               --mode build --access auto --allow-network \
               --prompt-permission-mode allow-and-record \
