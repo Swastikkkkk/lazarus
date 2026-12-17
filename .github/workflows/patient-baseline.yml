@@ -1,0 +1,59 @@
+# A real SonarQube Cloud scan and quality gate check on the patient's branch, before any job.
+# It records the baseline the night's Gate compares against. Started by hand.
+name: patient-baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      patient_repo:
+        description: "Patient repo as owner/name"
+        default: "Swastikkkkk/request"
+      patient_branch:
+        description: "Patient branch"
+        default: "master"
+      sonar_project_key:
+        description: "SonarQube Cloud project key of the patient"
+        default: "Swastikkkkk_request"
+      test_command:
+        description: "Command that writes coverage/lcov.info (left empty to skip coverage)"
+        default: "npm run test-cov"
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.patient_repo }}
+          ref: ${{ inputs.patient_branch }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # The baseline is measured as it is, so failures here are recorded, not fixed.
+      - name: Install and test for coverage
+        continue-on-error: true
+        run: |
+          npm install --no-audit --no-fund || echo "::warning::npm install failed on the baseline"
+          if [ -n "${{ inputs.test_command }}" ]; then ${{ inputs.test_command }} || echo "::warning::tests failed on the baseline"; fi
+          ls -l coverage/lcov.info || echo "no coverage report"
+
+      - name: Choose scanner arguments
+        id: args
+        run: |
+          a="-Dsonar.projectKey=${{ inputs.sonar_project_key }} -Dsonar.organization=swastikkkkk -Dsonar.branch.name=${{ inputs.patient_branch }} -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=1200"
+          [ -f coverage/lcov.info ] && a="$a -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info"
+          echo "args=$a" >> "$GITHUB_OUTPUT"
+
+      - name: SonarQube Cloud scan and quality gate
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: ${{ steps.args.outputs.args }}
