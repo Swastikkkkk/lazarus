@@ -20,6 +20,7 @@ import {
 } from "./agents/planner.js";
 import { planJobsWithMode } from "./agents/planner-agent.js";
 import {
+  readSurgeonTimeoutMinutes,
   runGitCommand,
   runSurgeon,
   type GitRunner,
@@ -137,6 +138,9 @@ export async function ensurePatientCheckout(options: {
 /** Run one unattended night. Operational job failures resolve; setup/checkpoint crashes reject. */
 export async function runNight(options: NightOptions = {}): Promise<NightSummary> {
   const env = options.env ?? process.env;
+  // A bad Surgeon budget fails here, like readBudget does for the night budgets,
+  // before checkout, triage or any job starts.
+  readSurgeonTimeoutMinutes(env);
   const config = loadConfig(env);
   const now = options.now ?? (() => new Date());
   const firstNow = now();

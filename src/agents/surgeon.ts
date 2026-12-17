@@ -16,8 +16,21 @@ import { JsonlLogger } from "../log/jsonl-logger.js";
 import type { CheckpointRecord, CheckpointStore, StepStatus } from "../state/checkpoint-store.js";
 import type { Job } from "./planner.js";
 
-export const TIRION_TIMEOUT_SECONDS = 5400;
-export const TIRION_TIMEOUT_MS = TIRION_TIMEOUT_SECONDS * 1000;
+export const DEFAULT_SURGEON_TIMEOUT_MINUTES = 90;
+
+/** The budget for one Tirion try: LAZARUS_SURGEON_TIMEOUT_MINUTES must be a positive number; unset means the default. */
+export function readSurgeonTimeoutMinutes(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.LAZARUS_SURGEON_TIMEOUT_MINUTES?.trim();
+  if (raw === undefined || raw === "") {
+    return DEFAULT_SURGEON_TIMEOUT_MINUTES;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error("LAZARUS_SURGEON_TIMEOUT_MINUTES must be a positive number");
+  }
+  return value;
+}
+
 export const SURGEON_AUTHOR = "Lazarus Surgeon <lazarus@localhost>";
 export const SURGEON_STEPS = ["start", "tirion", "commit"] as const;
 export type SurgeonStep = (typeof SURGEON_STEPS)[number];
@@ -255,6 +268,7 @@ export function buildTirionArgs(
 ): string[] {
   const providerProfile = requiredEnv(env, "TIRION_PROVIDER_PROFILE");
   const baseModel = requiredEnv(env, "TIRION_BASE_MODEL");
+  const timeoutSeconds = readSurgeonTimeoutMinutes(env) * 60;
   return [
     "--prompt",
     job.tirionPrompt,
@@ -270,7 +284,7 @@ export function buildTirionArgs(
     "--prompt-permission-mode",
     "allow-and-record",
     "--timeout",
-    String(TIRION_TIMEOUT_SECONDS),
+    String(timeoutSeconds),
     "--format",
     "jsonl",
     "-o",
@@ -286,6 +300,7 @@ class ExecFileSandbox extends LocalSandbox {
     private readonly worktreePath: string,
     private readonly environment: Record<string, string>,
     private readonly runner: CommandRunner,
+    private readonly timeoutMs: number,
   ) {
     super({
       mode: "local",
@@ -293,19 +308,20 @@ class ExecFileSandbox extends LocalSandbox {
       network: "full",
       inheritEnv: false,
       env: environment,
-      timeoutMs: TIRION_TIMEOUT_MS,
+      timeoutMs,
     });
   }
 
   override async run(command: SandboxRunCommand): Promise<SandboxCommandResult> {
     // Omega adds its own placement variables to command.env. Ignore that object
     // and reuse the explicit allowlist so no additional host variable leaks in.
+    const timeoutMs = command.timeoutMs ?? this.timeoutMs;
     const outcome = await this.runner(command.command, command.args ?? [], {
       cwd: this.worktreePath,
       env: this.environment,
       inheritEnv: false,
       shell: false,
-      timeoutMs: command.timeoutMs ?? TIRION_TIMEOUT_MS,
+      timeoutMs,
       ...(command.signal !== undefined ? { signal: command.signal } : {}),
       ...(command.onStdoutChunk !== undefined ? { onStdoutChunk: command.onStdoutChunk } : {}),
       ...(command.onStderrChunk !== undefined ? { onStderrChunk: command.onStderrChunk } : {}),
@@ -319,7 +335,7 @@ class ExecFileSandbox extends LocalSandbox {
       stderr: outcome.stderr,
       timedOut: outcome.timedOut === true,
       cancelled: outcome.cancelled === true,
-      timeoutMs: command.timeoutMs ?? TIRION_TIMEOUT_MS,
+      timeoutMs,
     };
   }
 }
@@ -448,6 +464,9 @@ export interface SurgeonOptions {
 export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult> {
   const { job } = options;
   const env = options.env ?? process.env;
+  // A bad budget fails here, before the started event, the worktree or Tirion itself.
+  const timeoutMinutes = readSurgeonTimeoutMinutes(env);
+  const timeoutMs = timeoutMinutes * 60 * 1000;
   const logger = options.logger ?? new JsonlLogger({ runsDir: options.runsDir, now: options.now });
   const patientPath = path.resolve(options.patientPath);
   const worktreePath = path.resolve(
@@ -469,7 +488,7 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
     agent: "surgeon",
     event: "surgeon.started",
     job: job.id,
-    detail: { branch: job.branch, worktreePath, doneCondition: job.doneCondition },
+    detail: { branch: job.branch, worktreePath, doneCondition: job.doneCondition, timeoutMinutes },
   });
 
   if (previous("start")?.status !== "done") {
@@ -509,6 +528,7 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
         answerPath,
         jsonlPath,
         env,
+        timeoutMs,
         commandRunner: options.commandRunner ?? runTirionCommand,
         sessionStore: options.sessionStore,
         sessionStorePath:
@@ -583,6 +603,7 @@ interface ExecuteTirionOptions {
   answerPath: string;
   jsonlPath: string;
   env: NodeJS.ProcessEnv;
+  timeoutMs: number;
   commandRunner: CommandRunner;
   sessionStore?: SubagentSessionStore;
   sessionStorePath: string;
@@ -620,7 +641,12 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
 
   const args = buildTirionArgs(options.job, options.answerPath, options.env);
   const environment = buildTirionEnv(options.env);
-  const sandbox = new ExecFileSandbox(options.worktreePath, environment, options.commandRunner);
+  const sandbox = new ExecFileSandbox(
+    options.worktreePath,
+    environment,
+    options.commandRunner,
+    options.timeoutMs,
+  );
   const supervisor = new SubagentSupervisor({ store });
   await fs.mkdir(path.dirname(options.jsonlPath), { recursive: true });
   const output = await fs.open(options.jsonlPath, "w");
@@ -647,13 +673,13 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
         args,
         cwd: options.worktreePath,
         env: environment,
-        timeoutMs: TIRION_TIMEOUT_MS,
+        timeoutMs: options.timeoutMs,
       },
       sandbox,
       cwd: options.worktreePath,
       env: environment,
       stdin: "",
-      timeoutMs: TIRION_TIMEOUT_MS,
+      timeoutMs: options.timeoutMs,
       metadata: {
         lazarusJobId: options.job.id,
         answerPath: options.answerPath,

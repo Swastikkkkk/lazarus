@@ -272,6 +272,23 @@ describe("night runner", () => {
     expect(steps.surgeon).toHaveBeenCalledTimes(1);
   });
 
+  it("rejects an invalid LAZARUS_SURGEON_TIMEOUT_MINUTES before any job starts", async () => {
+    const steps = fakeSteps(plan(2));
+    await expect(
+      execute(steps, { env: { ...env, LAZARUS_SURGEON_TIMEOUT_MINUTES: "soon" } }),
+    ).rejects.toThrow(/LAZARUS_SURGEON_TIMEOUT_MINUTES must be a positive number/);
+    expect(steps.triage).not.toHaveBeenCalled();
+    expect(steps.planner).not.toHaveBeenCalled();
+    expect(steps.surgeon).not.toHaveBeenCalled();
+  });
+
+  it("runs a full night with a configured Surgeon budget", async () => {
+    const steps = fakeSteps(plan(1));
+    const { result } = await execute(steps, { env: { ...env, LAZARUS_SURGEON_TIMEOUT_MINUTES: "30" } });
+    expect(result).toMatchObject({ reason: "plan_complete", jobsMerged: 1 });
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
   it("resumes with two jobs done, skips them, and runs only the remaining job", async () => {
     const first = fakeSteps(plan(3));
     await execute(first, { env: { ...env, NIGHT_MAX_JOBS: "2" } });

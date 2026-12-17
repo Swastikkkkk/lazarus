@@ -20,6 +20,14 @@ Lazarus is a night crew of AI agents. You point it at an abandoned repo before y
 
 The agents run on [Omega](https://github.com/future-agi/omega). The code in this repo is written with [Tirion](https://www.tirioncode.com/).
 
+## Night budgets
+
+Three environment variables shape a night:
+
+- `NIGHT_MAX_HOURS`: stop starting new jobs once the night has run this many hours (default 6).
+- `NIGHT_MAX_JOBS`: stop starting new jobs once this many jobs have been attempted (default 60).
+- `LAZARUS_SURGEON_TIMEOUT_MINUTES`: time limit for one Surgeon try, in minutes (default 90). It must be a positive number; an invalid value stops the night before the first job starts.
+
 ## Crash safe
 
 Every finished step is saved to disk before the next one starts. Kill the process at any point and restart it: it picks up at the job it was on ("resumed at job 23 of 60"), and nothing that already passed is redone.

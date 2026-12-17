@@ -7,13 +7,14 @@ import {
   buildTirionArgs,
   buildTirionEnv,
   commitChanges,
+  DEFAULT_SURGEON_TIMEOUT_MINUTES,
   looksLikeInputPrompt,
   prepareWorktree,
+  readSurgeonTimeoutMinutes,
   runGitCommand,
   runSurgeon,
   runTirionCommand,
   SURGEON_AUTHOR,
-  TIRION_TIMEOUT_MS,
   type CommandOutcome,
   type CommandRunner,
   type GitOutcome,
@@ -69,6 +70,7 @@ const workspaceDir = () => path.join(tmpDir, "workspace");
 const patientPath = () => path.join(workspaceDir(), "target", "request");
 const worktreePath = () => path.join(workspaceDir(), "worktrees", JOB.id);
 const success = (stdout = ""): GitOutcome => ({ exitCode: 0, stdout, stderr: "" });
+const DEFAULT_TIMEOUT_MS = DEFAULT_SURGEON_TIMEOUT_MINUTES * 60 * 1000;
 
 interface FakeGitOptions {
   registered?: boolean;
@@ -197,6 +199,35 @@ describe("Tirion command construction", () => {
     expect(looksLikeInputPrompt("Enter your token:")).toBe(true);
     expect(looksLikeInputPrompt('{"type":"prompt","text":"working"}')).toBe(false);
   });
+
+  it("uses LAZARUS_SURGEON_TIMEOUT_MINUTES for the Tirion --timeout argument", () => {
+    const args = buildTirionArgs(JOB, "/runs/test/answer.md", {
+      ...ENV,
+      LAZARUS_SURGEON_TIMEOUT_MINUTES: "30",
+    });
+    expect(args[args.indexOf("--timeout") + 1]).toBe("1800");
+  });
+});
+
+describe("surgeon timeout budget", () => {
+  it("defaults to 90 minutes when LAZARUS_SURGEON_TIMEOUT_MINUTES is unset or blank", () => {
+    expect(readSurgeonTimeoutMinutes({})).toBe(90);
+    expect(readSurgeonTimeoutMinutes({ LAZARUS_SURGEON_TIMEOUT_MINUTES: "" })).toBe(90);
+    expect(readSurgeonTimeoutMinutes({ LAZARUS_SURGEON_TIMEOUT_MINUTES: "   " })).toBe(90);
+  });
+
+  it("accepts a positive number and trims whitespace", () => {
+    expect(readSurgeonTimeoutMinutes({ LAZARUS_SURGEON_TIMEOUT_MINUTES: "30" })).toBe(30);
+    expect(readSurgeonTimeoutMinutes({ LAZARUS_SURGEON_TIMEOUT_MINUTES: " 45 " })).toBe(45);
+  });
+
+  it("rejects values that are not a positive number", () => {
+    for (const raw of ["0", "-5", "abc", "90minutes", "Infinity"]) {
+      expect(() => readSurgeonTimeoutMinutes({ LAZARUS_SURGEON_TIMEOUT_MINUTES: raw })).toThrow(
+        /LAZARUS_SURGEON_TIMEOUT_MINUTES must be a positive number/,
+      );
+    }
+  });
 });
 
 describe("worktree preparation", () => {
@@ -281,7 +312,7 @@ describe("runSurgeon", () => {
       env: buildTirionEnv(ENV),
       inheritEnv: false,
       shell: false,
-      timeoutMs: TIRION_TIMEOUT_MS,
+      timeoutMs: DEFAULT_TIMEOUT_MS,
     });
     expect(command.calls[0].options.env).not.toHaveProperty("GITHUB_TOKEN");
     expect(command.calls[0].options.env).not.toHaveProperty("SONAR_TOKEN");
@@ -312,6 +343,7 @@ describe("runSurgeon", () => {
       "tirion.finished",
       "surgeon.committed",
     ]);
+    expect(events[0]?.detail).toMatchObject({ timeoutMinutes: DEFAULT_SURGEON_TIMEOUT_MINUTES });
     expect(events[1].detail).toMatchObject({ exitCode: 0, duration: 125 });
   });
 
@@ -379,19 +411,66 @@ describe("runSurgeon", () => {
       env: ENV,
       logger: openLogger(),
       checkpoints,
-      commandRunner: fakeCommand({ exitCode: null, timedOut: true, duration: TIRION_TIMEOUT_MS }).runner,
+      commandRunner: fakeCommand({ exitCode: null, timedOut: true, duration: DEFAULT_TIMEOUT_MS }).runner,
       gitRunner: git.runner,
     });
 
     expect(result).toMatchObject({
       status: "failed",
       exitCode: 1,
-      duration: TIRION_TIMEOUT_MS,
+      duration: DEFAULT_TIMEOUT_MS,
       timedOut: true,
       error: "Tirion timed out",
     });
     expect(git.calls.some((call) => call.args[0] === "status")).toBe(false);
     expect((await checkpoints.load()).some((record) => record.step === "commit")).toBe(false);
+  });
+
+  it("uses the configured budget for the Tirion args, the process timeout and the started event", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const command = fakeCommand();
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_TIMEOUT_MINUTES: "30" },
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+
+    expect(result).toMatchObject({ status: "no_change" });
+    const call = command.calls[0];
+    expect(call?.args[call.args.indexOf("--timeout") + 1]).toBe("1800");
+    expect(call?.options.timeoutMs).toBe(30 * 60 * 1000);
+    expect((await readEvents(logger))[0]).toMatchObject({
+      event: "surgeon.started",
+      detail: { timeoutMinutes: 30 },
+    });
+  });
+
+  it("rejects an invalid budget before any Tirion launch or started event", async () => {
+    const logger = openLogger();
+    const command = fakeCommand();
+    const git = fakeGit();
+    await expect(
+      runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: { ...ENV, LAZARUS_SURGEON_TIMEOUT_MINUTES: "0" },
+        logger,
+        checkpoints: await openCheckpoints(),
+        commandRunner: command.runner,
+        gitRunner: git.runner,
+      }),
+    ).rejects.toThrow(/LAZARUS_SURGEON_TIMEOUT_MINUTES must be a positive number/);
+    expect(command.calls).toHaveLength(0);
+    expect(git.calls).toHaveLength(0);
+    const statError = await fs.stat(logger.jsonlPath).catch((error: unknown) => error);
+    expect((statError as NodeJS.ErrnoException).code).toBe("ENOENT");
   });
 
   it("treats an input prompt as failure even when the process exits zero", async () => {
