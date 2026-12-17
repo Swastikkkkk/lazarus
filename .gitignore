@@ -24,3 +24,6 @@ Thumbs.db
 
 # Tirion's clone of the patient repo (Night Shift)
 workspace/
+
+# Vitest JSON output
+.vitest/
