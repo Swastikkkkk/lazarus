@@ -49,6 +49,11 @@ jobs:
           name=$(basename "$f" .md)
           echo "file=$f" >> "$GITHUB_OUTPUT"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+          # A queued run checks out the commit that queued it. Start from the latest main
+          # instead, so this prompt builds on every run that finished while it waited.
+          git fetch -q origin main
+          git checkout -q -B main origin/main
+          test -f "$f" || { echo "prompt file missing on latest main"; exit 1; }
           mkdir -p tirion/logs
 
       - name: Pick a model that answers
@@ -134,5 +139,13 @@ jobs:
           fi
           git -c user.name="Tirion (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "tirion: $NAME" || { echo "nothing to commit"; exit 0; }
-          git pull -q --rebase origin main
-          git push -q origin HEAD:main
+          if git pull -q --rebase origin main; then
+            git push -q origin HEAD:main
+          else
+            # Keep Tirion's work on a branch rather than losing it to a conflict.
+            git rebase --abort || true
+            branch="tirion/$NAME-${{ github.run_id }}"
+            git push -q origin "HEAD:refs/heads/$branch"
+            echo "::error::rebase onto main failed; Tirion's work is on branch $branch"
+            exit 1
+          fi
