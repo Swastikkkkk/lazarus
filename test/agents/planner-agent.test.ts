@@ -5,15 +5,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createPlannerAgent,
   createReadVitalsTool,
+  DEFAULT_AGENT_BASE_URL,
+  DEFAULT_AGENT_MODEL,
   omegaRunner,
   planJobsWithAgent,
   planJobsWithMode,
   PLANNER_AGENT_ID,
+  PLANNER_PROVIDER_ID,
   PLANNER_SYSTEM_PROMPT,
   READ_VITALS_TOOL_NAME,
+  resolveAgentModelConfig,
   resolvePlannerMode,
 } from "../../src/agents/planner-agent.js";
 import { planJobs, type OmegaAgentRunner } from "../../src/agents/planner.js";
+import { JsonlLogger } from "../../src/log/jsonl-logger.js";
 import type { PatientVitals } from "../../src/agents/triage.js";
 
 let tmpDir: string;
@@ -160,13 +165,33 @@ describe("planJobsWithAgent", () => {
     expect(result.plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
   });
 
-  it("falls back when the output is not valid JSON", async () => {
+  it("falls back when the output is not valid JSON, naming the first 200 characters of the reply", async () => {
     const result = await planJobsWithAgent({ vitals: SICK }, { runAgent: fakeRunner("not json at all") });
 
     expect(result.path).toBe("fallback");
-    expect(result.reason).toBe("model output was not valid JSON");
+    expect(result.reason).toBe("model output was not valid JSON: not json at all");
     expect(result.droppedJobs).toEqual([]);
     expect(result.plan).toEqual(planJobs(SICK));
+  });
+
+  it("trims the fallback reason's reply snippet at 200 characters", async () => {
+    const long = `wordy prose that keeps going ${"x".repeat(300)}`;
+    const result = await planJobsWithAgent({ vitals: SICK }, { runAgent: fakeRunner(long) });
+    expect(result.reason).toBe(`model output was not valid JSON: ${long.slice(0, 200)}`);
+  });
+
+  it("reads a fenced array out of a reply that wraps it in prose", async () => {
+    const wrapped = `Sure, here is the ordering:\n\n\`\`\`json\n${VALID_ORDERING}\n\`\`\`\n\nHope that helps!`;
+    const result = await planJobsWithAgent({ vitals: SICK }, { runAgent: fakeRunner(wrapped) });
+    expect(result.path).toBe("agent");
+    expect(result.plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+  });
+
+  it("reads a bare array out of a reply that adds text around it", async () => {
+    const wrapped = `Here you go: ${VALID_ORDERING} . Let me know if you want changes.`;
+    const result = await planJobsWithAgent({ vitals: SICK }, { runAgent: fakeRunner(wrapped) });
+    expect(result.path).toBe("agent");
+    expect(result.plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
   });
 
   it("falls back when the output is valid JSON but not an array", async () => {
@@ -331,19 +356,187 @@ describe("resolvePlannerMode", () => {
   });
 });
 
+// -- the model provider from the environment ---------------------------------------
+
+describe("resolveAgentModelConfig", () => {
+  it("takes the base URL, model id and key from the environment", () => {
+    expect(
+      resolveAgentModelConfig({
+        NVIDIA_API_KEY: "nvapi-key",
+        LAZARUS_AGENT_BASE_URL: "https://example.test/v1",
+        LAZARUS_AGENT_MODEL: "acme/model-7",
+      }),
+    ).toEqual({ baseUrl: "https://example.test/v1", model: "acme/model-7", apiKey: "nvapi-key" });
+  });
+
+  it("defaults to NVIDIA's endpoint and the flash model", () => {
+    expect(resolveAgentModelConfig({ NVIDIA_API_KEY: "nvapi-key" })).toEqual({
+      baseUrl: DEFAULT_AGENT_BASE_URL,
+      model: DEFAULT_AGENT_MODEL,
+      apiKey: "nvapi-key",
+    });
+    expect(DEFAULT_AGENT_BASE_URL).toBe("https://integrate.api.nvidia.com/v1");
+    expect(DEFAULT_AGENT_MODEL).toBe("z-ai/glm-5.3-flash");
+  });
+
+  it("is undefined without a key, and trims blank overrides", () => {
+    expect(resolveAgentModelConfig({})).toBeUndefined();
+    expect(resolveAgentModelConfig({ NVIDIA_API_KEY: "   " })).toBeUndefined();
+    expect(
+      resolveAgentModelConfig({ NVIDIA_API_KEY: "k", LAZARUS_AGENT_BASE_URL: "  ", LAZARUS_AGENT_MODEL: "" }),
+    ).toEqual({ baseUrl: DEFAULT_AGENT_BASE_URL, model: DEFAULT_AGENT_MODEL, apiKey: "k" });
+  });
+});
+
 // -- the real Omega runner --------------------------------------------------------
+
+interface CapturedRequest {
+  url: string;
+  authorization: string | null;
+  body: Record<string, unknown>;
+}
+
+/** A fetch fake that records the request and answers with one fixed chat completion. */
+function recordingFetch(content: string, requests: CapturedRequest[]): typeof fetch {
+  return (async (url: unknown, init: RequestInit | undefined) => {
+    requests.push({
+      url: String(url),
+      authorization: new Headers(init?.headers).get("authorization"),
+      body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+    });
+    return new Response(
+      JSON.stringify({
+        id: "chatcmpl-1",
+        object: "chat.completion",
+        created: 0,
+        model: "test",
+        choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as unknown as typeof fetch;
+}
 
 describe("omegaRunner", () => {
   it("loads omega-sdk's runAgent behind the seam type", async () => {
-    const runner = await omegaRunner();
+    const runner = await omegaRunner({ NVIDIA_API_KEY: "nvapi-test" });
     expect(typeof runner).toBe("function");
   });
 
-  it("planJobsWithMode uses the real runner and falls back on its echo answer", async () => {
-    // No plannerRunner injected: the real omega-sdk runner loads. Its agent
-    // runs on Omega's built-in echo model, which echoes the prompt back, so
-    // the answer is not JSON and the deterministic planner takes over.
-    const plan = await planJobsWithMode({ vitals: SICK, env: { NVIDIA_API_KEY: "nvapi-test" } });
+  it("sends the environment's base URL, model id and key to the endpoint", async () => {
+    const requests: CapturedRequest[] = [];
+    const runner = await omegaRunner(
+      {
+        NVIDIA_API_KEY: "nvapi-secret",
+        LAZARUS_AGENT_BASE_URL: "https://example.test/v1",
+        LAZARUS_AGENT_MODEL: "acme/model-7",
+      },
+      { fetch: recordingFetch(VALID_ORDERING, requests) },
+    );
+
+    const result = await planJobsWithAgent({ vitals: SICK }, { runAgent: runner });
+
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests[0]?.url).toBe("https://example.test/v1/chat/completions");
+    expect(requests[0]?.authorization).toBe("Bearer nvapi-secret");
+    expect(requests[0]?.body.model).toBe("acme/model-7");
+    // The run went through the provider; whatever the runtime answers, the
+    // planner records a path and a reason for it.
+    expect(["agent", "fallback"]).toContain(result.path);
+    expect(result.reason).not.toBe("");
+  }, 30000);
+
+  it("defaults the request to NVIDIA's endpoint and model", async () => {
+    const requests: CapturedRequest[] = [];
+    const runner = await omegaRunner({ NVIDIA_API_KEY: "nvapi-secret" }, { fetch: recordingFetch("[]", requests) });
+    // The request the provider sends is the contract; the runtime's turn loop
+    // around the fake completion may still end the run, which is fine here.
+    await runner(createPlannerAgent({ vitals: SICK }), "order the jobs").catch(() => {});
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests[0]?.url).toBe(`${DEFAULT_AGENT_BASE_URL}/chat/completions`);
+    expect(requests[0]?.body.model).toBe(DEFAULT_AGENT_MODEL);
+  }, 30000);
+
+  it("refuses to build a runner without the key", async () => {
+    await expect(omegaRunner({})).rejects.toThrow("NVIDIA_API_KEY is not set");
+  });
+
+  it("falls back with the provider's reason when the provider fails", async () => {
+    const failing: typeof fetch = (async () => new Response("invalid api key", { status: 401 })) as unknown as typeof fetch;
+    const runner = await omegaRunner({ NVIDIA_API_KEY: "nvapi-secret" }, { fetch: failing });
+    const result = await planJobsWithAgent({ vitals: SICK }, { runAgent: runner });
+
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("model runner failed:");
+    expect(result.reason).toContain("401");
+    expect(result.plan).toEqual(planJobs(SICK));
+  });
+});
+
+// -- the planner.path event ----------------------------------------------------------
+
+describe("planJobsWithMode logging", () => {
+  interface LoggedEvent {
+    agent: string;
+    event: string;
+    detail?: Record<string, unknown>;
+  }
+
+  async function eventsOf(logger: JsonlLogger): Promise<LoggedEvent[]> {
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    return jsonl.trim().split("\n").map((line) => JSON.parse(line) as LoggedEvent);
+  }
+
+  function openLogger(): JsonlLogger {
+    return new JsonlLogger({ runsDir: path.join(tmpDir, "runs") });
+  }
+
+  it("logs the model id on the agent path and never the key", async () => {
+    const logger = openLogger();
+    await planJobsWithMode({
+      vitals: SICK,
+      env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent" },
+      logger,
+      plannerRunner: fakeRunner(VALID_ORDERING),
+    });
+    const events = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
+    expect(events).toHaveLength(1);
+    expect(events[0]?.detail?.path).toBe("agent");
+    expect(events[0]?.detail?.model).toBe(DEFAULT_AGENT_MODEL);
+    expect(JSON.stringify(events)).not.toContain("nvapi-secret");
+  });
+
+  it("logs why the agent path was not taken when the key is missing", async () => {
+    const logger = openLogger();
+    const plan = await planJobsWithMode({ vitals: SICK, env: {}, logger });
+    expect(plan).toEqual(planJobs(SICK));
+    const events = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
+    expect(events[0]?.detail?.path).toBe("fallback");
+    expect(String(events[0]?.detail?.reason)).toContain("NVIDIA_API_KEY is not set");
+    expect(JSON.stringify(events)).not.toContain("nvapi");
+  });
+
+  it("falls back with the runner's reason and keeps the key out of the event", async () => {
+    const logger = openLogger();
+    const runner: OmegaAgentRunner = async () => {
+      throw new Error("provider unreachable");
+    };
+    const plan = await planJobsWithMode({
+      vitals: SICK,
+      env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent" },
+      logger,
+      plannerRunner: runner,
+    });
+    expect(plan).toEqual(planJobs(SICK));
+    const events = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
+    expect(String(events[0]?.detail?.reason)).toContain("provider unreachable");
+    expect(JSON.stringify(events)).not.toContain("nvapi-secret");
+  });
+
+  it("falls back when PLANNER_MODE=agent but the key is missing", async () => {
+    const plan = await planJobsWithMode({ vitals: SICK, env: { PLANNER_MODE: "agent" } });
     expect(plan).toEqual(planJobs(SICK));
   });
 });

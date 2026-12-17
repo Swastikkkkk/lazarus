@@ -1,5 +1,6 @@
 import { agent, tool } from "@future-agi/omega-sdk";
-import type { JsonObject, JsonValue } from "@future-agi/omega-core";
+import type { JsonObject, JsonValue, ModelProvider } from "@future-agi/omega-core";
+import type { OmegaAgent } from "@future-agi/omega-sdk";
 import {
   buildPlan,
   CONCERN_ORDER,
@@ -160,6 +161,33 @@ function stripFences(text: string): string {
     .trim();
 }
 
+/**
+ * The JSON array the reply carries when the model wrapped it in a code
+ * fence or added prose around it: the fence's contents when the reply has
+ * a fence, otherwise the text from the first `[` to the last `]`. Undefined
+ * when the reply carries neither, so nothing parses but the reply itself.
+ */
+function extractJsonArray(text: string): string | undefined {
+  const open = text.indexOf("```");
+  if (open !== -1) {
+    const lineEnd = text.indexOf("\n", open);
+    if (lineEnd === -1) {
+      return undefined;
+    }
+    const close = text.indexOf("```", lineEnd + 1);
+    return (close === -1 ? text.slice(lineEnd + 1) : text.slice(lineEnd + 1, close)).trim();
+  }
+  const start = text.indexOf("[");
+  const end = text.lastIndexOf("]");
+  return start !== -1 && end > start ? text.slice(start, end + 1) : undefined;
+}
+
+/** The fallback reason when the reply does not parse: its first 200 characters, when any. */
+function invalidJsonReason(reply: string): string {
+  const snippet = reply.trim().slice(0, 200);
+  return snippet === "" ? "model output was not valid JSON" : `model output was not valid JSON: ${snippet}`;
+}
+
 /** The first reason the entry breaks a planner rule, or undefined when it is valid. */
 function invalidJobReason(
   entry: unknown,
@@ -267,12 +295,23 @@ export async function planJobsWithAgent(
     return fallback(`model runner failed: ${message}`);
   }
 
-  const text = stripFences(contentText(output?.content));
+  const reply = contentText(output?.content);
+  const text = stripFences(reply.trim());
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return fallback("model output was not valid JSON");
+    // The model may wrap the array in a code fence or add text around it:
+    // try the array extracted from the reply before giving up on it.
+    const extracted = extractJsonArray(reply.trim());
+    if (extracted === undefined || extracted === text) {
+      return fallback(invalidJsonReason(reply));
+    }
+    try {
+      parsed = JSON.parse(extracted);
+    } catch {
+      return fallback(invalidJsonReason(reply));
+    }
   }
   if (!Array.isArray(parsed)) {
     return fallback("model output was not a JSON array");
@@ -328,13 +367,78 @@ export function resolvePlannerMode(env: NodeJS.ProcessEnv = {}): ResolvedPlanner
     : { mode: "deterministic", reason: "NVIDIA_API_KEY is not set" };
 }
 
+/** The default OpenAI-compatible endpoint the Planner's model is served from. */
+export const DEFAULT_AGENT_BASE_URL = "https://integrate.api.nvidia.com/v1";
+
+/** The default model id the Planner asks for when LAZARUS_AGENT_MODEL is unset. */
+export const DEFAULT_AGENT_MODEL = "z-ai/glm-5.3-flash";
+
+/** The provider id the Planner's agent names once the real runner built the provider. */
+export const PLANNER_PROVIDER_ID = "nvidia-planner";
+
+/** The Planner's model provider, resolved from the environment. */
+export interface AgentModelConfig {
+  /** The OpenAI-compatible base URL; requests go to `<baseUrl>/chat/completions`. */
+  readonly baseUrl: string;
+  /** The model id the provider sends in every request. */
+  readonly model: string;
+  /** The bearer key, sent only in the request's Authorization header; never log or store it. */
+  readonly apiKey: string;
+}
+
+/**
+ * Resolves the Planner's model provider from the environment: the base URL
+ * from LAZARUS_AGENT_BASE_URL (NVIDIA's endpoint by default), the model id
+ * from LAZARUS_AGENT_MODEL, the key from NVIDIA_API_KEY. Undefined when the
+ * key is missing, so the caller keeps the deterministic fallback.
+ */
+export function resolveAgentModelConfig(env: NodeJS.ProcessEnv = {}): AgentModelConfig | undefined {
+  const apiKey = (env.NVIDIA_API_KEY ?? "").trim();
+  if (apiKey === "") {
+    return undefined;
+  }
+  const baseUrl = (env.LAZARUS_AGENT_BASE_URL ?? "").trim() || DEFAULT_AGENT_BASE_URL;
+  const model = (env.LAZARUS_AGENT_MODEL ?? "").trim() || DEFAULT_AGENT_MODEL;
+  return { baseUrl, model, apiKey };
+}
+
+/** The agent with its model set to the provider that serves it. */
+function withPlannerModel(agentDefinition: OmegaAgent, model: string): OmegaAgent {
+  return { ...agentDefinition, spec: { ...agentDefinition.spec, model } };
+}
+
+/** Options for {@link omegaRunner}; `fetch` replaces the provider's fetch so tests never hit the network. */
+export interface OmegaRunnerOptions {
+  readonly fetch?: typeof fetch;
+}
+
 /**
  * The real Omega runner, loaded lazily so deterministic nights never load the
- * SDK's runtime. Returns the `runAgent` function behind the seam type.
+ * SDK's runtime. It builds the Planner's model provider from the environment
+ * (NVIDIA's OpenAI-compatible endpoint by default) and runs the agent on it:
+ * the agent's model names the provider, and the provider reaches runAgent
+ * through its `providers` option. Throws when NVIDIA_API_KEY is missing, so
+ * planJobsWithMode falls back to the deterministic planner.
  */
-export async function omegaRunner(): Promise<OmegaAgentRunner> {
+export async function omegaRunner(
+  env: NodeJS.ProcessEnv = process.env,
+  options: OmegaRunnerOptions = {},
+): Promise<OmegaAgentRunner> {
+  const config = resolveAgentModelConfig(env);
+  if (config === undefined) {
+    throw new Error("NVIDIA_API_KEY is not set; the agent planner has no model provider");
+  }
   const sdk = await import("@future-agi/omega-sdk");
-  return (agentDefinition, input) => sdk.runAgent(agentDefinition, input);
+  const core = await import("@future-agi/omega-core");
+  const provider: ModelProvider = core.chatCompletionsModel({
+    id: PLANNER_PROVIDER_ID,
+    model: config.model,
+    baseUrl: config.baseUrl,
+    apiKey: config.apiKey,
+    ...(options.fetch !== undefined ? { fetch: options.fetch } : {}),
+  });
+  return (agentDefinition, input) =>
+    sdk.runAgent(withPlannerModel(agentDefinition, provider.id), input, { providers: [provider] });
 }
 
 /**
@@ -345,18 +449,19 @@ export async function omegaRunner(): Promise<OmegaAgentRunner> {
  */
 export async function planJobsWithMode(options: import("./planner.js").BuildPlanOptions): Promise<Plan> {
   const { mode, reason } = resolvePlannerMode(options.env ?? {});
+  const modelConfig = resolveAgentModelConfig(options.env ?? {});
   if (mode === "deterministic") {
     await options.logger?.log({
       agent: PLANNER_JOB,
       event: "planner.path",
-      detail: { mode, path: "fallback", reason },
+      detail: { mode, path: "fallback", reason, model: modelConfig?.model },
     });
     return buildPlan(options);
   }
 
   let result: PlannerAgentResult;
   try {
-    const runner = options.plannerRunner ?? (await omegaRunner());
+    const runner = options.plannerRunner ?? (await omegaRunner(options.env ?? {}));
     result = await planJobsWithAgent(
       { vitals: options.vitals, openIssues: options.openIssues },
       { runAgent: runner },
@@ -373,7 +478,13 @@ export async function planJobsWithMode(options: import("./planner.js").BuildPlan
   await options.logger?.log({
     agent: PLANNER_JOB,
     event: "planner.path",
-    detail: { mode, path: result.path, reason: result.reason, droppedJobs: result.droppedJobs },
+    detail: {
+      mode,
+      path: result.path,
+      reason: result.reason,
+      model: modelConfig?.model,
+      droppedJobs: result.droppedJobs,
+    },
   });
   return result.plan;
 }

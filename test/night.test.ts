@@ -198,7 +198,11 @@ describe("planner mode", () => {
       env: { ...env, PLANNER_MODE: "agent", NVIDIA_API_KEY: "nvapi-test" },
       plannerRunner,
     });
-    expect(await plannerPathEvent(logger)).toMatchObject({ mode: "agent", path: "fallback", reason: "model output was not valid JSON" });
+    expect(await plannerPathEvent(logger)).toMatchObject({
+      mode: "agent",
+      path: "fallback",
+      reason: "model output was not valid JSON: garbage",
+    });
     // The deterministic plan for a failed install is the single J01 build job.
     expect(result).toMatchObject({ reason: "plan_complete", jobsMerged: 1 });
   });
