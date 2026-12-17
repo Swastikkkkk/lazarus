@@ -22,6 +22,9 @@ export const TRIAGE_JOB = "triage";
 export const TRIAGE_STEPS = ["install", "build", "tests", "audit", "outdated", "sonar"] as const;
 export type TriageStep = (typeof TRIAGE_STEPS)[number];
 
+/** The diagnosis step name for checkpointing. */
+export const TRIAGE_DIAGNOSIS_STEP = "diagnosis";
+
 /** How much command output a vitals record keeps (checkpoints hold it on disk). */
 const OUTPUT_TAIL_CHARS = 2000;
 

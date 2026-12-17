@@ -7,9 +7,15 @@ import {
   buildVitals,
   TRIAGE_JOB,
   TRIAGE_STEPS,
+  TRIAGE_DIAGNOSIS_STEP,
   type BuildVitalsOptions,
   type PatientVitals,
 } from "./agents/triage.js";
+import {
+  diagnoseWithAgent,
+  type TriageDiagnosis,
+  type TriageAgentOptions,
+} from "./agents/triage-agent.js";
 import {
   PLANNER_JOB,
   PLANNER_STEP,
@@ -74,6 +80,8 @@ export interface NightOptions {
   gitRunner?: GitRunner;
   /** The Omega agent run function for PLANNER_MODE=agent; defaults to omega-sdk's runAgent. */
   plannerRunner?: OmegaAgentRunner;
+  /** The Omega agent run function for the Triage agent; defaults to omega-sdk's runAgent. */
+  triageRunner?: (env: NodeJS.ProcessEnv, options?: { fetch?: typeof fetch }) => Promise<import("./agents/planner-agent.js").OmegaAgentRunner>;
   steps?: Partial<NightSteps>;
 }
 
@@ -96,6 +104,7 @@ interface NightContext {
   gitRunner: GitRunner;
   now: () => Date;
   plannerRunner?: OmegaAgentRunner;
+  triageRunner?: (env: NodeJS.ProcessEnv, options?: { fetch?: typeof fetch }) => Promise<import("./agents/planner-agent.js").OmegaAgentRunner>;
   steps: NightSteps;
 }
 
@@ -188,6 +197,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     gitRunner: options.gitRunner ?? runGitCommand,
     now,
     plannerRunner: options.plannerRunner,
+    triageRunner: options.triageRunner,
     steps: { ...DEFAULT_STEPS, ...options.steps },
   };
   const vitals = await triageOnce(context);
@@ -242,6 +252,24 @@ async function triageOnce(context: NightContext): Promise<PatientVitals> {
     if (!context.checkpoints.isDone(TRIAGE_JOB, step)) {
       await context.checkpoints.markStep(TRIAGE_JOB, step, "done", undefined, vitals[step]);
     }
+  }
+  // Run the triage diagnosis (Omega agent) once per night and store in checkpoint.
+  const diagRecords = await context.checkpoints.load();
+  if (!diagRecords.some((r) => r.jobId === TRIAGE_JOB && r.step === TRIAGE_DIAGNOSIS_STEP && r.status === "done")) {
+    const triageOptions: TriageAgentOptions = {
+      env: context.env,
+      logger: context.logger,
+    };
+    if (context.triageRunner !== undefined) {
+      triageOptions.runAgent = await context.triageRunner(context.env);
+    }
+    const { diagnosis, path, reason, traceId } = await diagnoseWithAgent({ vitals }, triageOptions);
+    await context.checkpoints.markStep(TRIAGE_JOB, TRIAGE_DIAGNOSIS_STEP, "done", undefined, diagnosis);
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "triage.diagnosis",
+      detail: { path, reason, summary: diagnosis.summary, risks: diagnosis.risks, focus: diagnosis.focus, traceId },
+    });
   }
   return vitals;
 }

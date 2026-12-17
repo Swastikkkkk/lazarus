@@ -12,6 +12,7 @@ import {
   type OpenIssue,
   type Plan,
 } from "./planner.js";
+export type { OmegaAgentRunner };
 import type { PatientVitals } from "./triage.js";
 import { tracedCall } from "../tracing.js";
 import path from "node:path";
