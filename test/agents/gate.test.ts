@@ -1480,7 +1480,7 @@ describe("runGate main mode", () => {
     expect(scannerCall.args.some((a) => a.startsWith("-Dsonar.projectVersion="))).toBe(false);
   });
 
-  it("main mode omits sonar.branch.name and includes projectVersion", async () => {
+  it("main mode includes sonar.branch.name=TARGET_BRANCH and projectVersion", async () => {
     await writeWorktree();
     const scanner = fakeScanner({
       stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
@@ -1500,7 +1500,32 @@ describe("runGate main mode", () => {
     expect(result.mode).toBe("main");
     expect(result.passed).toBe(true);
     const scannerCall = scanner.calls[0]!;
-    expect(scannerCall.args.some((a) => a.startsWith("-Dsonar.branch.name="))).toBe(false);
+    expect(scannerCall.args).toContain("-Dsonar.branch.name=main");
+    expect(scannerCall.args).toContain("-Dsonar.projectVersion=run-J01-a1");
+  });
+
+  it("main mode with TARGET_BRANCH unset defaults to main", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+      // TARGET_BRANCH not set
+      runner: scanner.runner,
+      fetchImpl,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(result.mode).toBe("main");
+    expect(result.passed).toBe(true);
+    const scannerCall = scanner.calls[0]!;
+    expect(scannerCall.args).toContain("-Dsonar.branch.name=main");
     expect(scannerCall.args).toContain("-Dsonar.projectVersion=run-J01-a1");
   });
 
@@ -1599,7 +1624,7 @@ describe("runGate main mode", () => {
     const restoreCall = scanner.calls[1]!;
     expect(restoreCall.cwd).toBe(targetPath);
     expect(restoreCall.args).toContain("-Dsonar.projectVersion=run-J01-restore");
-    expect(restoreCall.args.some((a) => a.startsWith("-Dsonar.branch.name="))).toBe(false);
+    expect(restoreCall.args).toContain("-Dsonar.branch.name=main");
 
     // gate.restored logged with ok true
     await logger.flush();
@@ -1810,15 +1835,15 @@ describe("runGate main mode", () => {
 // -- buildSonarScannerArgs projectVersion -------------------------------------
 
 describe("buildSonarScannerArgs projectVersion", () => {
-  it("includes projectVersion and omits branch when projectVersion is set", () => {
+  it("includes both projectVersion and branch when both are set", () => {
     const args = buildSonarScannerArgs({
       projectKey: "test-org_request",
       organization: "test-org",
-      branch: "lazarus/job-J01",
+      branch: "main",
       projectVersion: "run-J01-a1",
     });
     expect(args).toContain("-Dsonar.projectVersion=run-J01-a1");
-    expect(args.some((a) => a.startsWith("-Dsonar.branch.name="))).toBe(false);
+    expect(args).toContain("-Dsonar.branch.name=main");
   });
 
   it("includes branch and omits projectVersion when projectVersion is empty", () => {

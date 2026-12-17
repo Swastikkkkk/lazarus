@@ -127,7 +127,7 @@ export function buildSonarScannerArgs(options: {
   branch: string;
   coverageExclusions?: string;
   lcovReportPath?: string;
-  /** Optional project version for main mode; when set, branch.name is omitted and projectVersion is used. */
+  /** Optional project version for main mode; when set alongside a non-empty branch, both branch.name and projectVersion are used. */
   projectVersion?: string;
 }): string[] {
   const args = [
@@ -136,7 +136,8 @@ export function buildSonarScannerArgs(options: {
   ];
   if (options.projectVersion !== undefined && options.projectVersion.trim() !== "") {
     args.push(`-Dsonar.projectVersion=${options.projectVersion}`);
-  } else {
+  }
+  if (options.branch !== undefined && options.branch.trim() !== "") {
     args.push(`-Dsonar.branch.name=${options.branch}`);
   }
   if (options.coverageExclusions !== undefined && options.coverageExclusions.trim() !== "") {
@@ -199,10 +200,13 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
 
   const coverageExclusions = await readCoverageExclusions(worktreePath);
   const lcovReportPath = await findLcovReport(worktreePath);
+  // In main mode, use the patient's main branch (TARGET_BRANCH, default "main") for sonar.branch.name
+  // alongside projectVersion. In branch mode, use the job branch.
+  const scannerBranch = gateMode === "main" ? (env.TARGET_BRANCH?.trim() || "main") : branch;
   const args = buildSonarScannerArgs({
     projectKey: projectKey!,
     organization: organization!,
-    branch,
+    branch: scannerBranch,
     projectVersion,
     ...(coverageExclusions === undefined ? {} : { coverageExclusions }),
     ...(lcovReportPath === undefined ? {} : { lcovReportPath }),
@@ -443,10 +447,13 @@ async function runRestoreScan(options: RestoreScanOptions): Promise<RestoreScanR
     env,
   } = options;
 
+  // In main mode, use the patient's main branch (TARGET_BRANCH, default "main") for sonar.branch.name
+  // alongside projectVersion.
+  const scannerBranch = env.TARGET_BRANCH?.trim() || "main";
   const args = buildSonarScannerArgs({
     projectKey,
     organization,
-    branch: "", // not used when projectVersion is set
+    branch: scannerBranch,
     projectVersion,
     coverageExclusions,
     lcovReportPath,
