@@ -14,8 +14,9 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { CheckpointStore, type CheckpointRecord } from "../state/checkpoint-store.js";
+import { recordLessons, type Lesson, type LessonStage } from "../memory/lessons.js";
 import { buildMorningModel, type MorningModel } from "./chart.js";
-import { nightStart, parseNightEvents } from "./events.js";
+import { detailString, detailStringArray, nightStart, parseNightEvents, type NightEvent } from "./events.js";
 import { renderChartHtml } from "./html.js";
 import { renderMorningMarkdown } from "./markdown.js";
 import { sessionIdsByJob } from "./sessions.js";
@@ -39,6 +40,8 @@ export interface MorningResult {
   markdownPath: string;
   htmlPath: string;
   model: MorningModel;
+  /** How many lessons this night's failing jobs left for the next night's plan. */
+  lessonsRecorded: number;
 }
 
 /**
@@ -76,7 +79,12 @@ export async function writeMorningReport(options: MorningOptions = {}): Promise<
   const htmlPath = path.join(reportsDir, `morning-${date}.html`);
   await fs.writeFile(markdownPath, renderMorningMarkdown(model), "utf8");
   await fs.writeFile(htmlPath, renderChartHtml(model), "utf8");
-  return { runStamp, date, markdownPath, htmlPath, model };
+  const lessonsRecorded = await recordNightLessons(
+    events,
+    loggedRunId(events) ?? `night-${date}`,
+    lessonsStateDir(env, runsDir),
+  );
+  return { runStamp, date, markdownPath, htmlPath, model, lessonsRecorded };
 }
 
 /**
@@ -117,13 +125,7 @@ async function readCheckpointRecords(
   events: ReturnType<typeof parseNightEvents>,
 ): Promise<CheckpointRecord[]> {
   const started = nightStart(events);
-  const detail = started?.detail;
-  const loggedRunId =
-    typeof detail === "object" && detail !== null && typeof (detail as { runId?: unknown }).runId === "string"
-      ? (detail as { runId: string }).runId
-      : undefined;
-  const runId =
-    loggedRunId ?? `night-${(started?.ts ?? new Date().toISOString()).slice(0, 10)}`;
+  const runId = loggedRunId(events) ?? `night-${(started?.ts ?? new Date().toISOString()).slice(0, 10)}`;
   try {
     const store = await CheckpointStore.open({
       statePath: path.join(runsDir, "state", "night.json"),
@@ -144,4 +146,94 @@ async function readSessionIds(runsDir: string): Promise<Map<string, string>> {
   } catch {
     return new Map();
   }
+}
+
+/** The run id from the night.started event's detail, when it names one. */
+function loggedRunId(events: readonly NightEvent[]): string | undefined {
+  const detail = nightStart(events)?.detail;
+  return typeof detail === "object" && detail !== null && typeof (detail as { runId?: unknown }).runId === "string"
+    ? (detail as { runId: string }).runId
+    : undefined;
+}
+
+/** Where lessons live: LAZARUS_STATE_DIR when set, else the night's own state directory. */
+function lessonsStateDir(env: NodeJS.ProcessEnv, runsDir: string): string {
+  const configured = (env.LAZARUS_STATE_DIR ?? "").trim();
+  return configured === "" ? path.join(runsDir, "state") : configured;
+}
+
+/**
+ * Turns the night's rejected and needs-human events into lessons for the next
+ * night's plan. A failure to record is logged once to stderr and never fails
+ * the report.
+ */
+async function recordNightLessons(
+  events: readonly NightEvent[],
+  nightId: string,
+  stateDir: string,
+): Promise<number> {
+  try {
+    return await recordLessons(buildLessons(events, nightId), { stateDir });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`nurse: could not record lessons: ${message}\n`);
+    return 0;
+  }
+}
+
+/** One lesson per failing job, built from that job's last rejected or needs-human event. */
+function buildLessons(events: readonly NightEvent[], nightId: string): Lesson[] {
+  const lastByJob = new Map<string, NightEvent>();
+  for (const event of events) {
+    if ((event.event === "job.rejected" || event.event === "job.needs_human") && event.job !== undefined) {
+      lastByJob.set(event.job, event);
+    }
+  }
+  return [...lastByJob].map(([jobId, event]) => ({
+    jobId,
+    kind: lessonKind(events, jobId),
+    stage: lessonStage(event),
+    reasons: lessonReasons(event),
+    nightId,
+    timestamp: event.ts,
+  }));
+}
+
+/** The job's concern from the planner.path or job events when any names one, else "unknown". */
+function lessonKind(events: readonly NightEvent[], jobId: string): string {
+  for (const event of events) {
+    if (event.event !== "planner.path" && event.job !== jobId) {
+      continue;
+    }
+    const detail = event.detail;
+    if (typeof detail !== "object" || detail === null) {
+      continue;
+    }
+    for (const key of ["concern", "kind"]) {
+      const value = (detail as Record<string, unknown>)[key];
+      if (typeof value === "string" && value !== "") {
+        return value;
+      }
+    }
+  }
+  return "unknown";
+}
+
+/** Maps the event's stage onto the lesson vocabulary; anything else is the Surgeon's. */
+function lessonStage(event: NightEvent): LessonStage {
+  const stage = detailString(event, "stage");
+  if (stage === "verification") {
+    return "verifier";
+  }
+  if (stage === "policy" || stage === "gate" || stage === "surgeon" || stage === "merge") {
+    return stage;
+  }
+  return "surgeon";
+}
+
+/** The event's reasons, each cut to 200 characters, at most five. */
+function lessonReasons(event: NightEvent): string[] {
+  return detailStringArray(event, "reasons")
+    .slice(0, 5)
+    .map((reason) => reason.slice(0, 200));
 }

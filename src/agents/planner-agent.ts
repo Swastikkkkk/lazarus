@@ -14,6 +14,9 @@ import {
 } from "./planner.js";
 import type { PatientVitals } from "./triage.js";
 import { tracedCall } from "../tracing.js";
+import path from "node:path";
+import type { JsonlLogger } from "../log/jsonl-logger.js";
+import { readLessons, type Lesson } from "../memory/lessons.js";
 
 /**
  * The Planner as an Omega agent (docs/UPGRADE.md section 2): an agent with one
@@ -57,11 +60,27 @@ export interface PlannerAgentResult {
 export interface PlannerAgentInput {
   vitals: PatientVitals;
   openIssues?: readonly OpenIssue[];
+  /** The newest lessons read_vitals carries; planJobsWithAgent fills these from disk. */
+  lessons?: readonly LessonBrief[];
 }
 
 /** Options for planJobsWithAgent; the Omega runner is injected for tests. */
 export interface PlannerAgentOptions {
   runAgent?: OmegaAgentRunner;
+  /** Environment for LAZARUS_STATE_DIR (where lessons.json lives). Defaults to process.env. */
+  env?: NodeJS.ProcessEnv;
+  /** Overrides the lessons directory outright; tests point it at a temp dir. */
+  lessonsStateDir?: string;
+  /** Logs the planner.lessons event when given. */
+  logger?: JsonlLogger;
+}
+
+/** The lesson fields the read_vitals payload shows: enough to order, no night internals. */
+export interface LessonBrief {
+  jobId: string;
+  kind: string;
+  stage: string;
+  reasons: string[];
 }
 
 /** The system prompt the Planner agent runs under. */
@@ -70,6 +89,7 @@ export const PLANNER_SYSTEM_PROMPT = [
   "Return only a JSON array of job objects with fields id, kind, title, and priority.",
   "Never invent job ids that are not in the vitals.",
   "Never include a job that touches .github/, tirion/ or docs/.",
+  "Put jobs whose kind failed at the same stage in the last two nights after the others, and say so in the reason.",
 ].join("\n");
 
 /** The read-only tool's name. */
@@ -86,6 +106,8 @@ export interface ReadVitalsPayload {
   sonarIssues: PatientVitals["sonar"];
   /** The patient's open tracker issues, when any were handed in. */
   openIssues: readonly OpenIssue[];
+  /** The newest lessons from previous nights, newest first (empty when none read). */
+  lessons: LessonBrief[];
 }
 
 /**
@@ -99,6 +121,12 @@ export function createReadVitalsTool(input: PlannerAgentInput) {
     vitals: input.vitals,
     sonarIssues: input.vitals.sonar,
     openIssues,
+    lessons: (input.lessons ?? []).map((lesson) => ({
+      jobId: lesson.jobId,
+      kind: lesson.kind,
+      stage: lesson.stage,
+      reasons: lesson.reasons,
+    })),
   };
   return tool({
     name: READ_VITALS_TOOL_NAME,
@@ -267,23 +295,96 @@ function selectModelJobs(
   return { jobs, dropped };
 }
 
+/** Where the planner reads lessons from: the explicit dir, LAZARUS_STATE_DIR, or runs/state. */
+function lessonsStateDir(options: PlannerAgentOptions): string {
+  if (options.lessonsStateDir !== undefined) {
+    return options.lessonsStateDir;
+  }
+  const configured = ((options.env ?? process.env).LAZARUS_STATE_DIR ?? "").trim();
+  return configured === "" ? path.join("runs", "state") : configured;
+}
+
+/** The 20 newest lessons; an unreadable ledger means no lessons, not a failed plan. */
+async function readRecentLessons(stateDir: string): Promise<Lesson[]> {
+  try {
+    return await readLessons(20, { stateDir });
+  } catch {
+    return [];
+  }
+}
+
+function lessonBrief(lesson: Lesson): LessonBrief {
+  return { jobId: lesson.jobId, kind: lesson.kind, stage: lesson.stage, reasons: lesson.reasons };
+}
+
+/** The kinds with two or more lessons at one stage: in the fallback plan their jobs go last. */
+function demotedKinds(lessons: readonly Lesson[]): ReadonlySet<string> {
+  const seen = new Map<string, number>();
+  const demoted = new Set<string>();
+  for (const lesson of lessons) {
+    const key = `${lesson.kind}\u0000${lesson.stage}`;
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    if (count >= 2) {
+      demoted.add(lesson.kind);
+    }
+  }
+  return demoted;
+}
+
 /**
  * Plans the night with the Omega Planner agent, falling back to the
  * deterministic planner when the agent cannot produce a usable plan. The
- * result records which path ran (agent or fallback) and why.
+ * result records which path ran (agent or fallback) and why. The newest
+ * lessons ride in the read_vitals payload, jobs whose kind failed at the same
+ * stage twice go last in the fallback plan, and one planner.lessons event
+ * records what the planner saw and demoted.
  */
 export async function planJobsWithAgent(
   input: PlannerAgentInput,
   options: PlannerAgentOptions = {},
 ): Promise<PlannerAgentResult> {
+  const lessons = await readRecentLessons(lessonsStateDir(options));
+  const result = await orderJobs(input, options, lessons);
+  const kinds = demotedKinds(lessons);
+  const demoted =
+    result.path === "fallback"
+      ? result.plan.jobs.filter((job) => kinds.has(job.concern)).map((job) => job.id)
+      : [];
+  await options.logger?.log({
+    agent: PLANNER_JOB,
+    event: "planner.lessons",
+    detail: { count: lessons.length, demoted },
+  });
+  return result;
+}
+
+/** The agent ordering with the lessons already read; the fallback plan demotes repeated failure kinds. */
+async function orderJobs(
+  input: PlannerAgentInput,
+  options: PlannerAgentOptions,
+  lessons: readonly Lesson[],
+): Promise<PlannerAgentResult> {
   const openIssues = input.openIssues ?? [];
   const candidates = planJobs(input.vitals, openIssues);
+  const kinds = demotedKinds(lessons);
+  const fallbackPlan: Plan =
+    kinds.size === 0
+      ? candidates
+      : {
+          jobs: [
+            ...candidates.jobs.filter((job) => !kinds.has(job.concern)),
+            ...candidates.jobs.filter((job) => kinds.has(job.concern)),
+          ],
+          totalFindings: candidates.totalFindings,
+          droppedCount: candidates.droppedCount,
+        };
   const fallback = (
     reason: string,
     droppedJobs: DroppedJob[] = [],
     traceId: string | null = null,
   ): PlannerAgentResult => ({
-    plan: candidates,
+    plan: fallbackPlan,
     path: "fallback",
     reason,
     droppedJobs,
@@ -299,7 +400,10 @@ export async function planJobsWithAgent(
   let traceId: string | null = null;
   try {
     const call = await tracedCall("planner.agent", () =>
-      runner(createPlannerAgent({ vitals: input.vitals, openIssues }), plannerUserPrompt(candidates)),
+      runner(
+        createPlannerAgent({ vitals: input.vitals, openIssues, lessons: lessons.map(lessonBrief) }),
+        plannerUserPrompt(candidates),
+      ),
     );
     output = call.value;
     // runAgent's RunOutput already carries a traceId; use it where it exists.
@@ -479,7 +583,7 @@ export async function planJobsWithMode(options: import("./planner.js").BuildPlan
     const runner = options.plannerRunner ?? (await omegaRunner(options.env ?? {}));
     result = await planJobsWithAgent(
       { vitals: options.vitals, openIssues: options.openIssues },
-      { runAgent: runner },
+      { runAgent: runner, env: options.env, logger: options.logger },
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

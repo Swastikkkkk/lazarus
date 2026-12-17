@@ -20,6 +20,7 @@ import {
 import { planJobs, type OmegaAgentRunner } from "../../src/agents/planner.js";
 import { JsonlLogger } from "../../src/log/jsonl-logger.js";
 import type { PatientVitals } from "../../src/agents/triage.js";
+import { recordLessons } from "../../src/memory/lessons.js";
 
 let tmpDir: string;
 let previousOmegaHome: string | undefined;
@@ -315,6 +316,48 @@ describe("planJobsWithAgent", () => {
     const result = await planJobsWithAgent({ vitals }, { runAgent: fakeRunner(everything) });
     expect(result.plan.jobs.length).toBe(60);
   });
+
+  it("carries the recorded lessons in the read_vitals payload", async () => {
+    const dir = await fs.mkdtemp(path.join(tmpDir, "lessons-"));
+    await recordLessons(
+      [{ jobId: "J09", kind: "build", stage: "verifier", reasons: ["build exited 2"], nightId: "night-2026-12-18", timestamp: "2026-12-18T21:00:00.000Z" }],
+      { stateDir: dir },
+    );
+    let payload: Record<string, unknown> | undefined;
+    const runner: OmegaAgentRunner = async (agent) => {
+      const tool = agent.tools.find((candidate) => candidate.name === READ_VITALS_TOOL_NAME);
+      payload = (await tool?.execute({} as never, undefined as never)) as Record<string, unknown> | undefined;
+      return { content: "[]" };
+    };
+    await planJobsWithAgent({ vitals: SICK }, { runAgent: runner, lessonsStateDir: dir });
+    expect(payload?.lessons).toEqual([{ jobId: "J09", kind: "build", stage: "verifier", reasons: ["build exited 2"] }]);
+  });
+
+  it("moves a kind with two same-stage lessons to the end of the fallback plan and keeps the rest in order", async () => {
+    const dir = await fs.mkdtemp(path.join(tmpDir, "lessons-"));
+    await recordLessons(
+      [
+        { jobId: "J01", kind: "build", stage: "verifier", reasons: ["npm ci exits 1"], nightId: "night-2026-12-18", timestamp: "2026-12-18T21:00:00.000Z" },
+        { jobId: "J01", kind: "build", stage: "verifier", reasons: ["npm ci exits 1 again"], nightId: "night-2026-12-19", timestamp: "2026-12-19T21:00:00.000Z" },
+        { jobId: "J04", kind: "tests", stage: "gate", reasons: ["coverage below 80%"], nightId: "night-2026-12-19", timestamp: "2026-12-19T21:05:00.000Z" },
+      ],
+      { stateDir: dir },
+    );
+    const result = await planJobsWithAgent({ vitals: SICK }, { lessonsStateDir: dir });
+    expect(result.path).toBe("fallback");
+    expect(result.plan.jobs.map((job) => job.id)).toEqual(["J03", "J04", "J05", "J06", "J01", "J02"]);
+    expect(result.plan.jobs).toHaveLength(planJobs(SICK).jobs.length);
+    expect(result.plan.totalFindings).toBe(planJobs(SICK).totalFindings);
+  });
+
+  it("plans without lessons when the lessons file cannot be read", async () => {
+    const blocker = path.join(tmpDir, "lessons-blocker");
+    await fs.writeFile(blocker, "not a directory", "utf8");
+    const result = await planJobsWithAgent({ vitals: SICK }, { lessonsStateDir: blocker });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toBe("no model runner provided");
+    expect(result.plan).toEqual(planJobs(SICK));
+  });
 });
 
 // -- the planner mode -----------------------------------------------------------
@@ -538,5 +581,27 @@ describe("planJobsWithMode logging", () => {
   it("falls back when PLANNER_MODE=agent but the key is missing", async () => {
     const plan = await planJobsWithMode({ vitals: SICK, env: { PLANNER_MODE: "agent" } });
     expect(plan).toEqual(planJobs(SICK));
+  });
+
+  it("logs planner.lessons with the count read and the demoted jobs of the fallback plan", async () => {
+    const dir = path.join(tmpDir, "lessons-env");
+    await recordLessons(
+      [
+        { jobId: "J01", kind: "build", stage: "verifier", reasons: ["npm ci exits 1"], nightId: "night-2026-12-18", timestamp: "2026-12-18T21:00:00.000Z" },
+        { jobId: "J01", kind: "build", stage: "verifier", reasons: ["npm ci exits 1 again"], nightId: "night-2026-12-19", timestamp: "2026-12-19T21:00:00.000Z" },
+      ],
+      { stateDir: dir },
+    );
+    const logger = openLogger();
+    await planJobsWithMode({
+      vitals: SICK,
+      env: { NVIDIA_API_KEY: "nvapi-x", PLANNER_MODE: "agent", LAZARUS_STATE_DIR: dir },
+      logger,
+      plannerRunner: fakeRunner("not json"),
+    });
+    const events = (await eventsOf(logger)).filter((event) => event.event === "planner.lessons");
+    expect(events).toHaveLength(1);
+    expect(events[0]?.detail?.count).toBe(2);
+    expect(events[0]?.detail?.demoted).toEqual(["J01", "J02"]);
   });
 });

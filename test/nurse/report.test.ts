@@ -1,8 +1,9 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
+import { readLessons } from "../../src/memory/lessons.js";
 import { latestRunStamp, reportDate, writeMorningReport } from "../../src/nurse/morning.js";
 import { runReportCli } from "../../src/cli-report.js";
 import { parseNightEvents } from "../../src/nurse/events.js";
@@ -199,6 +200,82 @@ describe("writeMorningReport", () => {
     expect(report).toContain(
       "gate [OK](https://sonarcloud.io/dashboard?id=Swastikkkkk_request&branch=lazarus%2Fjob-J01)",
     );
+  });
+});
+
+describe("recorded lessons", () => {
+  it("records one lesson per failing job, from the job's last failing event", async () => {
+    const runsDir = path.join(tmpDir, "runs");
+    await fs.mkdir(runsDir, { recursive: true });
+    const t = (offset: number): string => new Date(Date.parse(NIGHT_START) + offset * 1000).toISOString();
+    await fs.writeFile(
+      path.join(runsDir, "2026-12-19T21-04-11Z.jsonl"),
+      [
+        line(t(0), "night", "night.started", { detail: { runId: "night-2026-12-19" } }),
+        line(t(1), "night", "job.rejected", { job: "J01", detail: { stage: "verification", reasons: ["tests failed: 3 failed"] } }),
+        line(t(2), "night", "job.needs_human", { job: "J01", detail: { attempts: 2, reasons: ["r".repeat(250), "a", "b", "c", "d", "e", "f"] } }),
+        line(t(3), "night", "job.rejected", { job: "J05", detail: { stage: "gate", reasons: ["coverage below 80%"], concern: "build" } }),
+        line(t(4), "night", "job.rejected", { job: "J03", detail: { stage: "verification", reasons: ["npm run build exits 2"] } }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const stateDir = path.join(tmpDir, "lessons");
+    const result = await writeMorningReport({
+      env: { ...nurseEnv(), LAZARUS_STATE_DIR: stateDir },
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    expect(result.lessonsRecorded).toBe(3);
+    const byJob = new Map((await readLessons(10, { stateDir })).map((lesson) => [lesson.jobId, lesson]));
+    expect([...byJob.keys()].sort()).toEqual(["J01", "J03", "J05"]);
+    expect(byJob.get("J01")).toEqual({
+      jobId: "J01",
+      kind: "unknown",
+      stage: "surgeon",
+      reasons: ["r".repeat(200), "a", "b", "c", "d"],
+      nightId: "night-2026-12-19",
+      timestamp: t(2),
+    });
+    expect(byJob.get("J05")).toEqual({
+      jobId: "J05",
+      kind: "build",
+      stage: "gate",
+      reasons: ["coverage below 80%"],
+      nightId: "night-2026-12-19",
+      timestamp: t(3),
+    });
+    expect(byJob.get("J03")).toEqual({
+      jobId: "J03",
+      kind: "unknown",
+      stage: "verifier",
+      reasons: ["npm run build exits 2"],
+      nightId: "night-2026-12-19",
+      timestamp: t(4),
+    });
+  });
+
+  it("keeps the report when recording lessons fails, logging it once to stderr", async () => {
+    const { runsDir } = await seedNight();
+    const blocker = path.join(tmpDir, "lessons-blocker");
+    await fs.writeFile(blocker, "not a directory", "utf8");
+    const writes: string[] = [];
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      writes.push(String(chunk));
+      return true;
+    });
+    try {
+      const result = await writeMorningReport({
+        env: { ...nurseEnv(), LAZARUS_STATE_DIR: blocker },
+        runsDir,
+        reportsDir: path.join(tmpDir, "reports"),
+      });
+      expect(result.lessonsRecorded).toBe(0);
+      expect(await fs.readFile(result.markdownPath, "utf8")).toContain("# Morning report");
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(writes).toHaveLength(1);
+    expect(String(writes[0])).toContain("could not record lessons");
   });
 });
 
