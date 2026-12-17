@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildPlan,
   CONCERN_ORDER,
@@ -192,19 +192,42 @@ describe("planJobs", () => {
     }
   });
 
-  it("writes a concrete doneCondition and a tirionPrompt with the target path and done condition", () => {
+  it("writes a tirionPrompt that names the worktree, the done condition and per-concern guidance", () => {
     const plan = planJobs(sickVitals(), ISSUES);
 
     const build = plan.jobs[1];
     expect(build.doneCondition).toBe("npm run build exits 0");
-    expect(build.tirionPrompt).toContain(`Work in the patient checkout at ${REPO_PATH}`);
-    expect(build.tirionPrompt).toContain("on branch lazarus/job-J02");
+    expect(build.tirionPrompt).toContain(
+      "Your current directory is a git worktree of the patient, already on branch lazarus/job-J02. " +
+        "Work only here: do not cd to another checkout, do not switch branches, and do not commit; the Surgeon commits your changes.",
+    );
+    expect(build.tirionPrompt).not.toContain(REPO_PATH);
     expect(build.tirionPrompt).toContain("Job J02 (concern: build): Make npm run build exit 0");
     expect(build.tirionPrompt).toContain("Done when: npm run build exits 0");
+    expect(build.tirionPrompt).toContain("Keep the change minimal and covered by the existing tests.");
 
     const audit = plan.jobs.find((job) => job.concern === "security");
     expect(audit?.tirionPrompt).toContain("Upgrade form-data to clear its npm audit advisories");
     expect(audit?.tirionPrompt).toContain("Done when: npm audit reports no advisories for form-data");
+    expect(audit?.tirionPrompt).toContain(
+      "Change package.json (and package-lock.json if it exists) to a version that clears it, install with " +
+        "the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done " +
+        "condition's command. Do not touch source files unless the new version breaks a test.",
+    );
+
+    const tests = plan.jobs.find((job) => job.concern === "tests");
+    expect(tests?.tirionPrompt).toContain(
+      "Run the test command in LAZARUS_PATIENT_TEST_COMMAND when set (else npm test), fix the code or the test " +
+        "that is wrong, and do not delete or skip tests.",
+    );
+
+    // every job gets the same housekeeping line
+    for (const job of plan.jobs) {
+      expect(job.tirionPrompt).toContain(
+        "Do not create files in the repository root, do not commit node_modules, coverage or .nyc_output, " +
+          "and stop as soon as the done condition holds.",
+      );
+    }
 
     const bug = plan.jobs.at(-1);
     expect(bug?.title).toBe("Fix issue #17: Request hangs on redirects");
@@ -299,6 +322,63 @@ describe("planJobs", () => {
     expect(bare.jobs).toHaveLength(1);
     expect(bare.jobs[0].title).toBe("Fix issue #9");
     expect(bare.jobs[0].tirionPrompt).not.toContain("says:");
+  });
+});
+
+// -- LAZARUS_PLAN_CONCERNS ------------------------------------------------------
+
+describe("LAZARUS_PLAN_CONCERNS", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps only the named concerns, in the normal order, with ids from J01", () => {
+    vi.stubEnv("LAZARUS_PLAN_CONCERNS", "security,deps");
+    const plan = planJobs(sickVitals(), ISSUES);
+
+    expect(plan.jobs.map((job) => job.concern)).toEqual(["security", "security", "deps", "deps"]);
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J01", "J02", "J03", "J04"]);
+    expect(plan.totalFindings).toBe(4);
+    expect(plan.droppedCount).toBe(0);
+  });
+
+  it("applies the filter before the job cap", () => {
+    vi.stubEnv("LAZARUS_PLAN_CONCERNS", "deps");
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      audit: {
+        counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 30 },
+        packages: Array.from({ length: 30 }, (_, i) => `pkg-${i}`),
+      },
+      outdated: { count: 40, names: Array.from({ length: 40 }, (_, i) => `dep-${i}`) },
+    };
+    const plan = planJobs(vitals);
+
+    expect(plan.jobs).toHaveLength(40);
+    expect(plan.totalFindings).toBe(40);
+    expect(plan.droppedCount).toBe(0);
+    expect(plan.jobs[0].id).toBe("J01");
+  });
+
+  it("ignores unknown names and keeps the full plan when nothing known remains", () => {
+    vi.stubEnv("LAZARUS_PLAN_CONCERNS", "security,wibble");
+    const half = planJobs(sickVitals(), ISSUES);
+    expect(half.jobs.map((job) => job.concern)).toEqual(["security", "security"]);
+
+    vi.stubEnv("LAZARUS_PLAN_CONCERNS", "wibble,");
+    const full = planJobs(sickVitals(), ISSUES);
+    expect(full).toEqual(planJobs(sickVitals(), ISSUES));
+    expect(full.jobs).toHaveLength(12);
+  });
+
+  it("leaves the plan unchanged when unset", () => {
+    delete process.env.LAZARUS_PLAN_CONCERNS;
+    const plan = planJobs(sickVitals(), ISSUES);
+
+    expect(plan.jobs).toHaveLength(12);
+    expect(plan.jobs.map((job) => job.concern)).toEqual([
+      "build", "build", "tests", "security", "security", "deps", "deps", "smells", "smells", "smells", "smells", "bugs",
+    ]);
   });
 });
 

@@ -160,11 +160,13 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
     });
   }
 
-  const jobs = seeds.slice(0, PLAN_JOB_CAP).map((seed, index) => toJob(seed, index, vitals.patient.repoPath));
+  const keep = planConcernFilter();
+  const selected = keep === undefined ? seeds : seeds.filter((seed) => keep.has(seed.concern));
+  const jobs = selected.slice(0, PLAN_JOB_CAP).map((seed, index) => toJob(seed, index));
   return {
     jobs,
-    totalFindings: seeds.length,
-    droppedCount: Math.max(0, seeds.length - jobs.length),
+    totalFindings: selected.length,
+    droppedCount: Math.max(0, selected.length - jobs.length),
   };
 }
 
@@ -190,20 +192,45 @@ function testsSeed(tests: VitalsTestResult): JobSeed {
   return { concern: "tests", title: "Make npm test exit 0", doneCondition: "npm test exits 0" };
 }
 
+/**
+ * LAZARUS_PLAN_CONCERNS: an optional comma list of concerns (build, tests,
+ * security, deps, smells, bugs). When it names at least one known concern,
+ * planJobs keeps only those concerns, in the normal order, before the job cap
+ * and before ids are given, so ids stay J01, J02, ... Unknown names are
+ * ignored; an empty result keeps the full plan. Unset, the plan is unchanged.
+ */
+export const PLAN_CONCERNS_ENV = "LAZARUS_PLAN_CONCERNS";
+
+/** Per-concern how-to for the Surgeon's prompt, written for an npm library. */
+const CONCERN_GUIDANCE: Record<Concern, string> = {
+  build: "Keep the change minimal and covered by the existing tests.",
+  tests:
+    "Run the test command in LAZARUS_PATIENT_TEST_COMMAND when set (else npm test), fix the code or the test that is wrong, and do not delete or skip tests.",
+  security:
+    "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test.",
+  deps: "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test.",
+  smells: "Keep the change minimal and covered by the existing tests.",
+  bugs: "Keep the change minimal and covered by the existing tests.",
+};
+
 /** Fills in the id, branch and tirionPrompt from the seed and its position. */
-function toJob(seed: JobSeed, index: number, repoPath: string): Job {
+function toJob(seed: JobSeed, index: number): Job {
   const id = `J${String(index + 1).padStart(2, "0")}`;
   const branch = `lazarus/job-${id}`;
   const lines = [
     "You are the Surgeon on the Lazarus night crew.",
-    `Work in the patient checkout at ${repoPath}, on branch ${branch}.`,
+    `Your current directory is a git worktree of the patient, already on branch ${branch}. Work only here: do not cd to another checkout, do not switch branches, and do not commit; the Surgeon commits your changes.`,
     `Job ${id} (concern: ${seed.concern}): ${seed.title}`,
     `Done when: ${seed.doneCondition}`,
   ];
   if (seed.promptNote !== undefined) {
     lines.push(seed.promptNote);
   }
+  lines.push(CONCERN_GUIDANCE[seed.concern]);
   lines.push("Change only what this job needs; leave the work on the branch for the Verifier.");
+  lines.push(
+    "Do not create files in the repository root, do not commit node_modules, coverage or .nyc_output, and stop as soon as the done condition holds.",
+  );
   return {
     id,
     concern: seed.concern,
@@ -212,6 +239,22 @@ function toJob(seed: JobSeed, index: number, repoPath: string): Job {
     branch,
     tirionPrompt: lines.join("\n"),
   };
+}
+
+/** The concern filter from LAZARUS_PLAN_CONCERNS, or undefined when it selects nothing. */
+function planConcernFilter(): Set<Concern> | undefined {
+  const raw = process.env[PLAN_CONCERNS_ENV];
+  if (raw === undefined || raw.trim() === "") {
+    return undefined;
+  }
+  const keep = new Set<Concern>();
+  for (const part of raw.split(",")) {
+    const name = part.trim();
+    if ((CONCERN_ORDER as readonly string[]).includes(name)) {
+      keep.add(name as Concern);
+    }
+  }
+  return keep.size === 0 ? undefined : keep;
 }
 
 function positive(value: number | null): boolean {

@@ -29,6 +29,7 @@ Four environment variables shape a night:
 - `LAZARUS_SURGEON_TIMEOUT_MINUTES`: time limit for one Surgeon try, in minutes (default 90). It must be a positive number; an invalid value stops the night before the first job starts.
 - `LAZARUS_ALLOWED_PATHS`: comma-separated path prefixes the codegen policy allows on the patient; unset means "tracked at the job's base commit, or new files in directories that already held tracked files".
 - `LAZARUS_PATIENT_INSTALL_COMMAND`: shell-free install command line for the patient checkout (for example `npm install --legacy-peer-deps --no-audit --no-fund`); unset runs `npm ci` with a lockfile, `npm install` without.
+- `LAZARUS_PLAN_CONCERNS`: comma list of concerns the planner keeps (build, tests, security, deps, smells, bugs); unset plans every concern the vitals call for.
 
 ## Crash safe
 
