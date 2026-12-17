@@ -123,10 +123,12 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
 
   const chosen = await chooseBuildScript(worktreePath);
   let build: VerificationBuildResult;
+  let buildStderr = "";
   if (chosen.name === null) {
     build = { command: null, exitCode: null, ok: false, note: chosen.note };
   } else {
     const outcome = await safeRun(runner, "npm", ["run", chosen.name], worktreePath);
+    buildStderr = outcome.stderr;
     build = {
       command: `npm run ${chosen.name}`,
       exitCode: outcome.exitCode,
@@ -159,7 +161,13 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   const doneCondition = await checker(job, context);
   const reasons: string[] = [];
   if (!build.ok) {
-    reasons.push(build.command === null ? `patient build could not run: ${build.note ?? "no build script"}` : `${build.command} exited with code ${build.exitCode}`);
+    if (build.command === null) {
+      reasons.push(`patient build could not run: ${build.note ?? "no build script"}`);
+    } else if (build.exitCode === null) {
+      reasons.push(`${build.command} failed to start: ${buildStderr.trim() || "unknown error"}`);
+    } else {
+      reasons.push(`${build.command} exited with code ${build.exitCode}`);
+    }
   }
   if (testOutcome.exitCode !== 0) {
     reasons.push(`${testCommand} exited with code ${testOutcome.exitCode}`);
@@ -346,6 +354,9 @@ export async function checkDoneCondition(
   const audit = /^npm audit reports no advisories for (\S+)$/.exec(condition);
   if (audit !== null) {
     const outcome = await safeRun(context.runner, "npm", ["audit", "--json"], context.worktreePath);
+    if (outcome.exitCode === null) {
+      return failed(`npm audit failed to start: ${outcome.stderr.trim() || "unknown error"}`);
+    }
     const result = parseAudit(`${outcome.stdout}\n${outcome.stderr}`);
     return result.packages.includes(audit[1])
       ? failed(`npm audit still reports an advisory for ${audit[1]}`)
@@ -355,6 +366,9 @@ export async function checkDoneCondition(
   const outdated = /^npm outdated no longer lists (\S+)$/.exec(condition);
   if (outdated !== null) {
     const outcome = await safeRun(context.runner, "npm", ["outdated", "--json"], context.worktreePath);
+    if (outcome.exitCode === null) {
+      return failed(`npm outdated failed to start: ${outcome.stderr.trim() || "unknown error"}`);
+    }
     const result = parseOutdated(`${outcome.stdout}\n${outcome.stderr}`);
     return result.names.includes(outdated[1])
       ? failed(`npm outdated still lists ${outdated[1]}`)

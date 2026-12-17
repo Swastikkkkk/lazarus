@@ -856,12 +856,12 @@ describe("checkDoneCondition additional branches", () => {
     const context: DoneConditionContext = { ...baseContext, sonar: { fetchImpl } };
     const result = await checkDoneCondition(job, context);
     expect(result.passed).toBe(false);
-    expect(result.reasons[0]).toContain("SonarQube configuration is incomplete");
+    expect(result.reasons[0]).toContain("SonarQube measures request failed with HTTP 404");
   });
 
   it("handles SonarQube condition with missing sonar config", async () => {
     const job: Job = { ...SAMPLE_JOB, doneCondition: "SonarQube reports 0 bugs for the patient project" };
-    const context: DoneConditionContext = { ...baseContext, sonar: undefined };
+    const context: DoneConditionContext = { ...baseContext, sonar: undefined, env: {} };
     const result = await checkDoneCondition(job, context);
     expect(result.passed).toBe(false);
     expect(result.reasons[0]).toContain("SonarQube configuration is incomplete");
