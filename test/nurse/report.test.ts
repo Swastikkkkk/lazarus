@@ -328,4 +328,18 @@ describe("the report command", () => {
     expect(failed).toBe(1);
     expect(errors.join("")).toContain("no night log found");
   });
+
+  it("shows gate conditions table for merged jobs in the treatment log", async () => {
+    const { runsDir } = await seedNight();
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    // Check for the conditions table in the treatment log section
+    expect(report).toContain("| Metric | Status | Actual Value | Error Threshold |");
+    expect(report).toContain("| Coverage on New Code | OK | 83.3 | 80.0 |");
+    expect(report).toContain("| Bugs on New Code | OK | 0 | 0 |");
+  });
 });

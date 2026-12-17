@@ -9,6 +9,7 @@
 
 import type { Complication, MorningModel, TreatmentEntry } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
+import type { GateCondition } from "../agents/gate.js";
 
 /** Renders the whole morning report as Markdown text. */
 export function renderMorningMarkdown(model: MorningModel): string {
@@ -109,12 +110,27 @@ function renderTreatmentSection(treatments: readonly TreatmentEntry[]): string {
         ? "no gate result recorded"
         : `gate [${escapeMarkdown(treatment.gateStatus)}](${treatment.gateLink ?? ""})`,
     );
+    if (treatment.gateConditions.length > 0) {
+      lines.push(renderConditionsTable(treatment.gateConditions));
+    }
     parts.push(
       treatment.traceIds.length === 0
         ? "traces none"
         : `traces ${treatment.traceIds.map((traceId) => escapeMarkdown(traceId)).join(", ")}`,
     );
     lines.push(parts.join(" "));
+  }
+  return lines.join("\n");
+}
+
+function renderConditionsTable(conditions: readonly GateCondition[]): string {
+  const lines = ["", "| Metric | Status | Actual Value | Error Threshold |", "| --- | --- | --- | --- |"];
+  for (const condition of conditions) {
+    const metric = condition.metricName ?? condition.metricKey ?? "unknown";
+    const status = condition.status ?? "";
+    const actual = condition.actualValue ?? "";
+    const threshold = condition.errorThreshold ?? "";
+    lines.push(`| ${escapeMarkdown(metric)} | ${escapeMarkdown(status)} | ${escapeMarkdown(actual)} | ${escapeMarkdown(threshold)} |`);
   }
   return lines.join("\n");
 }

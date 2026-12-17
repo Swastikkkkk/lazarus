@@ -9,6 +9,7 @@
 
 import { repoNameFromUrl } from "../agents/triage.js";
 import type { CheckpointRecord } from "../state/checkpoint-store.js";
+import type { GateCondition } from "../agents/gate.js";
 import {
   countRestarts,
   detailBoolean,
@@ -37,6 +38,8 @@ export interface TreatmentEntry {
   sessionLink: string | null;
   gateStatus: string | null;
   gateLink: string | null;
+  /** The quality gate conditions for this job. */
+  gateConditions: GateCondition[];
   /** The trace ids of the job's Omega agent calls, in the order the log recorded them. */
   traceIds: string[];
 }
@@ -118,6 +121,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
       sessionLink: workflowUrl,
       gateStatus: gate?.status ?? null,
       gateLink: gate?.url ?? null,
+      gateConditions: gate?.conditions ?? [],
       traceIds: traces.get(merge.jobId) ?? [],
     };
   });
@@ -214,9 +218,10 @@ function commitMessageFor(jobId: string, title: string): string {
 interface GateLink {
   status: string | null;
   url: string | null;
+  conditions: GateCondition[];
 }
 
-/** Per job, the last gate result's status and its analysis link. */
+/** Per job, the last gate result's status, its analysis link, and conditions. */
 export function gateLinks(
   ordered: readonly NightEvent[],
   projectKey: string,
@@ -233,7 +238,8 @@ export function gateLinks(
       ? detail.analysisUrl
       : null;
     const url = analysisUrl ?? sonarDashboardUrl(projectKey, branch, sonarBaseUrl);
-    links.set(event.job, { status: typeof detail?.status === "string" ? detail.status : null, url });
+    const conditions = Array.isArray(detail?.conditions) ? (detail.conditions as GateCondition[]) : [];
+    links.set(event.job, { status: typeof detail?.status === "string" ? detail.status : null, url, conditions });
   }
   return links;
 }

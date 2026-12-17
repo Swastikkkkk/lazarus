@@ -11,6 +11,7 @@
 
 import type { Complication, MorningModel, TreatmentEntry } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
+import type { GateCondition } from "../agents/gate.js";
 
 /** Renders the whole patient chart as one HTML document. */
 export function renderChartHtml(model: MorningModel): string {
@@ -123,11 +124,31 @@ function renderTreatments(treatments: readonly TreatmentEntry[]): string {
       treatment.traceIds.length === 0
         ? "traces none"
         : `traces ${treatment.traceIds.map((traceId) => escapeHtml(traceId)).join(", ")}`;
-    return `<li><span class="treatment-title">${escapeHtml(title)}</span> &mdash; ${commit} &middot; ${session} &middot; ${gate} &middot; ${traces}</li>`;
+    const conditionsHtml = treatment.gateConditions.length > 0
+      ? renderConditionsTableHtml(treatment.gateConditions)
+      : "";
+    return `<li><span class="treatment-title">${escapeHtml(title)}</span> &mdash; ${commit} &middot; ${session} &middot; ${gate} &middot; ${traces}${conditionsHtml}</li>`;
   });
   const list =
     items.length === 0 ? "<li>No jobs merged tonight.</li>" : `<ul>${items.join("\n")}</ul>`;
   return renderSection("Treatment log", list);
+}
+
+function renderConditionsTableHtml(conditions: readonly GateCondition[]): string {
+  const rows = conditions
+    .map((condition) => {
+      const metric = condition.metricName ?? condition.metricKey ?? "unknown";
+      const status = condition.status ?? "";
+      const actual = condition.actualValue ?? "";
+      const threshold = condition.errorThreshold ?? "";
+      return `<tr><td>${escapeHtml(metric)}</td><td>${escapeHtml(status)}</td><td>${escapeHtml(actual)}</td><td>${escapeHtml(threshold)}</td></tr>`;
+    })
+    .join("");
+  return `
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody>${rows}</tbody>
+</table>`;
 }
 
 function renderComplications(complications: readonly Complication[]): string {
@@ -258,6 +279,9 @@ pre.timeline {
 }
 .treatment-title { font-weight: 600; }
 .commit-message { color: var(--muted); font-size: 13px; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
 a { color: var(--accent); }
 code {
   font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;

@@ -93,8 +93,8 @@ const OK_CONDITIONS = [
     metricKey: "new_coverage",
     metricName: "Coverage on New Code",
     comparator: "GT",
-    actual: "83.3",
-    expected: "80",
+    actualValue: "83.3",
+    errorThreshold: "80",
   },
 ];
 

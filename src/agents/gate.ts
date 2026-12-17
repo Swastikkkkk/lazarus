@@ -39,8 +39,8 @@ export interface GateCondition {
   metricName?: string;
   comparator?: string;
   period?: string;
-  actual?: string;
-  expected?: string;
+  actualValue?: string;
+  errorThreshold?: string;
   error?: string;
 }
 
@@ -290,9 +290,19 @@ export async function pollQualityGate(options: QualityGatePollOptions): Promise<
         };
         const projectStatus = payload.projectStatus;
         const status = typeof projectStatus?.status === "string" ? projectStatus.status : null;
-        const conditions = Array.isArray(projectStatus?.conditions)
-          ? (projectStatus.conditions as GateCondition[])
+        const rawConditions = Array.isArray(projectStatus?.conditions)
+          ? (projectStatus.conditions as Array<Record<string, unknown>>)
           : [];
+        const conditions: GateCondition[] = rawConditions.map((c) => ({
+          status: typeof c.status === "string" ? c.status : undefined,
+          metricKey: typeof c.metricKey === "string" ? c.metricKey : undefined,
+          metricName: typeof c.metricName === "string" ? c.metricName : undefined,
+          comparator: typeof c.comparator === "string" ? c.comparator : undefined,
+          period: typeof c.period === "string" ? c.period : undefined,
+          actualValue: typeof c.actualValue === "string" ? c.actualValue : undefined,
+          errorThreshold: typeof c.errorThreshold === "string" ? c.errorThreshold : undefined,
+          error: typeof c.error === "string" ? c.error : undefined,
+        }));
         const failingConditions = conditions.filter(
           (condition) => typeof condition.status === "string" && condition.status !== "OK",
         );

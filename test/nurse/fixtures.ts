@@ -114,7 +114,10 @@ export function nightJsonl(options: { scriptTitle?: string; withFinish?: boolean
         status: "OK",
         projectStatus: "OK",
         passed: true,
-        conditions: [],
+        conditions: [
+          { status: "OK", metricKey: "new_coverage", metricName: "Coverage on New Code", comparator: "GT", actualValue: "83.3", errorThreshold: "80.0" },
+          { status: "OK", metricKey: "new_bugs", metricName: "Bugs on New Code", comparator: "EQ", actualValue: "0", errorThreshold: "0" },
+        ],
         failingConditions: [],
         analysisUrl: "https://sonarcloud.io/dashboard?id=Swastikkkkk_request&branch=lazarus%2Fjob-J01",
         reasons: [],
