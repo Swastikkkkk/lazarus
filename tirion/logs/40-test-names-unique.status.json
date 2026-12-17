@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/40-test-names-unique.md",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-17T22:11:21Z",
+  "finished": "2026-12-17T22:22:28Z",
+  "exit": 0,
+  "run_id": "50169622703"
+}
