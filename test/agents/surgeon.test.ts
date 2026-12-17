@@ -1,0 +1,613 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Job } from "../../src/agents/planner.js";
+import {
+  buildTirionArgs,
+  buildTirionEnv,
+  commitChanges,
+  looksLikeInputPrompt,
+  prepareWorktree,
+  runGitCommand,
+  runSurgeon,
+  runTirionCommand,
+  SURGEON_AUTHOR,
+  TIRION_TIMEOUT_MS,
+  type CommandOutcome,
+  type CommandRunner,
+  type GitOutcome,
+  type GitRunner,
+  type SurgeonResult,
+  type TirionStepResult,
+} from "../../src/agents/surgeon.js";
+import { JsonlLogger } from "../../src/log/jsonl-logger.js";
+import { CheckpointStore } from "../../src/state/checkpoint-store.js";
+
+let tmpDir: string;
+let previousOmegaHome: string | undefined;
+
+beforeEach(async () => {
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-surgeon-"));
+  previousOmegaHome = process.env.OMEGA_HOME;
+  process.env.OMEGA_HOME = path.join(tmpDir, "omega-home");
+});
+
+afterEach(async () => {
+  if (previousOmegaHome === undefined) {
+    delete process.env.OMEGA_HOME;
+  } else {
+    process.env.OMEGA_HOME = previousOmegaHome;
+  }
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+const FIXED_NOW = () => new Date("2026-12-19T21:04:11.532Z");
+const JOB: Job = {
+  id: "J01",
+  concern: "security",
+  title: "Upgrade tough-cookie",
+  doneCondition: "npm audit reports no advisories for tough-cookie",
+  branch: "lazarus/job-J01",
+  tirionPrompt: "Fix tough-cookie\nDone when npm audit is clean.",
+};
+const ENV = {
+  PATH: "/test/bin",
+  HOME: "/test/home",
+  NVIDIA_API_KEY: "test-nvidia-key",
+  TIRION_SETTINGS_PATH: "/test/tirion-settings.json",
+  TIRION_PROVIDER_PROFILE: "nvidia",
+  TIRION_BASE_MODEL: "test-model",
+  TIRION_VORTEX_TOKEN: "test-vortex-token",
+  TARGET_BRANCH: "patient-main",
+  GITHUB_TOKEN: "must-not-leak",
+  SONAR_TOKEN: "must-not-leak",
+  UNRELATED: "must-not-leak",
+};
+
+const workspaceDir = () => path.join(tmpDir, "workspace");
+const patientPath = () => path.join(workspaceDir(), "target", "request");
+const worktreePath = () => path.join(workspaceDir(), "worktrees", JOB.id);
+const success = (stdout = ""): GitOutcome => ({ exitCode: 0, stdout, stderr: "" });
+
+interface FakeGitOptions {
+  registered?: boolean;
+  branchExists?: boolean;
+  status?: string;
+  commitExitCode?: number;
+  addWorktreeExitCode?: number;
+}
+
+function fakeGit(options: FakeGitOptions = {}) {
+  const calls: Array<{ args: string[]; cwd: string }> = [];
+  const runner: GitRunner = async (args, cwd) => {
+    calls.push({ args: [...args], cwd });
+    const key = args.join(" ");
+    if (key === "worktree list --porcelain") {
+      return success(options.registered ? `worktree ${worktreePath()}\n` : "");
+    }
+    if (key === `show-ref --verify --quiet refs/heads/${JOB.branch}`) {
+      return { exitCode: options.branchExists ? 0 : 1, stdout: "", stderr: "" };
+    }
+    if (args[0] === "worktree" && args[1] === "add") {
+      return { exitCode: options.addWorktreeExitCode ?? 0, stdout: "", stderr: "worktree failed" };
+    }
+    if (key === "status --porcelain") {
+      return success(options.status ?? " M package.json\n");
+    }
+    if (args[0] === "commit") {
+      return { exitCode: options.commitExitCode ?? 0, stdout: "", stderr: "commit failed" };
+    }
+    if (key === "rev-parse HEAD") {
+      return success("abc123def456\n");
+    }
+    return success();
+  };
+  return { runner, calls };
+}
+
+function fakeCommand(outcome: Partial<CommandOutcome> = {}) {
+  const calls: Array<{ file: string; args: string[]; options: Parameters<CommandRunner>[2] }> = [];
+  const jsonl = '{"type":"summary","text":"done"}\n';
+  const runner: CommandRunner = async (file, args, commandOptions) => {
+    calls.push({ file, args: [...args], options: commandOptions });
+    await commandOptions.onStdoutChunk?.(jsonl);
+    return {
+      exitCode: 0,
+      stdout: jsonl,
+      stderr: "",
+      duration: 125,
+      answer: "Fixed tough-cookie.\n",
+      ...outcome,
+    };
+  };
+  return { runner, calls };
+}
+
+function openLogger() {
+  return new JsonlLogger({ runsDir: path.join(tmpDir, "runs"), now: FIXED_NOW });
+}
+
+function openCheckpoints(stateName = "night.json") {
+  return CheckpointStore.open({
+    statePath: path.join(tmpDir, "state", stateName),
+    runId: "night-test",
+    now: FIXED_NOW,
+    onRecoveryIssue: () => {},
+  });
+}
+
+async function readEvents(logger: JsonlLogger) {
+  await logger.flush();
+  const text = await fs.readFile(logger.jsonlPath, "utf8");
+  return text.trim().split("\n").map((line) => JSON.parse(line) as { event: string; detail?: Record<string, unknown> });
+}
+
+describe("Tirion command construction", () => {
+  it("builds the exact headless argv as an array", () => {
+    expect(buildTirionArgs(JOB, "/runs/test/answer.md", ENV)).toEqual([
+      "--prompt",
+      JOB.tirionPrompt,
+      "--build-provider-profile",
+      "nvidia",
+      "--build-base-model",
+      "test-model",
+      "--mode",
+      "build",
+      "--access",
+      "auto",
+      "--allow-network",
+      "--prompt-permission-mode",
+      "allow-and-record",
+      "--timeout",
+      "5400",
+      "--format",
+      "jsonl",
+      "-o",
+      "/runs/test/answer.md",
+    ]);
+  });
+
+  it("requires the provider profile and base model", () => {
+    expect(() => buildTirionArgs(JOB, "/answer.md", { TIRION_BASE_MODEL: "m" })).toThrow(
+      /TIRION_PROVIDER_PROFILE/,
+    );
+    expect(() => buildTirionArgs(JOB, "/answer.md", { TIRION_PROVIDER_PROFILE: "p" })).toThrow(
+      /TIRION_BASE_MODEL/,
+    );
+  });
+
+  it("allowlists only PATH, HOME, NVIDIA_API_KEY and TIRION_* variables", () => {
+    expect(buildTirionEnv(ENV)).toEqual({
+      PATH: ENV.PATH,
+      HOME: ENV.HOME,
+      NVIDIA_API_KEY: ENV.NVIDIA_API_KEY,
+      TIRION_SETTINGS_PATH: ENV.TIRION_SETTINGS_PATH,
+      TIRION_PROVIDER_PROFILE: ENV.TIRION_PROVIDER_PROFILE,
+      TIRION_BASE_MODEL: ENV.TIRION_BASE_MODEL,
+      TIRION_VORTEX_TOKEN: ENV.TIRION_VORTEX_TOKEN,
+    });
+    expect(buildTirionEnv(ENV)).not.toHaveProperty("GITHUB_TOKEN");
+    expect(buildTirionEnv(ENV)).not.toHaveProperty("SONAR_TOKEN");
+    expect(buildTirionEnv(ENV)).not.toHaveProperty("TARGET_BRANCH");
+  });
+
+  it("recognizes interactive prompts without treating ordinary output as one", () => {
+    expect(looksLikeInputPrompt("Do you want to continue? [y/N]")).toBe(true);
+    expect(looksLikeInputPrompt("Enter your token:")).toBe(true);
+    expect(looksLikeInputPrompt('{"type":"prompt","text":"working"}')).toBe(false);
+  });
+});
+
+describe("worktree preparation", () => {
+  it("reuses an already registered worktree without changing it", async () => {
+    const git = fakeGit({ registered: true });
+    await expect(
+      prepareWorktree({
+        patientPath: patientPath(),
+        worktreePath: worktreePath(),
+        branch: JOB.branch,
+        targetBranch: "patient-main",
+        gitRunner: git.runner,
+      }),
+    ).resolves.toBe(worktreePath());
+    expect(git.calls.map((call) => call.args)).toEqual([["worktree", "list", "--porcelain"]]);
+  });
+
+  it("reuses an existing job branch for a new worktree", async () => {
+    const git = fakeGit({ branchExists: true });
+    await prepareWorktree({
+      patientPath: patientPath(),
+      worktreePath: worktreePath(),
+      branch: JOB.branch,
+      targetBranch: "patient-main",
+      gitRunner: git.runner,
+    });
+    expect(git.calls.at(-1)?.args).toEqual(["worktree", "add", worktreePath(), JOB.branch]);
+  });
+});
+
+describe("commitChanges", () => {
+  it("uses the required message and author and no attribution trailer", async () => {
+    const git = fakeGit();
+    await expect(commitChanges(JOB, worktreePath(), git.runner)).resolves.toEqual({
+      status: "committed",
+      commitSha: "abc123def456",
+    });
+    const commit = git.calls.find((call) => call.args[0] === "commit");
+    expect(commit?.args).toEqual([
+      "commit",
+      "-m",
+      "job J01: Upgrade tough-cookie",
+      `--author=${SURGEON_AUTHOR}`,
+    ]);
+    expect(commit?.args.join(" ")).not.toMatch(/Co-Authored-By|generated by|AI attribution/i);
+  });
+});
+
+describe("runSurgeon", () => {
+  it("runs the full contract, streams artifacts, checkpoints and commits", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const command = fakeCommand();
+    const git = fakeGit();
+
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+    });
+
+    const answerPath = path.join(logger.runsDir, logger.runStamp, "tirion-J01.answer.md");
+    expect(result).toEqual({
+      jobId: "J01",
+      branch: JOB.branch,
+      commitSha: "abc123def456",
+      exitCode: 0,
+      duration: 125,
+      answerPath,
+      status: "committed",
+    });
+    expect(command.calls).toHaveLength(1);
+    expect(command.calls[0].file).toBe("tirion");
+    expect(command.calls[0].args).toEqual(buildTirionArgs(JOB, answerPath, ENV));
+    expect(command.calls[0].options).toMatchObject({
+      cwd: worktreePath(),
+      env: buildTirionEnv(ENV),
+      inheritEnv: false,
+      shell: false,
+      timeoutMs: TIRION_TIMEOUT_MS,
+    });
+    expect(command.calls[0].options.env).not.toHaveProperty("GITHUB_TOKEN");
+    expect(command.calls[0].options.env).not.toHaveProperty("SONAR_TOKEN");
+    await expect(fs.readFile(path.join(logger.runsDir, logger.runStamp, "tirion-J01.jsonl"), "utf8")).resolves.toBe(
+      '{"type":"summary","text":"done"}\n',
+    );
+    await expect(fs.readFile(answerPath, "utf8")).resolves.toBe("Fixed tough-cookie.\n");
+
+    expect(git.calls.map((call) => call.args)).toEqual([
+      ["worktree", "list", "--porcelain"],
+      ["show-ref", "--verify", "--quiet", `refs/heads/${JOB.branch}`],
+      ["worktree", "add", "-b", JOB.branch, worktreePath(), "patient-main"],
+      ["status", "--porcelain"],
+      ["add", "--all"],
+      ["commit", "-m", "job J01: Upgrade tough-cookie", `--author=${SURGEON_AUTHOR}`],
+      ["rev-parse", "HEAD"],
+    ]);
+    expect(git.calls.every((call) => !call.args.includes("rm") && !call.args.includes("remove"))).toBe(true);
+    const records = await checkpoints.load();
+    expect(records.map((record) => `${record.jobId}:${record.step}:${record.status}`)).toEqual([
+      "surgeon:J01:start:done",
+      "surgeon:J01:tirion:done",
+      "surgeon:J01:commit:done",
+    ]);
+    const events = await readEvents(logger);
+    expect(events.map((event) => event.event)).toEqual([
+      "surgeon.started",
+      "tirion.finished",
+      "surgeon.committed",
+    ]);
+    expect(events[1].detail).toMatchObject({ exitCode: 0, duration: 125 });
+  });
+
+  it("records no change without staging or committing", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const git = fakeGit({ status: "" });
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: fakeCommand().runner,
+      gitRunner: git.runner,
+    });
+
+    expect(result).toMatchObject({ status: "no_change", commitSha: null, exitCode: 0 });
+    expect(git.calls.some((call) => ["add", "commit", "rev-parse"].includes(call.args[0]))).toBe(false);
+    expect((await checkpoints.load()).at(-1)).toMatchObject({ step: "commit", status: "done" });
+    expect((await readEvents(logger)).map((event) => event.event)).toEqual([
+      "surgeon.started",
+      "tirion.finished",
+      "surgeon.no_change",
+    ]);
+  });
+
+  it("returns a failed result for non-zero Tirion without retrying or committing", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const command = fakeCommand({ exitCode: 2, duration: 50 });
+    const git = fakeGit();
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+    });
+
+    expect(result).toMatchObject({
+      status: "failed",
+      exitCode: 2,
+      duration: 50,
+      commitSha: null,
+      error: "Tirion exited with code 2",
+    });
+    expect(command.calls).toHaveLength(1);
+    expect(git.calls.some((call) => call.args[0] === "status")).toBe(false);
+    expect((await checkpoints.load()).at(-1)).toMatchObject({ step: "tirion", status: "failed" });
+    expect((await readEvents(logger)).map((event) => event.event)).toEqual(["surgeon.started", "tirion.finished"]);
+  });
+
+  it("records a timeout and does not enter the commit step", async () => {
+    const checkpoints = await openCheckpoints();
+    const git = fakeGit();
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger: openLogger(),
+      checkpoints,
+      commandRunner: fakeCommand({ exitCode: null, timedOut: true, duration: TIRION_TIMEOUT_MS }).runner,
+      gitRunner: git.runner,
+    });
+
+    expect(result).toMatchObject({
+      status: "failed",
+      exitCode: 1,
+      duration: TIRION_TIMEOUT_MS,
+      timedOut: true,
+      error: "Tirion timed out",
+    });
+    expect(git.calls.some((call) => call.args[0] === "status")).toBe(false);
+    expect((await checkpoints.load()).some((record) => record.step === "commit")).toBe(false);
+  });
+
+  it("treats an input prompt as failure even when the process exits zero", async () => {
+    const git = fakeGit();
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger: openLogger(),
+      commandRunner: fakeCommand({ promptedForInput: true }).runner,
+      gitRunner: git.runner,
+    });
+
+    expect(result).toMatchObject({
+      status: "failed",
+      promptedForInput: true,
+      error: "Tirion requested interactive input",
+    });
+    expect(git.calls.some((call) => call.args[0] === "status")).toBe(false);
+  });
+
+  it("resumes a finished Tirion step without launching it again", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const answerPath = path.join(logger.runsDir, logger.runStamp, "tirion-J01.answer.md");
+    const tirion: TirionStepResult = {
+      ok: true,
+      exitCode: 0,
+      duration: 88,
+      answerPath,
+      jsonlPath: path.join(logger.runsDir, logger.runStamp, "tirion-J01.jsonl"),
+      timedOut: false,
+      promptedForInput: false,
+    };
+    await checkpoints.markStep("surgeon:J01", "start", "done");
+    await checkpoints.markStep("surgeon:J01", "tirion", "done", undefined, tirion);
+    const command: CommandRunner = async () => {
+      throw new Error("Tirion must not be launched");
+    };
+    const git = fakeGit({ status: "" });
+
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: command,
+      gitRunner: git.runner,
+    });
+
+    expect(result).toMatchObject({ status: "no_change", duration: 88, answerPath });
+    expect(git.calls.map((call) => call.args)).toEqual([["status", "--porcelain"]]);
+    expect((await readEvents(logger)).map((event) => event.event)).toEqual([
+      "surgeon.started",
+      "surgeon.no_change",
+    ]);
+  });
+
+  it("returns a fully checkpointed result without running either runner", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const stored: SurgeonResult = {
+      jobId: JOB.id,
+      branch: JOB.branch,
+      commitSha: "abc123def456",
+      exitCode: 0,
+      duration: 125,
+      answerPath: "/old/run/tirion-J01.answer.md",
+      status: "committed",
+    };
+    await checkpoints.markStep("surgeon:J01", "start", "done");
+    await checkpoints.markStep("surgeon:J01", "tirion", "done", undefined, {
+      ok: true,
+      exitCode: 0,
+      duration: 125,
+      answerPath: stored.answerPath,
+      jsonlPath: "/old/run/tirion-J01.jsonl",
+      timedOut: false,
+      promptedForInput: false,
+    });
+    await checkpoints.markStep("surgeon:J01", "commit", "done", stored.commitSha!, stored);
+    const command: CommandRunner = async () => {
+      throw new Error("no command expected");
+    };
+    const git: GitRunner = async () => {
+      throw new Error("no git expected");
+    };
+
+    await expect(
+      runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: ENV,
+        logger,
+        checkpoints,
+        commandRunner: command,
+        gitRunner: git,
+      }),
+    ).resolves.toEqual(stored);
+  });
+
+  it("recovers a successful Omega session after a lost Tirion checkpoint", async () => {
+    const logger = openLogger();
+    const first = fakeCommand();
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      commandRunner: first.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    const forbidden: CommandRunner = async () => {
+      throw new Error("a successful session must not be relaunched");
+    };
+
+    const resumed = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      commandRunner: forbidden,
+      gitRunner: fakeGit({ registered: true, status: "" }).runner,
+    });
+
+    expect(resumed).toMatchObject({ status: "no_change", exitCode: 0 });
+    expect(resumed.duration).toEqual(expect.any(Number));
+    expect(first.calls).toHaveLength(1);
+  });
+
+  it("records worktree and commit failures without throwing or retrying", async () => {
+    const checkpoints = await openCheckpoints();
+    const command = fakeCommand();
+    const startFailure = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger: openLogger(),
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ addWorktreeExitCode: 1 }).runner,
+    });
+    expect(startFailure).toMatchObject({ status: "failed", error: /git worktree add failed/ });
+    expect(command.calls).toHaveLength(0);
+    expect((await checkpoints.load()).at(-1)).toMatchObject({ step: "start", status: "failed" });
+
+    const commitCheckpoints = await openCheckpoints("commit-failure.json");
+    const commitFailure = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger: openLogger(),
+      checkpoints: commitCheckpoints,
+      commandRunner: fakeCommand().runner,
+      gitRunner: fakeGit({ commitExitCode: 1 }).runner,
+    });
+    expect(commitFailure).toMatchObject({ status: "failed", error: /git commit failed/ });
+    expect((await commitCheckpoints.load()).at(-1)).toMatchObject({ step: "commit", status: "failed" });
+  });
+});
+
+describe("execFile runners", () => {
+  const commandOptions = (timeoutMs = 1000) => ({
+    cwd: tmpDir,
+    env: { PATH: process.env.PATH ?? "", HOME: tmpDir },
+    inheritEnv: false as const,
+    shell: false as const,
+    timeoutMs,
+  });
+
+  it("captures and streams real execFile output without a shell or Tirion", async () => {
+    const chunks: string[] = [];
+    const outcome = await runTirionCommand(
+      process.execPath,
+      ["-e", "process.stdout.write('out'); process.stderr.write('err')"],
+      { ...commandOptions(), onStdoutChunk: (chunk) => chunks.push(chunk) },
+    );
+    expect(outcome).toMatchObject({ exitCode: 0, stdout: "out", stderr: "err", timedOut: false });
+    expect(chunks.join("")).toBe("out");
+    expect(outcome.duration).toEqual(expect.any(Number));
+  });
+
+  it("reports a real process timeout", async () => {
+    const outcome = await runTirionCommand(
+      process.execPath,
+      ["-e", "setTimeout(() => {}, 1000)"],
+      commandOptions(20),
+    );
+    expect(outcome.timedOut).toBe(true);
+    expect(outcome.exitCode).toBeNull();
+  });
+
+  it("kills a real process that asks for input", async () => {
+    const outcome = await runTirionCommand(
+      process.execPath,
+      ["-e", "process.stdout.write('Do you want to continue? [y/N]'); setTimeout(() => {}, 1000)"],
+      commandOptions(),
+    );
+    expect(outcome.promptedForInput).toBe(true);
+    expect(outcome.timedOut).toBe(false);
+  });
+
+  it("runs git without a shell and returns failures as outcomes", async () => {
+    const version = await runGitCommand(["--version"], tmpDir);
+    expect(version.exitCode).toBe(0);
+    expect(version.stdout).toMatch(/git version/);
+    const failure = await runGitCommand(["not-a-real-git-subcommand"], tmpDir);
+    expect(failure.exitCode).not.toBe(0);
+    expect(failure.stderr).not.toBe("");
+  });
+});
