@@ -75,6 +75,11 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+      - name: Give the night crew a git identity
+        run: |
+          git config --global user.name "Lazarus night crew"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
       - name: Run the night
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
