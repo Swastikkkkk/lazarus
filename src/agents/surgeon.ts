@@ -209,11 +209,15 @@ export function runTirionCommand(
 
 /** Default git runner. Non-zero exits are returned for the caller to handle. */
 export function runGitCommand(args: readonly string[], cwd: string): Promise<GitOutcome> {
+  const env: NodeJS.ProcessEnv = { PATH: fixedCommandPath() };
+  if (process.env.HOME !== undefined) {
+    env.HOME = process.env.HOME;
+  }
   return new Promise((resolve) => {
     execFile(
       "git",
       [...args],
-      { cwd, env: { ...process.env, PATH: fixedCommandPath() }, shell: false, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+      { cwd, env, shell: false, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) => {
         const code = (error as NodeJS.ErrnoException | null)?.code;
         resolve({

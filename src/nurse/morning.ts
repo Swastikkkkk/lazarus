@@ -103,7 +103,7 @@ export async function latestRunStamp(runsDir: string): Promise<string | undefine
       stamps.push(entry.slice(0, -".jsonl".length));
     }
   }
-  return stamps.sort().at(-1);
+  return stamps.sort((a, b) => a.localeCompare(b)).at(-1);
 }
 
 /**

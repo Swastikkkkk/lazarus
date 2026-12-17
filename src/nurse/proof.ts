@@ -16,23 +16,41 @@
  */
 export function githubRepoHtmlUrl(gitUrl: string): string {
   const trimmed = gitUrl.trim();
-  const https = /^(https?):\/\/([^/]+)\/(.+?)\/*$/.exec(trimmed);
+  const https = /^(https?):\/\/([^/]+)\/(.+)$/.exec(trimmed);
   if (https !== null) {
-    return `${https[1]}://${https[2]}/${stripGitSuffix(https[3])}`;
+    return `${https[1]}://${https[2]}/${stripGitSuffix(trimTrailingSlashes(https[3]))}`;
   }
-  const scpLike = /^git@([^:/]+):(.+?)\/*$/.exec(trimmed);
+  const scpLike = /^git@([^:/]+):(.+)$/.exec(trimmed);
   if (scpLike !== null) {
-    return `https://${scpLike[1]}/${stripGitSuffix(scpLike[2])}`;
+    return `https://${scpLike[1]}/${stripGitSuffix(trimTrailingSlashes(scpLike[2]))}`;
   }
-  const sshUrl = /^ssh:\/\/(?:git@)?([^/]+)\/(.+?)\/*$/.exec(trimmed);
+  const sshUrl = /^ssh:\/\/(?:git@)?([^/]+)\/(.+)$/.exec(trimmed);
   if (sshUrl !== null) {
-    return `https://${sshUrl[1]}/${stripGitSuffix(sshUrl[2])}`;
+    return `https://${sshUrl[1]}/${stripGitSuffix(trimTrailingSlashes(sshUrl[2]))}`;
   }
-  return stripGitSuffix(trimmed).replace(/\/*$/, "");
+  return stripGitSuffix(trimTrailingSlashes(trimmed));
 }
 
 function stripGitSuffix(path: string): string {
   return path.replace(/\.git$/i, "");
+}
+
+/** Trims trailing "/" characters in linear time, without a regex. */
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
+/** Trims leading and trailing "/" characters in linear time, without a regex. */
+function trimEdgeSlashes(value: string): string {
+  let start = 0;
+  while (start < value.length && value[start] === "/") {
+    start += 1;
+  }
+  return trimTrailingSlashes(value.slice(start));
 }
 
 /** The commit URL on GitHub for a merged job's sha. */
@@ -57,7 +75,7 @@ export function sonarDashboardUrl(
   if (key === "") {
     return null;
   }
-  const base = baseUrl.replace(/\/+$/, "");
+  const base = trimTrailingSlashes(baseUrl);
   const params = new URLSearchParams({ id: key });
   if (branch !== undefined && branch.trim() !== "") {
     params.set("branch", branch.trim());
@@ -82,10 +100,10 @@ export function workflowRunUrl(env: NodeJS.ProcessEnv): string | null {
   if (runId === undefined || runId === "" || !/^\d+$/.test(runId)) {
     return null;
   }
-  const server = env.GITHUB_SERVER_URL?.trim().replace(/\/+$/, "");
-  const repository = env.GITHUB_REPOSITORY?.trim().replace(/^\/+|\/+$/g, "");
+  const server = trimTrailingSlashes(env.GITHUB_SERVER_URL?.trim() ?? "");
+  const repository = trimEdgeSlashes(env.GITHUB_REPOSITORY?.trim() ?? "");
   const base =
-    server !== undefined && server !== "" && repository !== undefined && repository !== ""
+    server !== "" && repository !== ""
       ? `${server}/${repository}`
       : githubRepoHtmlUrl(env.TARGET_REPO_URL ?? "");
   if (base === "") {
