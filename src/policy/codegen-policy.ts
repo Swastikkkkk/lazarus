@@ -42,8 +42,31 @@ const SUPPRESSION_PATTERNS = [
   "// @coverage",
 ];
 
-const EXCLUSION_CONFIG_FILES = new Set(["tsconfig.json", "vitest.config.ts", "sonar-project.properties"]);
+const EXCLUSION_CONFIG_FILES = new Set([
+  "tsconfig.json",
+  "vitest.config.ts",
+  "sonar-project.properties",
+  ".sonarcloud.properties",
+  "package.json",
+  ".nycrc",
+  ".nycrc.json",
+  ".nycrc.yml",
+  ".eslintignore",
+  "codecov.yml",
+]);
+
 const EXCLUSION_KEYS = ["exclude", "exclusions", "coverage.exclude"];
+
+const PACKAGE_JSON_EXCLUSION_KEYS = [
+  "exclude",
+  "exclusions",
+  "ignore",
+  "coveragePathIgnorePatterns",
+  "testPathIgnorePatterns",
+  "skip",
+];
+
+const PACKAGE_JSON_CONFIG_BLOCKS = ["nyc", "jest", "standard", "eslintConfig"];
 
 const SKIPPED_TEST_PATTERNS = [
   "it.skip",
@@ -52,6 +75,13 @@ const SKIPPED_TEST_PATTERNS = [
   ".only",
   "xit(",
   "xdescribe(",
+  "t.skip(",
+  "test.skip(",
+  "{ skip: true }",
+  "skip: true",
+  "t.todo(",
+  "test.only(",
+  "tape.only(",
 ];
 
 const SECRET_PATTERNS = [
@@ -137,17 +167,103 @@ function checkNoSuppression(diff: string): PolicyRuleResult {
 }
 
 function checkNoExclusion(changedFiles: ChangedFile[], diff: string): PolicyRuleResult {
-  for (const file of changedFiles) {
-    if (!EXCLUSION_CONFIG_FILES.has(file.path)) {
+  // Parse diff into per-file added lines
+  const addedLinesByFile = new Map<string, string[]>();
+  let currentFile = "";
+  let hasFileHeaders = false;
+  for (const rawLine of diff.split("\n")) {
+    if (rawLine.startsWith("+++ b/")) {
+      currentFile = rawLine.slice(6);
+      hasFileHeaders = true;
       continue;
     }
+    if (rawLine.startsWith("--- a/")) {
+      currentFile = "";
+      continue;
+    }
+    if (currentFile && rawLine.startsWith("+")) {
+      const line = rawLine.slice(1);
+      if (!addedLinesByFile.has(currentFile)) {
+        addedLinesByFile.set(currentFile, []);
+      }
+      addedLinesByFile.get(currentFile)!.push(line);
+    }
+  }
+
+  // Fallback: if diff doesn't have +++ b/ headers, assume all added lines apply to the first changed config file
+  if (!hasFileHeaders) {
     const addedLines = diff
       .split("\n")
       .filter((line) => line.startsWith("+"))
       .map((line) => line.slice(1));
+    for (const file of changedFiles) {
+      if (EXCLUSION_CONFIG_FILES.has(file.path)) {
+        addedLinesByFile.set(file.path, addedLines);
+        break;
+      }
+    }
+  }
+
+  for (const file of changedFiles) {
+    if (!EXCLUSION_CONFIG_FILES.has(file.path)) {
+      continue;
+    }
+    const addedLines = addedLinesByFile.get(file.path) ?? [];
 
     for (const line of addedLines) {
-      // Special case: vitest.config.ts with coverage.exclude
+      // sonar-project.properties and .sonarcloud.properties: any line starting with "sonar."
+      if ((file.path === "sonar-project.properties" || file.path === ".sonarcloud.properties") && line.trimStart().startsWith("sonar.")) {
+        return {
+          rule: "no-exclusion",
+          ok: false,
+          detail: `Added line in ${file.path} adds sonar property: ${line.trim()}`,
+        };
+      }
+
+      // package.json: exclusion keys or config block changes
+      if (file.path === "package.json") {
+        for (const key of PACKAGE_JSON_EXCLUSION_KEYS) {
+          if (line.includes(`"${key}"`)) {
+            return {
+              rule: "no-exclusion",
+              ok: false,
+              detail: `Added line in ${file.path} adds exclusion key "${key}": ${line.trim()}`,
+            };
+          }
+        }
+        for (const block of PACKAGE_JSON_CONFIG_BLOCKS) {
+          if (line.includes(`"${block}"`)) {
+            return {
+              rule: "no-exclusion",
+              ok: false,
+              detail: `Added line in ${file.path} changes config block "${block}": ${line.trim()}`,
+            };
+          }
+        }
+      }
+
+      // .nycrc, .nycrc.json, .nycrc.yml, .eslintignore, codecov.yml: any exclude or ignore entry
+      if ([".nycrc", ".nycrc.json", ".nycrc.yml", ".eslintignore", "codecov.yml"].includes(file.path)) {
+        const trimmed = line.trim();
+        if (file.path === ".eslintignore") {
+          // In .eslintignore, any non-comment line is an ignore pattern
+          if (trimmed !== "" && !trimmed.startsWith("#")) {
+            return {
+              rule: "no-exclusion",
+              ok: false,
+              detail: `Added line in ${file.path} adds ignore pattern: ${trimmed}`,
+            };
+          }
+        } else if (line.includes("exclude") || line.includes("ignore")) {
+          return {
+            rule: "no-exclusion",
+            ok: false,
+            detail: `Added line in ${file.path} adds exclude/ignore entry: ${line.trim()}`,
+          };
+        }
+      }
+
+      // vitest.config.ts: coverage.exclude (existing special case)
       if (file.path === "vitest.config.ts" && line.includes("coverage:") && line.includes("exclude")) {
         return {
           rule: "no-exclusion",
@@ -155,6 +271,8 @@ function checkNoExclusion(changedFiles: ChangedFile[], diff: string): PolicyRule
           detail: `Added line in ${file.path} adds exclusion key "coverage.exclude": ${line.trim()}`,
         };
       }
+
+      // tsconfig.json and others: existing EXCLUSION_KEYS
       for (const key of EXCLUSION_KEYS) {
         if (line.includes(key)) {
           return {
@@ -169,7 +287,7 @@ function checkNoExclusion(changedFiles: ChangedFile[], diff: string): PolicyRule
   return { rule: "no-exclusion", ok: true, detail: "No new exclusion entries found" };
 }
 
-function checkNoSkippedTests(diff: string, testCountsBefore: CodegenPolicyInput["testCountsBefore"], testCountsAfter: CodegenPolicyInput["testCountsAfter"]): PolicyRuleResult {
+function checkNoSkippedTests(diff: string, testCountsBefore: CodegenPolicyInput["testCountsBefore"], testCountsAfter: CodegenPolicyInput["testCountsAfter"], changedFiles: ChangedFile[]): PolicyRuleResult {
   const addedLines = diff
     .split("\n")
     .filter((line) => line.startsWith("+"))
@@ -197,7 +315,18 @@ function checkNoSkippedTests(diff: string, testCountsBefore: CodegenPolicyInput[
     };
   }
 
-  return { rule: "no-skipped-tests", ok: true, detail: "No skipped tests and test count did not decrease" };
+  // Reject deletion of test files under test/ or tests/
+  for (const file of changedFiles) {
+    if (file.status === "deleted" && (file.path.startsWith("test/") || file.path.startsWith("tests/"))) {
+      return {
+        rule: "no-skipped-tests",
+        ok: false,
+        detail: `Test file deleted: ${file.path}`,
+      };
+    }
+  }
+
+  return { rule: "no-skipped-tests", ok: true, detail: "No skipped tests, test count did not decrease, and no test files deleted" };
 }
 
 function checkNoSecrets(diff: string): PolicyRuleResult {
@@ -250,7 +379,7 @@ export function checkCodegenPolicy(input: CodegenPolicyInput): PolicyResult {
     checkAllowedPaths(input),
     checkNoSuppression(input.diff),
     checkNoExclusion(input.changedFiles, input.diff),
-    checkNoSkippedTests(input.diff, input.testCountsBefore, input.testCountsAfter),
+    checkNoSkippedTests(input.diff, input.testCountsBefore, input.testCountsAfter, input.changedFiles),
     checkNoSecrets(input.diff),
     checkNoAttribution(input.commitMessage),
     checkDiffBudget(input.diff),

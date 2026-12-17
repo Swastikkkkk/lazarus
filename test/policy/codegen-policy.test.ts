@@ -296,6 +296,163 @@ describe("checkCodegenPolicy", () => {
       const rule = result.find((r) => r.rule === "no-exclusion")!;
       expect(rule.ok).toBe(true);
     });
+
+    it("fails for any sonar. property in sonar-project.properties", () => {
+      const diff = `+sonar.projectKey=new-key`;
+      const input = { ...baseInput, changedFiles: [{ path: "sonar-project.properties", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("sonar-project.properties");
+      expect(rule.detail).toContain("sonar.");
+    });
+
+    it("fails for any sonar. property in .sonarcloud.properties", () => {
+      const diff = `+sonar.exclusions=**/foo.ts`;
+      const input = { ...baseInput, changedFiles: [{ path: ".sonarcloud.properties", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain(".sonarcloud.properties");
+      expect(rule.detail).toContain("sonar.");
+    });
+
+    it("fails for exclude key in package.json", () => {
+      const diff = `+  "exclude": ["foo"]`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("package.json");
+      expect(rule.detail).toContain("exclude");
+    });
+
+    it("fails for exclusions key in package.json", () => {
+      const diff = `+  "exclusions": ["foo"]`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("exclusions");
+    });
+
+    it("fails for ignore key in package.json", () => {
+      const diff = `+  "ignore": ["foo"]`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("ignore");
+    });
+
+    it("fails for coveragePathIgnorePatterns in package.json", () => {
+      const diff = `+  "coveragePathIgnorePatterns": ["foo"]`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("coveragePathIgnorePatterns");
+    });
+
+    it("fails for testPathIgnorePatterns in package.json", () => {
+      const diff = `+  "testPathIgnorePatterns": ["foo"]`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("testPathIgnorePatterns");
+    });
+
+    it("fails for skip key in package.json", () => {
+      const diff = `+  "skip": true`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("skip");
+    });
+
+    it("fails for nyc config block in package.json", () => {
+      const diff = `+  "nyc": {}`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("nyc");
+    });
+
+    it("fails for jest config block in package.json", () => {
+      const diff = `+  "jest": {}`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("jest");
+    });
+
+    it("fails for standard config block in package.json", () => {
+      const diff = `+  "standard": {}`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("standard");
+    });
+
+    it("fails for eslintConfig config block in package.json", () => {
+      const diff = `+  "eslintConfig": {}`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("eslintConfig");
+    });
+
+    it("fails for exclude in .nycrc", () => {
+      const diff = `+exclude: ["foo"]`;
+      const input = { ...baseInput, changedFiles: [{ path: ".nycrc", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain(".nycrc");
+      expect(rule.detail).toContain("exclude/ignore");
+    });
+
+    it("fails for exclude in .nycrc.json", () => {
+      const diff = `+  "exclude": ["foo"]`;
+      const input = { ...baseInput, changedFiles: [{ path: ".nycrc.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain(".nycrc.json");
+    });
+
+    it("fails for exclude in .nycrc.yml", () => {
+      const diff = `+exclude: ["foo"]`;
+      const input = { ...baseInput, changedFiles: [{ path: ".nycrc.yml", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain(".nycrc.yml");
+    });
+
+    it("fails for ignore in .eslintignore", () => {
+      const diff = `+foo/*`;
+      const input = { ...baseInput, changedFiles: [{ path: ".eslintignore", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain(".eslintignore");
+    });
+
+    it("fails for exclude in codecov.yml", () => {
+      const diff = `+exclude: ["foo"]`;
+      const input = { ...baseInput, changedFiles: [{ path: "codecov.yml", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("codecov.yml");
+    });
   });
 
   describe("no-skipped-tests", () => {
@@ -389,6 +546,94 @@ describe("checkCodegenPolicy", () => {
         testCountsBefore: { passed: null, failed: null },
         testCountsAfter: { passed: 5, failed: 0 },
       };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("fails for t.skip(", () => {
+      const diff = `+t.skip("should work", () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("t.skip(");
+    });
+
+    it("fails for test.skip(", () => {
+      const diff = `+test.skip("should work", () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("test.skip(");
+    });
+
+    it("fails for { skip: true }", () => {
+      const diff = `+test("should work", { skip: true }, () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("{ skip: true }");
+    });
+
+    it("fails for skip: true", () => {
+      const diff = `+test("should work", { skip: true })`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("skip: true");
+    });
+
+    it("fails for t.todo(", () => {
+      const diff = `+t.todo("should work");`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("t.todo(");
+    });
+
+    it("fails for test.only(", () => {
+      const diff = `+test.only("should work", () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("test.only(");
+    });
+
+    it("fails for tape.only(", () => {
+      const diff = `+tape.only("should work", () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("tape.only(");
+    });
+
+    it("fails when test file under test/ is deleted", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "test/foo.test.ts", status: "deleted" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("Test file deleted");
+      expect(rule.detail).toContain("test/foo.test.ts");
+    });
+
+    it("fails when test file under tests/ is deleted", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "tests/bar.test.ts", status: "deleted" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("Test file deleted");
+      expect(rule.detail).toContain("tests/bar.test.ts");
+    });
+
+    it("passes when non-test file is deleted", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "src/foo.ts", status: "deleted" }] };
       const result = checkCodegenPolicy(input);
       const rule = result.find((r) => r.rule === "no-skipped-tests")!;
       expect(rule.ok).toBe(true);
