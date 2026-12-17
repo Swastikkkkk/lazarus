@@ -7,6 +7,8 @@ on:
     # Tirion's own output and docs do not change the code, so they do not need a CI run.
     paths-ignore: ["tirion/**", "docs/**", "**.md"]
   pull_request:
+  # Pushes made with the Actions token start no workflows, so the Tirion runner starts this one by hand.
+  workflow_dispatch:
 
 # A newer push cancels the older run, so one change sends one result, not a stack of them.
 concurrency:
@@ -37,3 +39,6 @@ jobs:
         uses: SonarSource/sonarqube-scan-action@v5
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          # Fail this run when the quality gate fails, so a red gate never looks green.
+          args: -Dsonar.qualitygate.wait=true

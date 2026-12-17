@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: tirion
@@ -124,6 +125,7 @@ jobs:
       - name: Commit what Tirion wrote
         if: always()
         env:
+          GH_TOKEN: ${{ github.token }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           NAME: ${{ steps.pick.outputs.name }}
         run: |
@@ -141,6 +143,7 @@ jobs:
             commit -q -m "tirion: $NAME" || { echo "nothing to commit"; exit 0; }
           if git pull -q --rebase origin main; then
             git push -q origin HEAD:main
+            gh workflow run ci.yml --ref main || echo "::warning::could not start CI"
           else
             # Keep Tirion's work on a branch rather than losing it to a conflict.
             git rebase --abort || true
