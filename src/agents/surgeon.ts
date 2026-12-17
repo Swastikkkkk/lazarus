@@ -231,14 +231,9 @@ export function runGitCommand(args: readonly string[], cwd: string): Promise<Git
   });
 }
 
-/** A fixed command lookup path, with the current Node runtime available as a fallback. */
+/** A fixed command lookup path containing only fixed, unwriteable directories. */
 function fixedCommandPath(): string {
-  const directories = ["/usr/local/bin", "/usr/bin", "/bin"];
-  const executableDirectory = path.dirname(process.execPath);
-  if (!directories.includes(executableDirectory)) {
-    directories.push(executableDirectory);
-  }
-  return directories.join(":");
+  return "/usr/local/bin:/usr/bin:/bin";
 }
 
 /** Copies only the variables Tirion is allowed to see. */

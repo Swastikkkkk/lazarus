@@ -1,0 +1,3 @@
+- `fixedCommandPath()` now returns only `/usr/local/bin:/usr/bin:/bin`; removed the `process.execPath` fallback.
+- Build and all **153 tests** pass.
+- `src/agents/surgeon.ts` coverage: **82.28% lines**, **81.92% statements**.
