@@ -35,6 +35,9 @@ on:
       test_command:
         description: "Patient test command that writes coverage/lcov.info"
         default: "npm run test-cov"
+      install_command:
+        description: "Patient install command (empty keeps npm ci or npm install)"
+        default: "npm install --legacy-peer-deps --no-audit --no-fund"
 
 permissions:
   contents: write
@@ -104,6 +107,7 @@ jobs:
           export NIGHT_MAX_JOBS="${{ inputs.max_jobs }}"
           export LAZARUS_SURGEON_TIMEOUT_MINUTES="${{ inputs.surgeon_minutes }}"
           export LAZARUS_PATIENT_TEST_COMMAND="${{ inputs.test_command }}"
+          export LAZARUS_PATIENT_INSTALL_COMMAND="${{ inputs.install_command }}"
           echo "budget: $NIGHT_MAX_HOURS hours, $NIGHT_MAX_JOBS jobs, $LAZARUS_SURGEON_TIMEOUT_MINUTES minutes per Surgeon try"
           npm run night
 
