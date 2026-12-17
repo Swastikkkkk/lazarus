@@ -119,3 +119,31 @@ jobs:
           git -c user.name="Lazarus night crew (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "night: logs from run ${{ github.run_id }}" || { echo "no new logs"; exit 0; }
           git pull -q --rebase origin main && git push -q origin HEAD:main
+
+      - name: Check the night's files for secrets
+        id: scan
+        if: always()
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          mkdir -p runs reports
+          for s in "$NVIDIA_API_KEY" "$SONAR_TOKEN"; do
+            s=$(printf '%s' "$s" | tr -d '[:space:]')
+            if [ -n "$s" ] && grep -rlzF -- "$s" runs reports 2>/dev/null | grep -q .; then
+              echo "a secret is in the night's files, not uploading"; exit 0
+            fi
+          done
+          echo "clean=true" >> "$GITHUB_OUTPUT"
+
+      # A copy of the log, the checkpoint and the report, even if the commit fails.
+      - name: Upload the night's files
+        if: always() && steps.scan.outputs.clean == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_id }}
+          path: |
+            runs/
+            reports/
+          include-hidden-files: true
+          if-no-files-found: warn
