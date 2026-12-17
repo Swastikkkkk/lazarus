@@ -1,0 +1,402 @@
+/**
+ * The morning chart's model.
+ *
+ * Everything the two report files show is computed here, once, from the
+ * night's inputs: the JSONL events, the checkpoint state, the Tirion session
+ * store and the environment. The function is pure — files are read before it
+ * runs — so the chart can be tested from fixtures without a filesystem.
+ */
+
+import { repoNameFromUrl } from "../agents/triage.js";
+import type { CheckpointRecord } from "../state/checkpoint-store.js";
+import {
+  countRestarts,
+  detailBoolean,
+  detailNumber,
+  detailString,
+  detailStringArray,
+  eventsInOrder,
+  hoursBetween,
+  nightFinish,
+  nightStartedAt,
+  type NightEvent,
+} from "./events.js";
+import { commitUrl, sonarDashboardUrl, workflowRunUrl } from "./proof.js";
+import { renderTimelineText } from "./timeline.js";
+import { diffVitals, toVitalsSnapshot, type VitalsRow, type VitalsSnapshot } from "./vitals.js";
+
+/** One merged job in the treatment log, with every number's proof link. */
+export interface TreatmentEntry {
+  jobId: string;
+  title: string;
+  /** The message the merge wrote for this commit. */
+  commitMessage: string;
+  commitSha: string | null;
+  commitLink: string | null;
+  sessionId: string | null;
+  sessionLink: string | null;
+  gateStatus: string | null;
+  gateLink: string | null;
+}
+
+/** One thing that went wrong, for the Complications section. */
+export interface Complication {
+  kind: "rejected fix" | "needs a human" | "crash";
+  job?: string;
+  text: string;
+}
+
+/** The full chart, ready for the Markdown and HTML renderers. */
+export interface MorningModel {
+  patientName: string;
+  admittedAt: string | null;
+  dischargedAt: string | null;
+  hoursOnShift: number | null;
+  restarts: number;
+  /** Local proof path every count taken from the log links to. */
+  logProofPath: string | null;
+  vitalsRows: VitalsRow[];
+  timeline: string;
+  treatments: TreatmentEntry[];
+  complications: Complication[];
+  /** "What failed", as plain sentences. */
+  failures: string[];
+  /** "Needs a doctor": needs-human jobs and anything the gate still reports. */
+  doctor: string[];
+  runStamp: string | null;
+}
+
+export interface ChartInput {
+  events: readonly NightEvent[];
+  checkpointRecords: readonly CheckpointRecord[];
+  sessionIds: ReadonlyMap<string, string>;
+  env: NodeJS.ProcessEnv;
+  /** Path of the JSONL log, for the "local file path" proof links. */
+  jsonlPath: string | null;
+  runStamp: string | null;
+  /** SonarQube base URL override, for tests only. */
+  sonarBaseUrl?: string;
+}
+
+/** Builds the whole chart model from the night's inputs. */
+export function buildMorningModel(input: ChartInput): MorningModel {
+  const ordered = eventsInOrder(input.events);
+  const finish = nightFinish(ordered);
+  const admittedAt = nightStartedAt(ordered, input.runStamp ?? undefined) ?? null;
+  // An unclosed log is a crash in itself: no night.finished, no discharge.
+  const dischargedAt = finish === undefined ? null : finish.ts;
+
+  const projectKey = input.env.SONAR_PROJECT_KEY_PATIENT?.trim() ?? "";
+  const projectUrl = sonarDashboardUrl(projectKey, undefined, input.sonarBaseUrl);
+  const vitals = vitalsBeforeAndAfter(ordered);
+  const vitalsRows = diffVitals(vitals.before, vitals.after, {
+    sonarUrl: projectUrl,
+    logPath: input.jsonlPath,
+  });
+
+  const titles = titlesByJob(ordered);
+  const merges = mergedJobs(ordered, input.checkpointRecords);
+  const gateUrls = gateLinks(ordered, projectKey, input.sonarBaseUrl);
+  const sessions = input.sessionIds;
+  const workflowUrl = workflowRunUrl(input.env);
+
+  const treatments: TreatmentEntry[] = merges.map((merge) => {
+    const title = titles.get(merge.jobId) ?? "";
+    const gate = gateUrls.get(merge.jobId);
+    return {
+      jobId: merge.jobId,
+      title,
+      commitMessage: commitMessageFor(merge.jobId, title),
+      commitSha: merge.commitSha,
+      commitLink: merge.commitSha === null ? null : commitUrl(input.env.TARGET_REPO_URL ?? "", merge.commitSha),
+      sessionId: sessions.get(merge.jobId) ?? null,
+      sessionLink: workflowUrl,
+      gateStatus: gate?.status ?? null,
+      gateLink: gate?.url ?? null,
+    };
+  });
+
+  const complications = collectComplications(ordered, finish === undefined);
+  const failures = plainFailures(titles, complications);
+  const doctor = collectDoctor(ordered);
+
+  return {
+    patientName: patientName(input.env),
+    admittedAt,
+    dischargedAt,
+    hoursOnShift: hoursBetween(admittedAt, dischargedAt),
+    restarts: countRestarts(ordered),
+    logProofPath: input.jsonlPath,
+    vitalsRows,
+    timeline: renderTimelineText(ordered),
+    treatments,
+    complications,
+    failures,
+    doctor,
+    runStamp: input.runStamp ?? null,
+  };
+}
+
+/** The patient's name, from TARGET_REPO_URL — never hardcoded. */
+export function patientName(env: NodeJS.ProcessEnv): string {
+  return repoNameFromUrl(env.TARGET_REPO_URL ?? "");
+}
+
+export interface VitalsPair {
+  before: VitalsSnapshot | undefined;
+  after: VitalsSnapshot | undefined;
+}
+
+/**
+ * The first triage.vitals is "before"; "after" is the last triage.vitals
+ * recorded after the last merge. A night that never re-measured has no
+ * "after", and the chart shows that honestly.
+ */
+export function vitalsBeforeAndAfter(ordered: readonly NightEvent[]): VitalsPair {
+  const vitalsEvents = ordered.filter((event) => event.event === "triage.vitals");
+  const lastMerge = [...ordered].reverse().find((event) => event.event === "job.merged");
+  const beforeEvent = vitalsEvents[0];
+  const before = beforeEvent === undefined ? undefined : toVitalsSnapshot(beforeEvent.detail);
+  const afterEvents =
+    lastMerge === undefined ? [] : vitalsEvents.filter((event) => event.ts > lastMerge.ts);
+  const after = afterEvents.length === 0 ? undefined : toVitalsSnapshot(afterEvents.at(-1)!.detail);
+  return { before, after };
+}
+
+interface MergedJob {
+  jobId: string;
+  commitSha: string | null;
+}
+
+/**
+ * Every merged job: from job.merged events first, then from the night's
+ * checkpoint records (a crash right after the merge still counts — the
+ * checkpoint holds the commit sha even when the event never got written).
+ */
+export function mergedJobs(
+  ordered: readonly NightEvent[],
+  records: readonly CheckpointRecord[],
+): MergedJob[] {
+  const byJob = new Map<string, MergedJob>();
+  for (const event of ordered) {
+    if (event.event !== "job.merged" || event.job === undefined) {
+      continue;
+    }
+    const sha = detailString(event, "commitSha") ?? null;
+    byJob.set(event.job, { jobId: event.job, commitSha: sha });
+  }
+  for (const record of records) {
+    // The night agent's per-job records carry the stored job state; its own
+    // "started"/"finished" records have no status and never match here.
+    if (record.jobId !== "night" || record.commitSha === undefined) {
+      continue;
+    }
+    const state = asRecord(record.detail);
+    if (state?.status !== "merged" || byJob.has(record.step)) {
+      continue;
+    }
+    byJob.set(record.step, { jobId: record.step, commitSha: record.commitSha });
+  }
+  return [...byJob.values()].sort((left, right) => left.jobId.localeCompare(right.jobId));
+}
+
+function commitMessageFor(jobId: string, title: string): string {
+  return title === "" ? `merge job ${jobId}` : `merge job ${jobId}: ${title} (gate passed)`;
+}
+
+interface GateLink {
+  status: string | null;
+  url: string | null;
+}
+
+/** Per job, the last gate result's status and its analysis link. */
+export function gateLinks(
+  ordered: readonly NightEvent[],
+  projectKey: string,
+  sonarBaseUrl?: string,
+): Map<string, GateLink> {
+  const links = new Map<string, GateLink>();
+  for (const event of ordered) {
+    if (event.event !== "gate.result" || event.job === undefined) {
+      continue;
+    }
+    const detail = asRecord(event.detail);
+    const branch = typeof detail?.branch === "string" ? detail.branch : undefined;
+    const analysisUrl = typeof detail?.analysisUrl === "string" && detail.analysisUrl !== ""
+      ? detail.analysisUrl
+      : null;
+    const url = analysisUrl ?? sonarDashboardUrl(projectKey, branch, sonarBaseUrl);
+    links.set(event.job, { status: typeof detail?.status === "string" ? detail.status : null, url });
+  }
+  return links;
+}
+
+function titlesByJob(ordered: readonly NightEvent[]): Map<string, string> {
+  const titles = new Map<string, string>();
+  for (const event of ordered) {
+    if (event.event === "job.started" && event.job !== undefined) {
+      const title = detailString(event, "title");
+      if (title !== undefined) {
+        titles.set(event.job, title);
+      }
+    }
+  }
+  return titles;
+}
+
+/**
+ * The complications, in the order the chart lists them: rejected fixes,
+ * needs-human jobs, then crashes. One entry per (job, stage) rejection — the
+ * last attempt's reasons, with the attempt count when it was retried.
+ */
+export function collectComplications(ordered: readonly NightEvent[], unclosed: boolean): Complication[] {
+  const complications: Complication[] = [];
+
+  const rejections = new Map<string, { job: string; stage: string; reasons: string[]; count: number }>();
+  for (const event of ordered) {
+    if (event.event !== "job.rejected") {
+      continue;
+    }
+    const stage = detailString(event, "stage") ?? "unknown stage";
+    const key = `${event.job ?? "?"}:${stage}`;
+    const seen = rejections.get(key);
+    rejections.set(key, {
+      job: event.job ?? "?",
+      stage,
+      reasons: detailStringArray(event, "reasons"),
+      count: (seen?.count ?? 0) + 1,
+    });
+  }
+  for (const rejection of rejections.values()) {
+    const attempts = rejection.count > 1 ? ` (after ${rejection.count} attempts)` : "";
+    complications.push({
+      kind: "rejected fix",
+      job: rejection.job,
+      text: `${rejection.job} was rejected at ${rejection.stage}${attempts}: ${rejection.reasons.join("; ") || "no reasons recorded"}`,
+    });
+  }
+
+  for (const event of ordered) {
+    if (event.event !== "job.needs_human") {
+      continue;
+    }
+    const attempts = detailNumber(event, "attempts");
+    const reasons = detailStringArray(event, "reasons");
+    complications.push({
+      kind: "needs a human",
+      job: event.job,
+      text: `${event.job ?? "a job"} needs a human after ${attempts ?? 2} attempts: ${reasons.join("; ") || "no reasons recorded"}`,
+    });
+  }
+
+  for (const event of ordered) {
+    if (event.event !== "tirion.finished") {
+      continue;
+    }
+    const job = event.job === undefined ? "" : `${event.job} — `;
+    if (detailBoolean(event, "timedOut") === true) {
+      const seconds = Math.round((detailNumber(event, "duration") ?? 0) / 1000);
+      complications.push({ kind: "crash", job: event.job, text: `${job}Tirion timed out after ${seconds}s` });
+    } else if (detailBoolean(event, "promptedForInput") === true) {
+      complications.push({ kind: "crash", job: event.job, text: `${job}Tirion stopped to ask a human for input` });
+    } else {
+      const exitCode = detailNumber(event, "exitCode");
+      if (exitCode !== undefined && exitCode !== 0) {
+        complications.push({ kind: "crash", job: event.job, text: `${job}Tirion exited with code ${exitCode}` });
+      }
+    }
+  }
+  if (unclosed) {
+    complications.push({ kind: "crash", text: "the log ends without night.finished: the night never closed cleanly" });
+  }
+  return complications;
+}
+
+/** "What failed", stated plainly: one sentence per job that had complications. */
+export function plainFailures(
+  titles: ReadonlyMap<string, string>,
+  complications: readonly Complication[],
+): string[] {
+  const byJob = new Map<string, string[]>();
+  for (const complication of complications) {
+    if (complication.job === undefined) {
+      continue;
+    }
+    const list = byJob.get(complication.job) ?? [];
+    list.push(complication.text);
+    byJob.set(complication.job, list);
+  }
+  const failures = [...byJob.entries()].map(([job, texts]) => {
+    const title = titles.get(job);
+    const subject = title === undefined ? job : `${job} (${title})`;
+    return `${subject} failed: ${texts.join("; ")}.`;
+  });
+  return failures.length === 0 ? ["Nothing failed."] : failures;
+}
+
+/**
+ * "Needs a doctor": the needs-human jobs, and anything the gate still
+ * reports — the last failing gate result per job, with its failing conditions.
+ */
+export function collectDoctor(ordered: readonly NightEvent[]): string[] {
+  const items: string[] = [];
+  for (const event of ordered) {
+    if (event.event !== "job.needs_human") {
+      continue;
+    }
+    const attempts = detailNumber(event, "attempts");
+    const reasons = detailStringArray(event, "reasons");
+    items.push(
+      `${event.job ?? "a job"} needs a human${attempts === undefined ? "" : ` after ${attempts} attempts`}: ${reasons.join("; ") || "no reasons recorded"}`,
+    );
+  }
+
+  const reported = new Map<string, string>();
+  for (const event of ordered) {
+    if (event.event !== "gate.result" || event.job === undefined || detailBoolean(event, "passed") !== false) {
+      continue;
+    }
+    const detail = asRecord(event.detail);
+    const conditions = Array.isArray(detail?.failingConditions) ? detail.failingConditions : [];
+    const findings = conditions
+      .map((condition) => gateConditionText(condition))
+      .filter((text): text is string => text !== null);
+    const text = findings.length > 0
+      ? `the gate still reports on ${event.job}: ${findings.join("; ")}`
+      : `the gate still reports on ${event.job}: ${(typeof detail?.reasons === "object" && detail.reasons !== null && Array.isArray(detail.reasons)
+          ? detail.reasons.filter((reason): reason is string => typeof reason === "string")
+          : []
+        ).join("; ") || "the quality gate did not pass"}`;
+    reported.set(event.job, text);
+  }
+  items.push(...reported.values());
+  return items;
+}
+
+function gateConditionText(condition: unknown): string | null {
+  if (typeof condition !== "object" || condition === null) {
+    return null;
+  }
+  const record = condition as Record<string, unknown>;
+  const name = typeof record.metricName === "string" ? record.metricName : typeof record.metricKey === "string" ? record.metricKey : null;
+  const actual = typeof record.actual === "string" ? record.actual : null;
+  const comparator = typeof record.comparator === "string" ? record.comparator : null;
+  const expected = typeof record.expected === "string" ? record.expected : null;
+  if (name === null) {
+    return null;
+  }
+  const parts = [name];
+  if (actual !== null) {
+    parts.push(actual);
+  }
+  if (comparator !== null && expected !== null) {
+    parts.push(comparator, expected);
+  }
+  return parts.join(" ");
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}

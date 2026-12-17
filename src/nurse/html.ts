@@ -1,0 +1,270 @@
+/**
+ * The morning chart as one self-contained HTML page.
+ *
+ * A hospital patient chart for the repo: a header block with the patient's
+ * name and admission details, a vitals table with before/after columns and
+ * arrows, the timeline, the treatment log and the complications. Inline CSS
+ * only — no external assets, no scripts, no network — and a neutral palette
+ * (no red, no gradients, no emoji). Every dynamic string goes through
+ * escapeHtml, so a job title like "<script>" renders as text.
+ */
+
+import type { Complication, MorningModel, TreatmentEntry } from "./chart.js";
+import type { VitalsRow } from "./vitals.js";
+
+/** Renders the whole patient chart as one HTML document. */
+export function renderChartHtml(model: MorningModel): string {
+  return [
+    "<!doctype html>",
+    '<html lang="en">',
+    "<head>",
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>Lazarus chart — ${escapeHtml(model.patientName)}</title>`,
+    `<style>${chartCss()}</style>`,
+    "</head>",
+    "<body>",
+    '<main class="chart">',
+    renderHeader(model),
+    renderVitals(model.vitalsRows),
+    renderSection("Timeline", `<pre class="timeline">${escapeHtml(model.timeline)}</pre>`),
+    renderTreatments(model.treatments),
+    renderComplications(model.complications),
+    "</main>",
+    "</body>",
+    "</html>",
+    "",
+  ].join("\n");
+}
+
+function renderHeader(model: MorningModel): string {
+  const admitted = model.admittedAt ?? "unknown";
+  const discharged =
+    model.dischargedAt === null ? "still on shift (no night.finished in the log)" : model.dischargedAt;
+  const hours =
+    model.hoursOnShift === null
+      ? "unknown"
+      : linked(model.hoursOnShift, model.logProofPath);
+  const restarts = linked(model.restarts, model.logProofPath);
+  const rows: Array<[string, string]> = [
+    ["Admitted", admitted],
+    ["Discharged", discharged],
+    ["Hours on shift", hours],
+    ["Restarts survived", restarts],
+  ];
+  if (model.logProofPath !== null) {
+    rows.push(["Chart source", `<code>${escapeHtml(model.logProofPath)}</code>`]);
+  }
+  const detail = rows
+    .map(([label, value]) => `<div class="fact"><dt>${escapeHtml(label)}</dt><dd>${value}</dd></div>`)
+    .join("");
+  return [
+    '<header class="patient">',
+    '<p class="ward">Lazarus night crew &middot; patient chart</p>',
+    `<h1>${escapeHtml(model.patientName)}</h1>`,
+    `<dl class="admission">${detail}</dl>`,
+    "</header>",
+  ].join("\n");
+}
+
+function renderVitals(rows: readonly VitalsRow[]): string {
+  const body = rows
+    .map((row) => {
+      const before = linked(escapeHtml(row.before ?? "unknown"), row.proofUrl);
+      const after = linked(escapeHtml(row.after ?? "unknown"), row.proofUrl);
+      return (
+        `<tr><th scope="row">${escapeHtml(row.label)}</th>` +
+        `<td>${before}</td><td>${after}</td><td>${arrowHtml(row.arrow)}</td></tr>`
+      );
+    })
+    .join("\n");
+  return renderSection(
+    "Vitals before and after",
+    [
+      '<table class="vitals">',
+      "<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>",
+      `<tbody>${body}</tbody>`,
+      "</table>",
+    ].join("\n"),
+  );
+}
+
+function arrowHtml(arrow: VitalsRow["arrow"]): string {
+  switch (arrow) {
+    case "up":
+      return '<span class="arrow">↑</span>';
+    case "down":
+      return '<span class="arrow">↓</span>';
+    case "flat":
+      return '<span class="arrow">→</span>';
+    default:
+      return '<span class="arrow">–</span>';
+  }
+}
+
+function renderTreatments(treatments: readonly TreatmentEntry[]): string {
+  const items = treatments.map((treatment) => {
+    const title = treatment.title === "" ? treatment.jobId : `${treatment.jobId} ${treatment.title}`;
+    const commit =
+      treatment.commitSha === null
+        ? "no commit recorded"
+        : `merged in commit ${anchor(shortSha(treatment.commitSha), treatment.commitLink)}` +
+          ` <span class="commit-message">${escapeHtml(treatment.commitMessage)}</span>`;
+    const session =
+      treatment.sessionId === null
+        ? "no Tirion session recorded"
+        : `Tirion session ${anchor(escapeHtml(treatment.sessionId), treatment.sessionLink)}`;
+    const gate =
+      treatment.gateStatus === null
+        ? "no gate result recorded"
+        : `gate ${anchor(escapeHtml(treatment.gateStatus), treatment.gateLink)}`;
+    return `<li><span class="treatment-title">${escapeHtml(title)}</span> &mdash; ${commit} &middot; ${session} &middot; ${gate}</li>`;
+  });
+  const list =
+    items.length === 0 ? "<li>No jobs merged tonight.</li>" : `<ul>${items.join("\n")}</ul>`;
+  return renderSection("Treatment log", list);
+}
+
+function renderComplications(complications: readonly Complication[]): string {
+  const items = complications.map(
+    (complication) =>
+      `<li><span class="kind">${escapeHtml(complication.kind)}</span> ${escapeHtml(complication.text)}</li>`,
+  );
+  const list =
+    items.length === 0 ? "<li>None. The night ran clean.</li>" : `<ul>${items.join("\n")}</ul>`;
+  return renderSection("Complications", list);
+}
+
+function renderSection(title: string, body: string): string {
+  return `<section class="block"><h2>${escapeHtml(title)}</h2>${body}</section>`;
+}
+
+/** The value as a link when a proof exists, otherwise as plain text. */
+function linked(value: string | number, proofUrl: string | null): string {
+  const text = escapeHtml(String(value));
+  return proofUrl === null ? text : `<a href="${escapeAttribute(proofUrl)}">${text}</a>`;
+}
+
+function anchor(text: string, url: string | null): string {
+  return url === null ? `<span>${text}</span>` : `<a href="${escapeAttribute(url)}">${text}</a>`;
+}
+
+function shortSha(sha: string): string {
+  return sha.length > 10 ? sha.slice(0, 10) : sha;
+}
+
+/**
+ * Escapes text for HTML bodies: a job title or commit message containing
+ * <script> comes out as literal text, never as a running tag.
+ */
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Escapes a value that goes inside an href attribute. */
+function escapeAttribute(url: string): string {
+  return escapeHtml(url).replace(/`/g, "&#96;");
+}
+
+/** The chart's stylesheet: neutral palette, system font stack, print-friendly. */
+function chartCss(): string {
+  return `
+:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", Poppins, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}
+`.trim();
+}

@@ -11,7 +11,8 @@
     "build": "tsc",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "night": "node dist/cli.js"
+    "night": "node dist/cli.js",
+    "report": "node dist/cli-report.js"
   },
   "dependencies": {
     "@future-agi/omega-core": "^1.4.2",
