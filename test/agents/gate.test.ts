@@ -1161,6 +1161,147 @@ describe("runGate additional branches", () => {
     expect(result.passed).toBe(true);
     expect(scanner.calls[0]!.args.some((arg) => arg.startsWith("-Dsonar.coverage.exclusions="))).toBe(false);
   });
+
+  // -- CE task and analysisId polling -----------------------------------------
+
+  it("fails fast on 4xx error from quality gate API with error message", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(() =>
+      new Response(JSON.stringify({ errors: [{ msg: "Project not found" }] }), {
+        status: 404,
+        headers: { "content-type": "application/json" },
+      })
+    );
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.status).toBe("ERROR_HTTP");
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("HTTP 404");
+    expect(result.reasons[0]).toContain("Project not found");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("retries on 5xx then succeeds", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(
+      () => new Response("server error", { status: 503 }),
+      () => gateResponse("OK", OK_CONDITIONS)
+    );
+    const sleeps: number[] = [];
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+
+    expect(result.passed).toBe(true);
+    expect(result.status).toBe("OK");
+    expect(calls).toHaveLength(2);
+    expect(sleeps).toEqual([GATE_POLL_INTERVAL_MS]);
+  });
+
+  it("polls CE task then quality gate by analysisId when report-task.txt exists", async () => {
+    await writeWorktree();
+    await fs.mkdir(path.join(worktreePath(), ".scannerwork"), { recursive: true });
+    await fs.writeFile(path.join(worktreePath(), ".scannerwork", "report-task.txt"), "ceTaskId=ABC123\n", "utf8");
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(
+      // CE task poll: first PENDING, then SUCCESS
+      () => new Response(JSON.stringify({ task: { status: "PENDING" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      () => new Response(JSON.stringify({ task: { status: "SUCCESS", analysisId: "ANALYSIS123" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // Quality gate poll by analysisId
+      () => gateResponse("OK", OK_CONDITIONS)
+    );
+    const sleeps: number[] = [];
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+
+    expect(result.passed).toBe(true);
+    expect(result.status).toBe("OK");
+    expect(result.ceTaskId).toBe("ABC123");
+    expect(result.analysisId).toBe("ANALYSIS123");
+    // Should call CE task API twice and quality gate API once
+    expect(calls).toHaveLength(3);
+    const ceCalls = calls.filter((c) => c.url.includes("/api/ce/task"));
+    const qgCalls = calls.filter((c) => c.url.includes("/api/qualitygates/project_status"));
+    expect(ceCalls).toHaveLength(2);
+    expect(qgCalls).toHaveLength(1);
+    const qgUrl = new URL(qgCalls[0]!.url);
+    expect(qgUrl.searchParams.get("analysisId")).toBe("ANALYSIS123");
+    expect(qgUrl.searchParams.has("projectKey")).toBe(false);
+    expect(sleeps.length).toBeGreaterThan(0);
+  });
+
+  it("fails with CE_FAILED when CE task fails", async () => {
+    await writeWorktree();
+    await fs.mkdir(path.join(worktreePath(), ".scannerwork"), { recursive: true });
+    await fs.writeFile(path.join(worktreePath(), ".scannerwork", "report-task.txt"), "ceTaskId=ABC123\n", "utf8");
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(
+      () => new Response(JSON.stringify({ task: { status: "FAILED", errorMessage: "Analysis failed: timeout" } }), { status: 200, headers: { "content-type": "application/json" } })
+    );
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("CE_FAILED");
+    expect(result.ceTaskId).toBe("ABC123");
+    expect(result.analysisId).toBeNull();
+    expect(result.reasons[0]).toContain("Analysis failed: timeout");
+    expect(calls).toHaveLength(1);
+    const ceUrl = new URL(calls[0]!.url);
+    expect(ceUrl.pathname).toBe("/api/ce/task");
+  });
+
+  it("falls back to branch-based polling when report-task.txt is missing", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(true);
+    expect(result.status).toBe("OK");
+    expect(result.ceTaskId).toBeNull();
+    expect(result.analysisId).toBeNull();
+    expect(calls).toHaveLength(1);
+    const qgUrl = new URL(calls[0]!.url);
+    expect(qgUrl.searchParams.get("projectKey")).toBe("test-org_request");
+    expect(qgUrl.searchParams.get("branch")).toBe("lazarus/job-J01");
+    expect(qgUrl.searchParams.has("analysisId")).toBe(false);
+  });
 });
 
 // -- Additional mergeJob branches --------------------------------------------

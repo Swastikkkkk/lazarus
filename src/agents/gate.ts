@@ -56,6 +56,10 @@ export interface GateResult {
   reasons: string[];
   /** The trace id of the traced Sonar poll; absent when no poll ran or tracing recorded none. */
   traceId?: string | null;
+  /** The CE task ID from report-task.txt, when available. */
+  ceTaskId?: string | null;
+  /** The analysis ID from the completed CE task, when available. */
+  analysisId?: string | null;
 }
 
 export interface GateOptions {
@@ -206,14 +210,36 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
       reasons: [`sonar-scanner exited with code ${scanner.exitCode}: ${redact(scanner.stderr, token!)}`.trim()],
       previousFailure,
       traceId: null,
+      ceTaskId: null,
+      analysisId: null,
     });
   }
 
   const analysisUrl = extractAnalysisUrl(scanner.stdout, projectKey!, branch, options.baseUrl);
-  const poll = await tracedCall("gate.sonar-poll", () =>
-    pollQualityGate({
-      projectKey: projectKey!,
-      branch,
+
+  // Read ceTaskId from report-task.txt
+  let ceTaskId: string | null = null;
+  try {
+    const reportTaskPath = path.join(worktreePath, ".scannerwork", "report-task.txt");
+    const reportTaskContent = await fs.readFile(reportTaskPath, "utf8");
+    for (const line of reportTaskContent.split(/\r?\n/)) {
+      if (line.startsWith("ceTaskId=")) {
+        ceTaskId = line.slice("ceTaskId=".length).trim();
+        break;
+      }
+    }
+  } catch {
+    // report-task.txt not found or unreadable; proceed with branch-based polling
+  }
+
+  let pollResult: QualityGatePollResult;
+  let analysisId: string | null = null;
+  let poll: { value: QualityGatePollResult; traceId: string | null } | null = null;
+
+  if (ceTaskId) {
+    // Poll CE task status
+    const ceResult = await pollCeTask({
+      ceTaskId,
       token: token!,
       fetchImpl: options.fetchImpl ?? globalThis.fetch,
       baseUrl: options.baseUrl,
@@ -221,20 +247,73 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
       timeoutMs: options.timeoutMs ?? GATE_TIMEOUT_MS,
       now: options.now,
       sleep: options.sleep,
-    }),
-  );
+    });
+    if (ceResult.status === "FAILED" || ceResult.status === "CANCELED") {
+      return finishGate({
+        options,
+        jobId: job.id,
+        branch,
+        status: "CE_FAILED",
+        projectStatus: null,
+        conditions: [],
+        failingConditions: [],
+        analysisUrl,
+        reasons: [ceResult.errorMessage ?? `CE task ${ceResult.status}`],
+        previousFailure,
+        traceId: null,
+        ceTaskId,
+        analysisId: null,
+      });
+    }
+    // SUCCESS
+    analysisId = ceResult.analysisId;
+    poll = await tracedCall("gate.sonar-poll", () =>
+      pollQualityGate({
+        projectKey: projectKey!,
+        branch,
+        token: token!,
+        fetchImpl: options.fetchImpl ?? globalThis.fetch,
+        baseUrl: options.baseUrl,
+        pollIntervalMs: options.pollIntervalMs ?? GATE_POLL_INTERVAL_MS,
+        timeoutMs: options.timeoutMs ?? GATE_TIMEOUT_MS,
+        now: options.now,
+        sleep: options.sleep,
+        analysisId: analysisId ?? undefined,
+      }),
+    );
+    pollResult = poll!.value;
+  } else {
+    // No ceTaskId, fall back to branch-based polling
+    poll = await tracedCall("gate.sonar-poll", () =>
+      pollQualityGate({
+        projectKey: projectKey!,
+        branch,
+        token: token!,
+        fetchImpl: options.fetchImpl ?? globalThis.fetch,
+        baseUrl: options.baseUrl,
+        pollIntervalMs: options.pollIntervalMs ?? GATE_POLL_INTERVAL_MS,
+        timeoutMs: options.timeoutMs ?? GATE_TIMEOUT_MS,
+        now: options.now,
+        sleep: options.sleep,
+      }),
+    );
+    pollResult = poll.value;
+  }
+
   return finishGate({
     options,
     jobId: job.id,
     branch,
-    status: poll.value.status,
-    projectStatus: poll.value.projectStatus,
-    conditions: poll.value.conditions,
-    failingConditions: poll.value.failingConditions,
-    analysisUrl: poll.value.analysisUrl ?? analysisUrl,
-    reasons: poll.value.reasons,
+    status: pollResult.status,
+    projectStatus: pollResult.projectStatus,
+    conditions: pollResult.conditions,
+    failingConditions: pollResult.failingConditions,
+    analysisUrl: pollResult.analysisUrl ?? analysisUrl,
+    reasons: pollResult.reasons,
     previousFailure,
     traceId: poll.traceId,
+    ceTaskId,
+    analysisId,
   });
 }
 
@@ -250,6 +329,8 @@ export interface QualityGatePollOptions {
   timeoutMs?: number;
   now?: () => number;
   sleep?: (milliseconds: number) => Promise<void>;
+  /** Optional analysis ID to query project_status by analysis instead of projectKey+branch. */
+  analysisId?: string;
 }
 
 export interface QualityGatePollResult {
@@ -269,8 +350,12 @@ export async function pollQualityGate(options: QualityGatePollOptions): Promise<
   const sleep = options.sleep ?? defaultSleep;
   const baseUrl = (options.baseUrl ?? "https://sonarcloud.io").replace(/\/$/, "");
   const url = new URL(`${baseUrl}/api/qualitygates/project_status`);
-  url.searchParams.set("projectKey", options.projectKey);
-  url.searchParams.set("branch", options.branch);
+  if (options.analysisId) {
+    url.searchParams.set("analysisId", options.analysisId);
+  } else {
+    url.searchParams.set("projectKey", options.projectKey);
+    url.searchParams.set("branch", options.branch);
+  }
   const started = now();
   let lastError = "quality gate status was not returned";
   let attempts = 0;
@@ -283,6 +368,27 @@ export async function pollQualityGate(options: QualityGatePollOptions): Promise<
         headers: { Authorization: `Bearer ${options.token}` },
       });
       if (!response.ok) {
+        // Fail fast on 4xx errors (except 429 Too Many Requests)
+        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+          let message = `quality gate status request failed with HTTP ${response.status}`;
+          try {
+            const body = (await response.json()) as { errors?: Array<{ msg?: unknown }> };
+            const firstError = body?.errors?.[0]?.msg;
+            if (typeof firstError === "string" && firstError !== "") {
+              message += `: ${firstError}`;
+            }
+          } catch {
+            // ignore JSON parse errors
+          }
+          return {
+            status: "ERROR_HTTP",
+            projectStatus: null,
+            conditions: [],
+            failingConditions: [],
+            analysisUrl: null,
+            reasons: [message],
+          };
+        }
         lastError = `quality gate status request failed with HTTP ${response.status}`;
       } else {
         const payload = (await response.json()) as {
@@ -365,6 +471,100 @@ export async function pollQualityGate(options: QualityGatePollOptions): Promise<
   };
 }
 
+interface CeTaskPollOptions {
+  ceTaskId: string;
+  token: string;
+  fetchImpl: typeof fetch;
+  baseUrl?: string;
+  pollIntervalMs?: number;
+  timeoutMs?: number;
+  now?: () => number;
+  sleep?: (milliseconds: number) => Promise<void>;
+}
+
+interface CeTaskPollResult {
+  status: "SUCCESS" | "FAILED" | "CANCELED" | "PENDING" | "ERROR_HTTP";
+  analysisId: string | null;
+  errorMessage: string | null;
+}
+
+/** Polls the SonarQube Cloud CE task status until it completes or times out. */
+async function pollCeTask(options: CeTaskPollOptions): Promise<CeTaskPollResult> {
+  const interval = options.pollIntervalMs ?? GATE_POLL_INTERVAL_MS;
+  const timeout = options.timeoutMs ?? GATE_TIMEOUT_MS;
+  const now = options.now ?? (() => Date.now());
+  const sleep = options.sleep ?? defaultSleep;
+  const baseUrl = (options.baseUrl ?? "https://sonarcloud.io").replace(/\/$/, "");
+  const url = new URL(`${baseUrl}/api/ce/task`);
+  url.searchParams.set("id", options.ceTaskId);
+  const started = now();
+  let lastError = "CE task status was not returned";
+
+  while (now() - started < timeout) {
+    try {
+      const response = await options.fetchImpl(url, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${options.token}` },
+      });
+      if (!response.ok) {
+        // Fail fast on 4xx errors (except 429 Too Many Requests)
+        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+          let message = `CE task status request failed with HTTP ${response.status}`;
+          try {
+            const body = (await response.json()) as { errors?: Array<{ msg?: unknown }> };
+            const firstError = body?.errors?.[0]?.msg;
+            if (typeof firstError === "string" && firstError !== "") {
+              message += `: ${firstError}`;
+            }
+          } catch {
+            // ignore JSON parse errors
+          }
+          return {
+            status: "ERROR_HTTP",
+            analysisId: null,
+            errorMessage: message,
+          };
+        }
+        lastError = `CE task status request failed with HTTP ${response.status}`;
+      } else {
+        const payload = (await response.json()) as {
+          task?: { status?: unknown; analysisId?: unknown; errorMessage?: unknown };
+        };
+        const task = payload.task;
+        const status = typeof task?.status === "string" ? task.status : null;
+        const analysisId = typeof task?.analysisId === "string" ? task.analysisId : null;
+        const errorMessage = typeof task?.errorMessage === "string" ? task.errorMessage : null;
+        if (status === "SUCCESS" || status === "FAILED" || status === "CANCELED") {
+          return { status, analysisId, errorMessage };
+        }
+        if (status === "PENDING" || status === "IN_PROGRESS") {
+          lastError = `CE task is ${status.toLowerCase()}`;
+        } else {
+          return {
+            status: "ERROR_HTTP",
+            analysisId: null,
+            errorMessage: `CE task returned unexpected status: ${status ?? "unknown"}`,
+          };
+        }
+      }
+    } catch (error) {
+      lastError = `CE task status request failed: ${describe(error)}`;
+    }
+
+    const remaining = timeout - (now() - started);
+    if (remaining <= 0) {
+      break;
+    }
+    await sleep(Math.min(interval, remaining));
+  }
+
+  return {
+    status: "ERROR_HTTP",
+    analysisId: null,
+    errorMessage: `CE task did not complete within ${Math.round(timeout / 60_000)} minutes: ${lastError}`,
+  };
+}
+
 async function finishGate(input: {
   options: GateOptions;
   jobId: string;
@@ -377,6 +577,8 @@ async function finishGate(input: {
   reasons: string[];
   previousFailure: boolean;
   traceId: string | null;
+  ceTaskId?: string | null;
+  analysisId?: string | null;
 }): Promise<GateResult> {
   const passed = input.status === "OK";
   const result: GateResult = {
@@ -390,6 +592,8 @@ async function finishGate(input: {
     analysisUrl: input.analysisUrl,
     reasons: input.reasons,
     ...(input.traceId === null ? {} : { traceId: input.traceId }),
+    ceTaskId: input.ceTaskId ?? null,
+    analysisId: input.analysisId ?? null,
   };
   await input.options.logger?.log({
     agent: GATE_AGENT,
