@@ -40,6 +40,9 @@ function renderShiftSection(model: MorningModel): string {
   lines.push(
     `- Restarts survived: [${model.restarts}](${linkTarget(model.logProofPath)}) (count of night.resumed events)`,
   );
+  lines.push(
+    `- Planner: trace ${model.planner.traceId ?? "none"}, path ${model.planner.path ?? "unknown"}`,
+  );
   if (model.logProofPath !== null) {
     lines.push(`- Chart source: \`${model.logProofPath}\``);
   }
@@ -105,6 +108,11 @@ function renderTreatmentSection(treatments: readonly TreatmentEntry[]): string {
       treatment.gateStatus === null
         ? "no gate result recorded"
         : `gate [${escapeMarkdown(treatment.gateStatus)}](${treatment.gateLink ?? ""})`,
+    );
+    parts.push(
+      treatment.traceIds.length === 0
+        ? "traces none"
+        : `traces ${treatment.traceIds.map((traceId) => escapeMarkdown(traceId)).join(", ")}`,
     );
     lines.push(parts.join(" "));
   }

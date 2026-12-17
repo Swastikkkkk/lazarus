@@ -37,6 +37,8 @@ export interface TreatmentEntry {
   sessionLink: string | null;
   gateStatus: string | null;
   gateLink: string | null;
+  /** The trace ids of the job's Omega agent calls, in the order the log recorded them. */
+  traceIds: string[];
 }
 
 /** One thing that went wrong, for the Complications section. */
@@ -63,6 +65,8 @@ export interface MorningModel {
   failures: string[];
   /** "Needs a doctor": needs-human jobs and anything the gate still reports. */
   doctor: string[];
+  /** The Planner's traced run: its trace id and the path it took, from the planner.path event. */
+  planner: { traceId: string | null; path: string | null };
   runStamp: string | null;
 }
 
@@ -97,6 +101,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
   const titles = titlesByJob(ordered);
   const merges = mergedJobs(ordered, input.checkpointRecords);
   const gateUrls = gateLinks(ordered, projectKey, input.sonarBaseUrl);
+  const traces = traceIdsByJob(ordered);
   const sessions = input.sessionIds;
   const workflowUrl = workflowRunUrl(input.env);
 
@@ -113,6 +118,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
       sessionLink: workflowUrl,
       gateStatus: gate?.status ?? null,
       gateLink: gate?.url ?? null,
+      traceIds: traces.get(merge.jobId) ?? [],
     };
   });
 
@@ -133,6 +139,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     complications,
     failures,
     doctor,
+    planner: plannerTrace(ordered),
     runStamp: input.runStamp ?? null,
   };
 }
@@ -242,6 +249,38 @@ function titlesByJob(ordered: readonly NightEvent[]): Map<string, string> {
     }
   }
   return titles;
+}
+
+/** Per job, the trace ids of its Omega agent calls, in log order, deduplicated. */
+export function traceIdsByJob(ordered: readonly NightEvent[]): Map<string, string[]> {
+  const byJob = new Map<string, string[]>();
+  for (const event of ordered) {
+    if (event.job === undefined) {
+      continue;
+    }
+    const traceId = detailString(event, "traceId");
+    if (traceId === undefined) {
+      continue;
+    }
+    const list = byJob.get(event.job) ?? [];
+    if (!list.includes(traceId)) {
+      list.push(traceId);
+    }
+    byJob.set(event.job, list);
+  }
+  return byJob;
+}
+
+/** The Planner's traced run: the last planner.path event's trace id and path, when the log has one. */
+export function plannerTrace(ordered: readonly NightEvent[]): { traceId: string | null; path: string | null } {
+  let trace: { traceId: string | null; path: string | null } = { traceId: null, path: null };
+  for (const event of ordered) {
+    if (event.event !== "planner.path") {
+      continue;
+    }
+    trace = { traceId: detailString(event, "traceId") ?? null, path: detailString(event, "path") ?? null };
+  }
+  return trace;
 }
 
 /**

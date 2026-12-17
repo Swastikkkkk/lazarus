@@ -243,7 +243,7 @@ export type ModelPlanner = (vitals: PatientVitals, openIssues: readonly OpenIssu
 export type OmegaAgentRunner = (
   agent: OmegaAgent,
   input: string,
-) => Promise<Pick<RunOutput, "content">>;
+) => Promise<Pick<RunOutput, "content"> & Partial<Pick<RunOutput, "traceId">>>;
 
 /**
  * The reserved hook for the model-backed planner. Not called by the night

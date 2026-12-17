@@ -51,6 +51,7 @@ function renderHeader(model: MorningModel): string {
     ["Discharged", discharged],
     ["Hours on shift", hours],
     ["Restarts survived", restarts],
+    ["Planner", `trace ${escapeHtml(model.planner.traceId ?? "none")}, path ${escapeHtml(model.planner.path ?? "unknown")}`],
   ];
   if (model.logProofPath !== null) {
     rows.push(["Chart source", `<code>${escapeHtml(model.logProofPath)}</code>`]);
@@ -118,7 +119,11 @@ function renderTreatments(treatments: readonly TreatmentEntry[]): string {
       treatment.gateStatus === null
         ? "no gate result recorded"
         : `gate ${anchor(escapeHtml(treatment.gateStatus), treatment.gateLink)}`;
-    return `<li><span class="treatment-title">${escapeHtml(title)}</span> &mdash; ${commit} &middot; ${session} &middot; ${gate}</li>`;
+    const traces =
+      treatment.traceIds.length === 0
+        ? "traces none"
+        : `traces ${treatment.traceIds.map((traceId) => escapeHtml(traceId)).join(", ")}`;
+    return `<li><span class="treatment-title">${escapeHtml(title)}</span> &mdash; ${commit} &middot; ${session} &middot; ${gate} &middot; ${traces}</li>`;
   });
   const list =
     items.length === 0 ? "<li>No jobs merged tonight.</li>" : `<ul>${items.join("\n")}</ul>`;

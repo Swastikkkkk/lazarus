@@ -14,6 +14,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { JsonlLogger } from "../log/jsonl-logger.js";
 import type { CheckpointRecord, CheckpointStore, StepStatus } from "../state/checkpoint-store.js";
+import { tracedCall } from "../tracing.js";
 import type { Job } from "./planner.js";
 
 export const DEFAULT_SURGEON_TIMEOUT_MINUTES = 90;
@@ -419,6 +420,8 @@ export interface TirionStepResult {
   jsonlPath: string;
   timedOut: boolean;
   promptedForInput: boolean;
+  /** The trace id of the traced Tirion session; absent when tracing recorded none. */
+  traceId?: string | null;
   error?: string;
 }
 
@@ -522,22 +525,24 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
   } else {
     try {
       await mark(options.checkpoints, checkpointJob, "tirion", "running");
-      const execution = await executeTirion({
-        job,
-        worktreePath,
-        answerPath,
-        jsonlPath,
-        env,
-        timeoutMs,
-        commandRunner: options.commandRunner ?? runTirionCommand,
-        sessionStore: options.sessionStore,
-        sessionStorePath:
-          options.sessionStorePath ?? path.join(path.resolve(logger.runsDir), "state", "tirion-sessions.json"),
-        workflowRunId: options.checkpoints?.runId,
-        attempt: options.attempt,
-      });
-      tirion = execution.detail;
-      logFinished = !execution.reused;
+      const execution = await tracedCall("surgeon.tirion", () =>
+        executeTirion({
+          job,
+          worktreePath,
+          answerPath,
+          jsonlPath,
+          env,
+          timeoutMs,
+          commandRunner: options.commandRunner ?? runTirionCommand,
+          sessionStore: options.sessionStore,
+          sessionStorePath:
+            options.sessionStorePath ?? path.join(path.resolve(logger.runsDir), "state", "tirion-sessions.json"),
+          workflowRunId: options.checkpoints?.runId,
+          attempt: options.attempt,
+        }),
+      );
+      tirion = { ...execution.value.detail, traceId: execution.traceId };
+      logFinished = !execution.value.reused;
       await mark(options.checkpoints, checkpointJob, "tirion", tirion.ok ? "done" : "failed", tirion);
     } catch (error) {
       tirion = failedTirion(answerPath, jsonlPath, describe(error));
@@ -557,6 +562,7 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
         duration: tirion.duration,
         timedOut: tirion.timedOut,
         promptedForInput: tirion.promptedForInput,
+        traceId: tirion.traceId ?? null,
       },
     });
   }

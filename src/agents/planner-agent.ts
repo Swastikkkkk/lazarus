@@ -13,6 +13,7 @@ import {
   type Plan,
 } from "./planner.js";
 import type { PatientVitals } from "./triage.js";
+import { tracedCall } from "../tracing.js";
 
 /**
  * The Planner as an Omega agent (docs/UPGRADE.md section 2): an agent with one
@@ -48,6 +49,8 @@ export interface PlannerAgentResult {
   reason: string;
   /** Jobs the model returned that validation dropped (empty when the agent never produced output). */
   droppedJobs: DroppedJob[];
+  /** The trace id of the Planner's traced agent run; null when no traced run produced one. */
+  traceId: string | null;
 }
 
 /** The data planJobsWithAgent plans from. */
@@ -275,11 +278,16 @@ export async function planJobsWithAgent(
 ): Promise<PlannerAgentResult> {
   const openIssues = input.openIssues ?? [];
   const candidates = planJobs(input.vitals, openIssues);
-  const fallback = (reason: string, droppedJobs: DroppedJob[] = []): PlannerAgentResult => ({
+  const fallback = (
+    reason: string,
+    droppedJobs: DroppedJob[] = [],
+    traceId: string | null = null,
+  ): PlannerAgentResult => ({
     plan: candidates,
     path: "fallback",
     reason,
     droppedJobs,
+    traceId,
   });
 
   const runner = options.runAgent;
@@ -287,9 +295,15 @@ export async function planJobsWithAgent(
     return fallback("no model runner provided");
   }
 
-  let output: Pick<import("@future-agi/omega-sdk").RunOutput, "content"> | undefined;
+  let output: Awaited<ReturnType<OmegaAgentRunner>> | undefined;
+  let traceId: string | null = null;
   try {
-    output = await runner(createPlannerAgent({ vitals: input.vitals, openIssues }), plannerUserPrompt(candidates));
+    const call = await tracedCall("planner.agent", () =>
+      runner(createPlannerAgent({ vitals: input.vitals, openIssues }), plannerUserPrompt(candidates)),
+    );
+    output = call.value;
+    // runAgent's RunOutput already carries a traceId; use it where it exists.
+    traceId = output?.traceId ?? call.traceId;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return fallback(`model runner failed: ${message}`);
@@ -331,6 +345,7 @@ export async function planJobsWithAgent(
     path: "agent",
     reason: "model plan accepted",
     droppedJobs: dropped,
+    traceId,
   };
 }
 
@@ -454,7 +469,7 @@ export async function planJobsWithMode(options: import("./planner.js").BuildPlan
     await options.logger?.log({
       agent: PLANNER_JOB,
       event: "planner.path",
-      detail: { mode, path: "fallback", reason, model: modelConfig?.model },
+      detail: { mode, path: "fallback", reason, model: modelConfig?.model, traceId: null },
     });
     return buildPlan(options);
   }
@@ -473,6 +488,7 @@ export async function planJobsWithMode(options: import("./planner.js").BuildPlan
       path: "fallback",
       reason: `omega runner unavailable: ${message}`,
       droppedJobs: [],
+      traceId: null,
     };
   }
   await options.logger?.log({
@@ -484,6 +500,7 @@ export async function planJobsWithMode(options: import("./planner.js").BuildPlan
       reason: result.reason,
       model: modelConfig?.model,
       droppedJobs: result.droppedJobs,
+      traceId: result.traceId,
     },
   });
   return result.plan;

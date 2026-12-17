@@ -4,6 +4,7 @@ import path from "node:path";
 import type { JsonlLogger } from "../log/jsonl-logger.js";
 import type { CheckpointStore } from "../state/checkpoint-store.js";
 import { runGitCommand, type GitRunner } from "./surgeon.js";
+import { tracedCall } from "../tracing.js";
 import type { Job } from "./planner.js";
 import type { VerificationResult } from "./verifier.js";
 
@@ -53,6 +54,8 @@ export interface GateResult {
   failingConditions: GateCondition[];
   analysisUrl: string | null;
   reasons: string[];
+  /** The trace id of the traced Sonar poll; absent when no poll ran or tracing recorded none. */
+  traceId?: string | null;
 }
 
 export interface GateOptions {
@@ -161,6 +164,7 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
       analysisUrl: null,
       reasons: [`missing SonarQube configuration: ${missing.join(", ")}`],
       previousFailure,
+      traceId: null,
     });
   }
 
@@ -195,32 +199,36 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
       analysisUrl: extractAnalysisUrl(scanner.stdout, projectKey!, branch, options.baseUrl),
       reasons: [`sonar-scanner exited with code ${scanner.exitCode}: ${redact(scanner.stderr, token!)}`.trim()],
       previousFailure,
+      traceId: null,
     });
   }
 
   const analysisUrl = extractAnalysisUrl(scanner.stdout, projectKey!, branch, options.baseUrl);
-  const polled = await pollQualityGate({
-    projectKey: projectKey!,
-    branch,
-    token: token!,
-    fetchImpl: options.fetchImpl ?? globalThis.fetch,
-    baseUrl: options.baseUrl,
-    pollIntervalMs: options.pollIntervalMs ?? GATE_POLL_INTERVAL_MS,
-    timeoutMs: options.timeoutMs ?? GATE_TIMEOUT_MS,
-    now: options.now,
-    sleep: options.sleep,
-  });
+  const poll = await tracedCall("gate.sonar-poll", () =>
+    pollQualityGate({
+      projectKey: projectKey!,
+      branch,
+      token: token!,
+      fetchImpl: options.fetchImpl ?? globalThis.fetch,
+      baseUrl: options.baseUrl,
+      pollIntervalMs: options.pollIntervalMs ?? GATE_POLL_INTERVAL_MS,
+      timeoutMs: options.timeoutMs ?? GATE_TIMEOUT_MS,
+      now: options.now,
+      sleep: options.sleep,
+    }),
+  );
   return finishGate({
     options,
     jobId: job.id,
     branch,
-    status: polled.status,
-    projectStatus: polled.projectStatus,
-    conditions: polled.conditions,
-    failingConditions: polled.failingConditions,
-    analysisUrl: polled.analysisUrl ?? analysisUrl,
-    reasons: polled.reasons,
+    status: poll.value.status,
+    projectStatus: poll.value.projectStatus,
+    conditions: poll.value.conditions,
+    failingConditions: poll.value.failingConditions,
+    analysisUrl: poll.value.analysisUrl ?? analysisUrl,
+    reasons: poll.value.reasons,
     previousFailure,
+    traceId: poll.traceId,
   });
 }
 
@@ -352,6 +360,7 @@ async function finishGate(input: {
   analysisUrl: string | null;
   reasons: string[];
   previousFailure: boolean;
+  traceId: string | null;
 }): Promise<GateResult> {
   const passed = input.status === "OK";
   const result: GateResult = {
@@ -364,6 +373,7 @@ async function finishGate(input: {
     failingConditions: input.failingConditions,
     analysisUrl: input.analysisUrl,
     reasons: input.reasons,
+    ...(input.traceId === null ? {} : { traceId: input.traceId }),
   };
   await input.options.logger?.log({
     agent: GATE_AGENT,
