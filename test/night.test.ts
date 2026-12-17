@@ -246,3 +246,163 @@ describe("CLI", () => {
     expect(errors).toContain("boom");
   });
 });
+
+// -- runNight additional branches --------------------------------------------
+
+describe("runNight additional branches", () => {
+  it("stops at NIGHT_MAX_HOURS using injected clock", async () => {
+    const steps = fakeSteps(plan(3));
+    let current = new Date(NOW).getTime();
+    steps.merge = vi.fn(async ({ job }: { job: Job }) => {
+      current += 2 * 60 * 60 * 1000; // advance 2 hours per merge
+      return passingMerge(job);
+    });
+    const { result } = await execute(steps, {
+      env: { ...env, NIGHT_MAX_HOURS: "1" },
+      now: () => new Date(current),
+    });
+    expect(result.reason).toBe("NIGHT_MAX_HOURS");
+    expect(result.jobsAttempted).toBe(1);
+    expect(result.jobsMerged).toBe(1);
+  });
+
+  it("retries once with failure reasons added to prompt", async () => {
+    const steps = fakeSteps(plan(1));
+    let verificationAttempt = 0;
+    steps.verifier = vi.fn(async ({ job }: { job: Job }) => {
+      verificationAttempt += 1;
+      if (verificationAttempt === 1) {
+        return { ...passingVerification(job), status: "failed" as const, passed: false, reasons: ["tests failed"] };
+      }
+      return passingVerification(job);
+    });
+    const { result } = await execute(steps);
+    expect(result.jobsMerged).toBe(1);
+    expect(result.jobsNeedsHuman).toBe(0);
+    expect(steps.surgeon).toHaveBeenCalledTimes(2);
+    expect(steps.surgeon.mock.calls[1][0].attempt).toBe(2);
+    expect(steps.surgeon.mock.calls[1][0].job.tirionPrompt).toContain("tests failed");
+  });
+
+  it("marks job needs-human after two failures", async () => {
+    const steps = fakeSteps(plan(2));
+    steps.gate = vi.fn(async ({ job }: { job: Job }) => job.id === "J01"
+      ? { ...passingGate(job), status: "ERROR", projectStatus: "ERROR", passed: false, reasons: ["coverage below 80"] }
+      : passingGate(job));
+    const { result, logger } = await execute(steps);
+    expect(result.jobsMerged).toBe(1);
+    expect(result.jobsNeedsHuman).toBe(1);
+    expect(steps.surgeon).toHaveBeenCalledTimes(3);
+    expect((await events(logger)).filter((e) => e.event === "job.needs_human")).toHaveLength(1);
+  });
+
+  it("surgeon error is caught and returns failure", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.surgeon = vi.fn(async () => { throw new Error("surgeon exploded"); });
+    const { result } = await execute(steps);
+    expect(result.jobsMerged).toBe(0);
+    expect(result.jobsNeedsHuman).toBe(1);
+  });
+
+  it("surgeon non-committed status returns failure", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.surgeon = vi.fn(async () => ({ jobId: "J01", branch: "lazarus/job-J01", commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "something went wrong" }));
+    const { result } = await execute(steps);
+    expect(result.jobsMerged).toBe(0);
+    expect(result.jobsNeedsHuman).toBe(1);
+  });
+
+  it("verification error is caught and returns failure", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.verifier = vi.fn(async () => { throw new Error("verifier exploded"); });
+    const { result } = await execute(steps);
+    expect(result.jobsMerged).toBe(0);
+    expect(result.jobsNeedsHuman).toBe(1);
+  });
+
+  it("verification failed returns failure", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.verifier = vi.fn(async ({ job }: { job: Job }) => ({ ...passingVerification(job), passed: false, reasons: ["build failed"] }));
+    const { result } = await execute(steps);
+    expect(result.jobsMerged).toBe(0);
+    expect(result.jobsNeedsHuman).toBe(1);
+  });
+
+  it("gate error is caught and returns failure", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.gate = vi.fn(async () => { throw new Error("gate exploded"); });
+    const { result } = await execute(steps);
+    expect(result.jobsMerged).toBe(0);
+    expect(result.jobsNeedsHuman).toBe(1);
+  });
+
+  it("gate failed returns failure", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.gate = vi.fn(async ({ job }: { job: Job }) => ({ ...passingGate(job), passed: false, reasons: ["quality gate failed"] }));
+    const { result } = await execute(steps);
+    expect(result.jobsMerged).toBe(0);
+    expect(result.jobsNeedsHuman).toBe(1);
+  });
+
+  it("merge error is caught and returns failure", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.merge = vi.fn(async () => { throw new Error("merge exploded"); });
+    const { result } = await execute(steps);
+    expect(result.jobsMerged).toBe(0);
+    expect(result.jobsNeedsHuman).toBe(1);
+  });
+
+  it("merge failed returns failure", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.merge = vi.fn(async ({ job }: { job: Job }) => ({ ...passingMerge(job), passed: false, reasons: ["merge conflict"] }));
+    const { result } = await execute(steps);
+    expect(result.jobsMerged).toBe(0);
+    expect(result.jobsNeedsHuman).toBe(1);
+  });
+
+  it("skips already terminal jobs", async () => {
+    const steps = fakeSteps(plan(2));
+    const checkpoints = await CheckpointStore.open({
+      statePath: path.join(tmpDir, "runs", "state", "night.json"),
+      runId: "night-test",
+      now: fixedNow,
+      onRecoveryIssue: () => {},
+    });
+    // Pre-mark J01 as merged
+    await checkpoints.markStep("night", "J01", "done", "sha1", { status: "merged", attempt: 1, commitSha: "sha1" });
+    const { result } = await execute(steps, { checkpoints });
+    // jobsAttempted counts all jobs with any state (including previously merged)
+    expect(result.jobsAttempted).toBe(2);
+    expect(result.jobsMerged).toBe(2); // J01 was already merged, J02 gets merged now
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(steps.surgeon.mock.calls[0][0].job.id).toBe("J02");
+  });
+
+  it("handles attempt 2 retry correctly", async () => {
+    const steps = fakeSteps(plan(1));
+    let attempt = 0;
+    steps.surgeon = vi.fn(async ({ attempt: a }: { attempt: number }) => {
+      attempt = a;
+      if (a === 1) {
+        return { jobId: "J01", branch: "lazarus/job-J01", commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "fail attempt 1" };
+      }
+      return { jobId: "J01", branch: "lazarus/job-J01", commitSha: "sha2", exitCode: 0, duration: 1, answerPath: "", status: "committed" };
+    });
+    const { result } = await execute(steps);
+    expect(result.jobsMerged).toBe(1);
+    expect(attempt).toBe(2);
+  });
+
+  it("resumes from checkpoint with triage and planner skipped", async () => {
+    const first = fakeSteps(plan(3));
+    await execute(first, { env: { ...env, NIGHT_MAX_JOBS: "2" } });
+    const resumed = fakeSteps(plan(3));
+    resumed.triage = vi.fn(async () => { throw new Error("triage must be skipped"); });
+    resumed.planner = vi.fn(async () => { throw new Error("planner must be skipped"); });
+    const { result, logger } = await execute(resumed);
+    expect(result.jobsMerged).toBe(3);
+    expect(resumed.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J03"]);
+    const resumedEvent = (await events(logger)).find((e) => e.event === "night.resumed");
+    expect(resumedEvent?.detail?.message).toMatch(/^resumed at job 3 of 3, \d+ steps skipped$/);
+  });
+});

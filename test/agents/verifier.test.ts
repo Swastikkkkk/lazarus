@@ -561,3 +561,425 @@ describe("verifyJob", () => {
     expect(testsResult.detail.tests.passed).toBe(5);
   });
 });
+
+// -- Additional verifyJob branches ------------------------------------------
+
+describe("verifyJob additional branches", () => {
+  it("resumes from checkpoint with done status and valid verification result", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    const logger = openLogger();
+
+    const cachedResult: VerificationResult = {
+      jobId: "J01",
+      commitSha: "abc123",
+      status: "passed",
+      passed: true,
+      build: { command: "npm run build", exitCode: 0, ok: true },
+      tests: { command: "npm test -- --coverage", exitCode: 0, passed: 5, failed: 0, coverage: 83.33 },
+      coverage: 83.33,
+      doneCondition: { passed: true, reasons: [] },
+      reasons: [],
+    };
+    await checkpoints.markStep(VERIFIER_AGENT, "J01", "done", "abc123", cachedResult);
+
+    const runner = fakeRunner({}); // should not be called
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result).toEqual(cachedResult);
+  });
+
+  it("does not resume when checkpoint status is running", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    const logger = openLogger();
+
+    await checkpoints.markStep(VERIFIER_AGENT, "J01", "running", "abc123", { status: "running" });
+
+    const calls: string[] = [];
+    const runner = fakeRunner(PASSING_RESPONSES, calls);
+    const result = await verifyJob({
+      job: { ...SAMPLE_JOB, doneCondition: "npm test exits 0 and reports 5 passing and 0 failing" },
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("passed");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("does not resume when checkpoint detail is not a VerificationResult", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    const logger = openLogger();
+
+    await checkpoints.markStep(VERIFIER_AGENT, "J01", "done", "abc123", { some: "invalid" });
+
+    const calls: string[] = [];
+    const runner = fakeRunner(PASSING_RESPONSES, calls);
+    const result = await verifyJob({
+      job: { ...SAMPLE_JOB, doneCondition: "npm test exits 0 and reports 5 passing and 0 failing" },
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("passed");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("handles no build script (chosen.name === null)", async () => {
+    const worktreePath = await writeWorktree(false, true);
+    const calls: string[] = [];
+    const runner = fakeRunner({
+      "npm run test": { exitCode: 0, stdout: "built via test script\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" },
+    }, calls);
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: { ...SAMPLE_JOB, doneCondition: "npm run test exits 0" },
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.build.command).toBe("npm run test");
+    expect(result.build.ok).toBe(true);
+    expect(result.status).toBe("passed");
+  });
+
+  it("handles test runner throwing an exception", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const runner = vi.fn(async () => { throw new Error("ENOENT: command not found"); });
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.passed).toBe(false);
+    expect(result.build.ok).toBe(false);
+    expect(result.build.exitCode).toBeNull();
+    expect(result.reasons.some((r) => r.includes("ENOENT"))).toBe(true);
+  });
+
+  it("handles coverage report missing", async () => {
+    const worktreePath = await writeWorktree(true, false);
+    const calls: string[] = [];
+    const runner = fakeRunner(PASSING_RESPONSES, calls);
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.coverage).toBeNull();
+    expect(result.reasons.some((r) => r.includes("coverage report was not found"))).toBe(true);
+    expect(result.status).toBe("failed");
+  });
+
+  it("handles test exit code non-zero", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const calls: string[] = [];
+    const runner = fakeRunner({
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 1, stdout: "Tests  2 failed | 3 passed (5)\n", stderr: "" },
+    }, calls);
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.tests.exitCode).toBe(1);
+    expect(result.reasons.some((r) => r.includes("exited with code 1"))).toBe(true);
+    expect(result.status).toBe("failed");
+  });
+
+  it("logs job.rejected when verification fails", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const calls: string[] = [];
+    const runner = fakeRunner({
+      "npm run build": { exitCode: 1, stdout: "", stderr: "build error\n" },
+      "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" },
+    }, calls);
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("failed");
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    const events = jsonl.trim().split("\n").map((line) => JSON.parse(line));
+    expect(events.some((e) => e.event === "job.rejected" && e.job === "J01")).toBe(true);
+  });
+
+  it("handles attempt parameter for checkpoint step", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    const logger = openLogger();
+
+    // Pre-populate with attempt 1 failed
+    await checkpoints.markStep(VERIFIER_AGENT, "J01:attempt:1", "failed", "abc123", { status: "failed" });
+
+    const calls: string[] = [];
+    const runner = fakeRunner(PASSING_RESPONSES, calls);
+    const result = await verifyJob({
+      job: { ...SAMPLE_JOB, doneCondition: "npm test exits 0 and reports 5 passing and 0 failing" },
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+      attempt: 2,
+    });
+
+    expect(result.status).toBe("passed");
+    const records = await checkpoints.load();
+    expect(records.some((r) => r.step === "J01:attempt:2" && r.status === "done")).toBe(true);
+  });
+});
+
+// -- Additional checkDoneCondition branches ---------------------------------
+
+describe("checkDoneCondition additional branches", () => {
+  let baseContext: DoneConditionContext;
+
+  beforeEach(() => {
+    baseContext = {
+      build: { command: "npm run build", exitCode: 0, ok: true },
+      tests: { command: "npm test -- --coverage", exitCode: 0, passed: 5, failed: 0, coverage: 80 },
+      worktreePath: "/fake/worktree",
+      runner: fakeRunner({}),
+      env: NIGHT_ENV,
+    };
+  });
+
+  it("handles SonarQube condition with fetchImpl returning ok and metric 0", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "SonarQube reports 0 bugs for the patient project" };
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ component: { measures: [{ metric: "bugs", value: "0" }] } }), { status: 200 }));
+    const context: DoneConditionContext = { ...baseContext, sonar: { fetchImpl } };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(true);
+  });
+
+  it("handles SonarQube condition with fetchImpl returning ok and metric non-zero", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "SonarQube reports 0 bugs for the patient project" };
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ component: { measures: [{ metric: "bugs", value: "3" }] } }), { status: 200 }));
+    const context: DoneConditionContext = { ...baseContext, sonar: { fetchImpl } };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("SonarQube reports 3 bugs");
+  });
+
+  it("handles SonarQube condition with fetchImpl returning error", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "SonarQube reports 0 bugs for the patient project" };
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ error: "Not found" }), { status: 404 }));
+    const context: DoneConditionContext = { ...baseContext, sonar: { fetchImpl } };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("SonarQube configuration is incomplete");
+  });
+
+  it("handles SonarQube condition with missing sonar config", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "SonarQube reports 0 bugs for the patient project" };
+    const context: DoneConditionContext = { ...baseContext, sonar: undefined };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("SonarQube configuration is incomplete");
+  });
+
+  it("handles SonarQube condition with unknown metric label", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "SonarQube reports 0 unknown for the patient project" };
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ component: { measures: [] } }), { status: 200 }));
+    const context: DoneConditionContext = { ...baseContext, sonar: { fetchImpl } };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("SonarQube did not report unknown");
+  });
+
+  it("handles 'npm test exits 0' condition with exitCode 0", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm test exits 0" };
+    const result = await checkDoneCondition(job, baseContext);
+    expect(result.passed).toBe(true);
+  });
+
+  it("handles 'npm test exits 0' condition with exitCode non-zero", async () => {
+    const context: DoneConditionContext = { ...baseContext, tests: { ...baseContext.tests, exitCode: 1 } };
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm test exits 0" };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("exited with code 1");
+  });
+
+  it("handles 'npm ci exits 0' condition with success", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm ci exits 0" };
+    const runner = fakeRunner({ "npm ci": { exitCode: 0, stdout: "", stderr: "" } });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(true);
+  });
+
+  it("handles 'npm ci exits 0' condition with failure", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm ci exits 0" };
+    const runner = fakeRunner({ "npm ci": { exitCode: 1, stdout: "", stderr: "error" } });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("exited with code 1");
+  });
+
+  it("handles generic command matching build command", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm run build exits 0" };
+    const result = await checkDoneCondition(job, baseContext);
+    expect(result.passed).toBe(true);
+  });
+
+  it("handles generic command not matching build command but is npm run script", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm run lint exits 0" };
+    const runner = fakeRunner({ "npm run lint": { exitCode: 0, stdout: "", stderr: "" } });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(true);
+  });
+
+  it("handles generic npm run script failure", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm run lint exits 0" };
+    const runner = fakeRunner({ "npm run lint": { exitCode: 1, stdout: "", stderr: "lint error" } });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("exited with code 1");
+  });
+
+  it("fails unknown condition", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "some unknown condition" };
+    const result = await checkDoneCondition(job, baseContext);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("no deterministic checker");
+  });
+
+  it("handles npm audit condition with empty vulnerabilities", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm audit reports no advisories for tough-cookie" };
+    const runner = fakeRunner({
+      "npm audit --json": { exitCode: 0, stdout: JSON.stringify({ vulnerabilities: {} }), stderr: "" },
+    });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(true);
+  });
+
+  it("handles npm audit condition with runner throwing", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm audit reports no advisories for tough-cookie" };
+    const runner = vi.fn(async () => { throw new Error("command failed"); });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("command failed");
+  });
+
+  it("handles npm outdated condition with empty result", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm outdated no longer lists uuid" };
+    const runner = fakeRunner({
+      "npm outdated --json": { exitCode: 0, stdout: JSON.stringify({}), stderr: "" },
+    });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(true);
+  });
+
+  it("handles npm outdated condition with runner throwing", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "npm outdated no longer lists uuid" };
+    const runner = vi.fn(async () => { throw new Error("command failed"); });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("command failed");
+  });
+});
+
+// -- Additional parseLcovCoverage branches ----------------------------------
+
+describe("parseLcovCoverage additional branches", () => {
+  it("handles report with only LF and no LH", () => {
+    const report = `TN:
+SF:src/file.ts
+LF:10
+end_of_record
+`;
+    const result = parseLcovCoverage(report);
+    expect(result.linesFound).toBe(10);
+    expect(result.linesHit).toBe(0);
+    expect(result.percentage).toBe(0);
+  });
+
+  it("handles report with multiple files and mixed coverage", () => {
+    const report = `TN:
+SF:src/file1.ts
+LF:100
+LH:50
+end_of_record
+TN:
+SF:src/file2.ts
+LF:200
+LH:180
+end_of_record
+`;
+    const result = parseLcovCoverage(report);
+    expect(result.linesFound).toBe(300);
+    expect(result.linesHit).toBe(230);
+    expect(result.percentage).toBe(76.67);
+  });
+});

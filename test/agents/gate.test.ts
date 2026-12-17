@@ -831,3 +831,438 @@ describe("mergeJob", () => {
     expect(git.calls).toHaveLength(0);
   });
 });
+
+// -- Additional runGate branches ---------------------------------------------
+
+describe("runGate additional branches", () => {
+  it("fails when only SONAR_TOKEN is missing", async () => {
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(() => gateResponse("OK"));
+    const logger = openLogger();
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { SONAR_ORGANIZATION: "test-org", SONAR_PROJECT_KEY_PATIENT: "test-org_request" },
+      runner: scanner.runner,
+      fetchImpl,
+      logger,
+    });
+
+    expect(result.status).toBe("MISSING_CONFIG");
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("SONAR_TOKEN");
+    expect(scanner.calls).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("fails when only SONAR_ORGANIZATION is missing", async () => {
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(() => gateResponse("OK"));
+    const logger = openLogger();
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { SONAR_TOKEN: "test-token", SONAR_PROJECT_KEY_PATIENT: "test-org_request" },
+      runner: scanner.runner,
+      fetchImpl,
+      logger,
+    });
+
+    expect(result.status).toBe("MISSING_CONFIG");
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("SONAR_ORGANIZATION");
+    expect(scanner.calls).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("fails when only SONAR_PROJECT_KEY_PATIENT is missing", async () => {
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(() => gateResponse("OK"));
+    const logger = openLogger();
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { SONAR_TOKEN: "test-token", SONAR_ORGANIZATION: "test-org" },
+      runner: scanner.runner,
+      fetchImpl,
+      logger,
+    });
+
+    expect(result.status).toBe("MISSING_CONFIG");
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("SONAR_PROJECT_KEY_PATIENT");
+    expect(scanner.calls).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("fails when sonar-scanner throws an exception", async () => {
+    await writeWorktree();
+    const runner = vi.fn(async () => { throw new Error("ENOENT: no such file"); });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK"));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner,
+      fetchImpl,
+    });
+
+    expect(result.status).toBe("SCANNER_ERROR");
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("exited with code null");
+    expect(result.reasons[0]).toContain("ENOENT");
+  });
+
+  it("handles quality gate ERROR status with error details", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl } = fakeFetch(() =>
+      gateResponse("ERROR", [
+        { status: "ERROR", metricKey: "new_coverage", error: "Coverage on new code 42.0% is less than 80" },
+        { status: "ERROR", metricKey: "new_bugs", error: "New bugs > 0" },
+      ])
+    );
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      logger,
+      checkpoints,
+    });
+
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("ERROR");
+    expect(result.failingConditions).toHaveLength(2);
+    expect(result.reasons).toEqual(["Coverage on new code 42.0% is less than 80", "New bugs > 0"]);
+  });
+
+  it("handles quality gate PENDING then OK", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(
+      () => gateResponse("PENDING"),
+      () => gateResponse("OK", OK_CONDITIONS),
+    );
+    const sleeps: number[] = [];
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+
+    expect(result.passed).toBe(true);
+    expect(result.status).toBe("OK");
+    expect(calls).toHaveLength(2);
+    expect(sleeps).toEqual([GATE_POLL_INTERVAL_MS]);
+  });
+
+  
+
+  it("handles network error during quality gate polling", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(
+      () => { throw new Error("network down"); },
+      () => gateResponse("OK", OK_CONDITIONS),
+    );
+    const sleeps: number[] = [];
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+
+    expect(result.passed).toBe(true);
+    expect(result.status).toBe("OK");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("times out when quality gate never settles", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(() => gateResponse("PENDING"));
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const pending = runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+    while (calls.length === 0) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(GATE_TIMEOUT_MS + GATE_POLL_INTERVAL_MS);
+    const result = await pending;
+
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("TIMEOUT");
+    expect(result.projectStatus).toBe(null);
+    expect(result.reasons[0]).toContain("did not settle within");
+    expect(calls.length).toBeGreaterThan(1);
+    vi.useRealTimers();
+  });
+
+  it("extracts analysis URL from scanner output with baseUrl", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://custom.sonarqube.com/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      baseUrl: "https://custom.sonarqube.com",
+    });
+
+    expect(result.analysisUrl).toBe("https://custom.sonarqube.com/dashboard?id=test-org_request");
+  });
+
+  it("builds analysis URL from baseUrl when scanner does not provide one", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({ stdout: "" });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      baseUrl: "https://custom.sonarqube.com/",
+    });
+
+    expect(result.analysisUrl).toBe("https://custom.sonarqube.com/dashboard?id=test-org_request&branch=lazarus%2Fjob-J01");
+  });
+
+  it("redacts token from scanner stderr", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({
+      exitCode: 1,
+      stderr: "Error with token secret-token in message",
+    });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK"));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, SONAR_TOKEN: "secret-token" },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.reasons[0]).toContain("***");
+    expect(result.reasons[0]).not.toContain("secret-token");
+  });
+
+  it("handles empty coverage exclusions from sonar-project.properties", async () => {
+    const worktree = await writeWorktree();
+    await fs.writeFile(
+      path.join(worktree, "sonar-project.properties"),
+      "sonar.projectKey=patient\nsonar.coverage.exclusions=   \n",
+      "utf8",
+    );
+    const scanner = fakeScanner();
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK"));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(true);
+    expect(scanner.calls[0]!.args.some((arg) => arg.startsWith("-Dsonar.coverage.exclusions="))).toBe(false);
+  });
+
+  it("handles missing sonar-project.properties gracefully", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK"));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(true);
+    expect(scanner.calls[0]!.args.some((arg) => arg.startsWith("-Dsonar.coverage.exclusions="))).toBe(false);
+  });
+});
+
+// -- Additional mergeJob branches --------------------------------------------
+
+describe("mergeJob additional branches", () => {
+  it("fails when merge-base check returns error code other than 0 or 1", async () => {
+    const git = fakeGit({ ancestorExitCode: 128 });
+
+    const result = await mergeJob({
+      job: SAMPLE_JOB,
+      verification: PASSING_VERIFICATION,
+      gate: PASSING_GATE,
+      commitSha: COMMIT_SHA,
+      targetBranch: "main",
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      gitRunner: git.runner,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.reasons[0]).toContain("could not check whether");
+    expect(git.calls.some((call) => call.args[0] === "merge")).toBe(false);
+  });
+
+  it("handles merge conflict and aborts", async () => {
+    const git = fakeGit({
+      mergeExitCode: 1,
+      mergeStderr: "CONFLICT (content): Merge conflict in index.js\n",
+    });
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await mergeJob({
+      job: SAMPLE_JOB,
+      verification: PASSING_VERIFICATION,
+      gate: PASSING_GATE,
+      commitSha: COMMIT_SHA,
+      targetBranch: "main",
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      gitRunner: git.runner,
+      logger,
+      checkpoints,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.passed).toBe(false);
+    expect(result.merged).toBe(false);
+    expect(result.pushed).toBe(false);
+    expect(result.reasons[0]).toContain("CONFLICT");
+    expect(git.calls.map((call) => call.args.join(" "))).toContain("merge --abort");
+    expect(git.calls.some((call) => call.args[0] === "push")).toBe(false);
+  });
+
+  it("fails when push fails but merge succeeds", async () => {
+    const git = fakeGit({ pushExitCode: 1 });
+    const logger = openLogger();
+
+    const result = await mergeJob({
+      job: SAMPLE_JOB,
+      verification: PASSING_VERIFICATION,
+      gate: PASSING_GATE,
+      commitSha: COMMIT_SHA,
+      targetBranch: "main",
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, PUSH_PATIENT: "true" },
+      gitRunner: git.runner,
+      logger,
+    });
+
+    expect(result.status).toBe("merged");
+    expect(result.passed).toBe(true);
+    expect(result.merged).toBe(true);
+    expect(result.pushed).toBe(false);
+    expect(result.reasons.length).toBeGreaterThan(0);
+    expect(result.reasons[0]).toContain("git push origin main exited with code 1");
+  });
+
+  it("skips merge when already merged but still pushes", async () => {
+    const git = fakeGit({ ancestorExitCode: 0 });
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await mergeJob({
+      job: SAMPLE_JOB,
+      verification: PASSING_VERIFICATION,
+      gate: PASSING_GATE,
+      commitSha: COMMIT_SHA,
+      targetBranch: "main",
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, PUSH_PATIENT: "true" },
+      gitRunner: git.runner,
+      logger,
+      checkpoints,
+    });
+
+    expect(result.status).toBe("already_merged");
+    expect(result.passed).toBe(true);
+    expect(result.merged).toBe(false);
+    expect(result.alreadyMerged).toBe(true);
+    expect(git.calls.some((call) => call.args[0] === "merge" && call.args[1] === "--no-ff")).toBe(false);
+    expect(git.calls.some((call) => call.args.join(" ") === "push origin main")).toBe(true);
+  });
+
+  it("resumes from checkpoint when already merged", async () => {
+    const checkpoints = await openCheckpoints();
+    const cached = { ...PASSING_GATE, jobId: SAMPLE_JOB.id, branch: SAMPLE_JOB.branch, status: "already_merged" as const, passed: true, merged: false, alreadyMerged: true, pushed: false, reasons: [] };
+    await checkpoints.markStep(MERGE_AGENT, SAMPLE_JOB.id, "done", COMMIT_SHA, cached);
+    const git = fakeGit();
+
+    const result = await mergeJob({
+      job: SAMPLE_JOB,
+      verification: PASSING_VERIFICATION,
+      gate: PASSING_GATE,
+      commitSha: COMMIT_SHA,
+      targetBranch: "main",
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      gitRunner: git.runner,
+      checkpoints,
+    });
+
+    expect(result).toEqual(cached);
+    expect(git.calls).toHaveLength(0);
+  });
+
+  it("handles resume from failed merge checkpoint", async () => {
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep(MERGE_AGENT, SAMPLE_JOB.id, "failed", COMMIT_SHA, { status: "failed", passed: false });
+    const git = fakeGit();
+    const logger = openLogger();
+
+    const result = await mergeJob({
+      job: SAMPLE_JOB,
+      verification: PASSING_VERIFICATION,
+      gate: PASSING_GATE,
+      commitSha: COMMIT_SHA,
+      targetBranch: "main",
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      gitRunner: git.runner,
+      logger,
+      checkpoints,
+    });
+
+    // Should run merge again, not resume from failed
+    expect(result.status).toBe("merged");
+    expect(git.calls.length).toBeGreaterThan(0);
+  });
+});
