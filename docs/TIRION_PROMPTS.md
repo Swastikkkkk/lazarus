@@ -22,10 +22,32 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 15 | Fix the five failing verifier tests | fixed (run 50042876721) |
 | 16 | Fix the remaining verifier tests (first attempt) | lost: work done, commit failed on a rebase conflict |
 | 17 | Fix the remaining verifier tests (retry) | fixed, all 322 tests pass locally (run 50074568952) |
-| 18 | Planner as an Omega agent | cancelled: superseded by a later push before it ran. Needs re-queuing |
-| 19 | Nurse lessons in Omega memory | cancelled: superseded by a later push before it ran. Needs re-queuing |
-| 20 | Branch coverage to 80% | queued, not yet run: dropped when a push carried two prompt files; only the last file runs |
-| 21 | Record SonarQube condition values per job | queued, pending |
+| 18 | Planner as an Omega agent | built by GLM (e857842) |
+| 19 | Nurse lessons in Omega memory | built by GLM (c3dd690) |
+| 20 | Branch coverage to 80% | built by Qwen (fa584c3) |
+| 21 | Record SonarQube condition values per job | built by Nemotron (c1d39c2), 439 tests |
+| 22 | Planner calls a real model | built by Qwen (c5773c6) |
+| 23 | Omega tracing for every step | built by Qwen (1051d94) |
+| 24 | Surgeon timeout from the environment | built by Qwen (f1e9056) |
+| 25 | Allowed paths per patient | built by Qwen (dbfffa0) |
+| 26 | Verifier compares tests against the patient baseline | built by GLM (c9eb8bb), 417 tests |
+| 27 | Lessons recorded and read by the Planner | built by Qwen (5575dc9), 431 tests |
+| 28 | (number skipped) | not used |
+| 29 | Verifier installs dependencies in the job worktree | built by GLM (c338b1c), 425 tests |
+| 30 | Planner priority parsing so model plans are not dropped | built by Nemotron (908c0dc), 438 tests |
+| 31 | Surgeon prompt points at the worktree, plus plan concerns | built by GLM (147ed28), 435 tests |
+| 32 | Triage diagnosis as an Omega agent | built by Nemotron (9902327). Left 2 slow tests and 1 skip, fixed in 36 |
+| 33 | Nurse morning report as an Omega agent | built by Nemotron (9a8989c), 504 tests, coverage 93.68% |
+| 34 | Policy rules for JavaScript patients | built by Nemotron (4f162f4) |
+| 35 | Sonar gate that works on the free plan (main mode, restore on fail) | timed out on all 4 models, too big. Split into 38 and 39 |
+| 36 | Fix the Triage agent tests and remove the skip | built by GLM (f895401), 485 tests, no skips |
+| 37 | Verifier compares failing tests by name, one flake retry | built by Nemotron (b98000c), 523 tests |
+| 38 | Gate reads the new analysis by CE task id, fails fast on 4xx | built by Nemotron (09b7532), 528 tests |
+| 39 | Gate main mode: per-job projectVersion, restore master on fail | built by Nemotron (e65f653), no tests, fixed in 42 |
+| 40 | Unique tape test names, failures compared per name count | built by Nemotron (ea0d0da), 540 tests |
+| 41 | Fix 6 Sonar reliability issues from 37 and 40 | built by Nemotron (bd6a194) |
+| 42 | Tests for the gate main mode and restore | built by Nemotron (bc4ee11), 551 tests, gate.ts 91% |
+| 43 | Last 2 Sonar issues, including a restore poll bug | built by Nemotron (e4d88e5), 552 tests |
 
 ## Standing rules
 
