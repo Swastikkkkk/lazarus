@@ -40,7 +40,7 @@ jobs:
       - name: Install and test for coverage
         continue-on-error: true
         run: |
-          npm install --no-audit --no-fund || echo "::warning::npm install failed on the baseline"
+          npm install --legacy-peer-deps --no-audit --no-fund || echo "::warning::npm install failed on the baseline"
           if [ -n "${{ inputs.test_command }}" ]; then ${{ inputs.test_command }} || echo "::warning::tests failed on the baseline"; fi
           ls -l coverage/lcov.info || echo "no coverage report"
 
@@ -52,7 +52,7 @@ jobs:
           echo "args=$a" >> "$GITHUB_OUTPUT"
 
       - name: SonarQube Cloud scan and quality gate
-        uses: SonarSource/sonarqube-scan-action@v5
+        uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
