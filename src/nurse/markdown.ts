@@ -10,11 +10,21 @@
 import type { Complication, MorningModel, TreatmentEntry } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
+import type { NurseNote } from "./nurse-agent.js";
 
 /** Renders the whole morning report as Markdown text. */
-export function renderMorningMarkdown(model: MorningModel): string {
+export function renderMorningMarkdown(
+  model: MorningModel,
+  nurseNote?: NurseNote,
+  nursePath?: string,
+  nurseReason?: string,
+): string {
   const parts: string[] = [];
   parts.push(`# Morning report — ${escapeMarkdown(model.patientName)}`);
+  if (nurseNote) {
+    const attribution = nursePath === "agent" ? "(written by the model)" : `(written without the model: ${nurseReason ?? "unknown reason"})`;
+    parts.push(renderNurseSection(nurseNote, attribution));
+  }
   parts.push(renderShiftSection(model));
   parts.push(renderVitalsSection(model.vitalsRows));
   parts.push(renderTimelineSection(model));
@@ -23,6 +33,24 @@ export function renderMorningMarkdown(model: MorningModel): string {
   parts.push(renderFailuresSection(model.failures));
   parts.push(renderDoctorSection(model.doctor));
   return `${parts.join("\n\n").trimEnd()}\n`;
+}
+
+function renderNurseSection(note: NurseNote, attribution: string): string {
+  const lines = ["## Nurse's note", ``, attribution, ``];
+  lines.push(`**Headline:** ${escapeMarkdown(note.headline)}`);
+  if (note.notes.length > 0) {
+    lines.push(``, "**Notes:**");
+    for (const n of note.notes) {
+      lines.push(`- ${escapeMarkdown(n)}`);
+    }
+  }
+  if (note.nextNight.length > 0) {
+    lines.push(``, "**Next night:**");
+    for (const n of note.nextNight) {
+      lines.push(`- ${escapeMarkdown(n)}`);
+    }
+  }
+  return lines.join("\n");
 }
 
 function renderShiftSection(model: MorningModel): string {

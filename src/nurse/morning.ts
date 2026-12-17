@@ -21,6 +21,8 @@ import { renderChartHtml } from "./html.js";
 import { renderMorningMarkdown } from "./markdown.js";
 import { sessionIdsByJob } from "./sessions.js";
 import { utcDateFromStamp } from "./events.js";
+import { runNurseAgent, type NurseAgentResult, type NurseNote } from "./nurse-agent.js";
+import type { OmegaAgentRunner } from "../agents/planner.js";
 
 export interface MorningOptions {
   env?: NodeJS.ProcessEnv;
@@ -32,6 +34,10 @@ export interface MorningOptions {
   reportsDir?: string;
   /** SonarQube base URL override, for tests only. */
   sonarBaseUrl?: string;
+  /** Nurse agent runner override, for tests only. */
+  nurseRunner?: OmegaAgentRunner;
+  /** Fetch override for the nurse's model provider, for tests only. */
+  nurseFetch?: typeof fetch;
 }
 
 export interface MorningResult {
@@ -42,6 +48,8 @@ export interface MorningResult {
   model: MorningModel;
   /** How many lessons this night's failing jobs left for the next night's plan. */
   lessonsRecorded: number;
+  /** The nurse's note and which path produced it. */
+  nurse: { note: NurseNote; path: import("./nurse-agent.js").NursePath; reason: string };
 }
 
 /**
@@ -73,18 +81,33 @@ export async function writeMorningReport(options: MorningOptions = {}): Promise<
     ...(options.sonarBaseUrl === undefined ? {} : { sonarBaseUrl: options.sonarBaseUrl }),
   });
 
+  // Run the nurse agent to generate the nurse's note
+  const nurseResult = await runNurseAgent(model, {
+    runAgent: options.nurseRunner,
+    env: options.env,
+    fetch: options.nurseFetch,
+  });
+
   const reportsDir = path.resolve(options.reportsDir ?? "reports");
   await fs.mkdir(reportsDir, { recursive: true });
   const markdownPath = path.join(reportsDir, `morning-${date}.md`);
   const htmlPath = path.join(reportsDir, `morning-${date}.html`);
-  await fs.writeFile(markdownPath, renderMorningMarkdown(model), "utf8");
-  await fs.writeFile(htmlPath, renderChartHtml(model), "utf8");
+  await fs.writeFile(markdownPath, renderMorningMarkdown(model, nurseResult.note, nurseResult.path, nurseResult.reason), "utf8");
+  await fs.writeFile(htmlPath, renderChartHtml(model, nurseResult.note, nurseResult.path, nurseResult.reason), "utf8");
   const lessonsRecorded = await recordNightLessons(
     events,
     loggedRunId(events) ?? `night-${date}`,
     lessonsStateDir(env, runsDir),
   );
-  return { runStamp, date, markdownPath, htmlPath, model, lessonsRecorded };
+  return {
+    runStamp,
+    date,
+    markdownPath,
+    htmlPath,
+    model,
+    lessonsRecorded,
+    nurse: { note: nurseResult.note, path: nurseResult.path, reason: nurseResult.reason },
+  };
 }
 
 /**

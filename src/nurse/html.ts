@@ -12,9 +12,16 @@
 import type { Complication, MorningModel, TreatmentEntry } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
+import type { NurseNote } from "./nurse-agent.js";
 
 /** Renders the whole patient chart as one HTML document. */
-export function renderChartHtml(model: MorningModel): string {
+export function renderChartHtml(
+  model: MorningModel,
+  nurseNote?: NurseNote,
+  nursePath?: string,
+  nurseReason?: string,
+): string {
+  const nurseSection = nurseNote ? renderNurseSection(nurseNote, nursePath, nurseReason) : "";
   return [
     "<!doctype html>",
     '<html lang="en">',
@@ -27,6 +34,7 @@ export function renderChartHtml(model: MorningModel): string {
     "<body>",
     '<main class="chart">',
     renderHeader(model),
+    nurseSection,
     renderVitals(model.vitalsRows),
     renderSection("Timeline", `<pre class="timeline">${escapeHtml(model.timeline)}</pre>`),
     renderTreatments(model.treatments),
@@ -67,6 +75,31 @@ function renderHeader(model: MorningModel): string {
     `<dl class="admission">${detail}</dl>`,
     "</header>",
   ].join("\n");
+}
+
+function renderNurseSection(note: NurseNote, nursePath?: string, nurseReason?: string): string {
+  const attribution = nursePath === "agent" ? "(written by the model)" : `(written without the model: ${nurseReason ?? "unknown reason"})`;
+  const items: string[] = [];
+  items.push(`<h2>Nurse's note</h2>`);
+  items.push(`<p class="attribution">${escapeHtml(attribution)}</p>`);
+  items.push(`<p><strong>Headline:</strong> ${escapeHtml(note.headline)}</p>`);
+  if (note.notes.length > 0) {
+    items.push("<strong>Notes:</strong>");
+    items.push("<ul>");
+    for (const n of note.notes) {
+      items.push(`<li>${escapeHtml(n)}</li>`);
+    }
+    items.push("</ul>");
+  }
+  if (note.nextNight.length > 0) {
+    items.push("<strong>Next night:</strong>");
+    items.push("<ul>");
+    for (const n of note.nextNight) {
+      items.push(`<li>${escapeHtml(n)}</li>`);
+    }
+    items.push("</ul>");
+  }
+  return renderSection("Nurse's note", items.join("\n"));
 }
 
 function renderVitals(rows: readonly VitalsRow[]): string {
@@ -235,6 +268,12 @@ body {
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
 }
 h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
 h2 {

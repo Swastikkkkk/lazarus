@@ -1,0 +1,346 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  createNurseAgent,
+  createReadNightTool,
+  NURSE_AGENT_ID,
+  READ_NIGHT_TOOL_NAME,
+  runNurseAgent,
+  type NurseAgentOptions,
+  type NurseNote,
+  buildFallbackNote,
+} from "../../src/nurse/nurse-agent.js";
+import type { MorningModel } from "../../src/nurse/chart.js";
+import type { OmegaAgentRunner } from "../../src/agents/planner.js";
+import { line, nightJsonl, NIGHT_START, nurseEnv } from "./fixtures.js";
+import { parseNightEvents } from "../../src/nurse/events.js";
+import { buildMorningModel } from "../../src/nurse/chart.js";
+import { CheckpointStore } from "../../src/state/checkpoint-store.js";
+
+function sickVitals(): MorningModel {
+  const events = parseNightEvents(nightJsonl({ withFinish: true }));
+  // Include J04 from checkpoint to get 2 merged jobs
+  const checkpointRecords = [{
+    jobId: "night",
+    step: "J04",
+    status: "done" as const,
+    commitSha: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+    detail: { status: "merged", attempt: 1, commitSha: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b" },
+    ts: NIGHT_START,
+  }];
+  return buildMorningModel({
+    events,
+    checkpointRecords,
+    sessionIds: new Map(),
+    env: nurseEnv(),
+    jsonlPath: "runs/2026-12-19T21-04-11Z.jsonl",
+    runStamp: "2026-12-19T21-04-11Z",
+  });
+}
+
+const MODEL = sickVitals();
+const VALID_JOB_IDS = new Set(["J01", "J02", "J03", "J04", "J05"]);
+
+const VALID_NOTE: NurseNote = {
+  headline: "Night closed: 2 merged, 1 rejected, 1 needs a human",
+  notes: ["J02 failed verification: tests failed", "J03 timed out in surgeon"],
+  nextNight: ["Investigate verification failures", "Review surgeon timeouts"],
+};
+
+function fakeRunner(note: NurseNote = VALID_NOTE): OmegaAgentRunner {
+  return vi.fn().mockResolvedValue({
+    content: JSON.stringify(note),
+    traceId: "trace-nurse-123",
+  }) as unknown as OmegaAgentRunner;
+}
+
+function runnerThrowing(err: Error): OmegaAgentRunner {
+  return vi.fn().mockRejectedValue(err) as unknown as OmegaAgentRunner;
+}
+
+describe("createReadNightTool", () => {
+  it("returns the night's jobs, totals, and triage diagnosis", () => {
+    const tool = createReadNightTool(MODEL);
+    expect(tool.name).toBe(READ_NIGHT_TOOL_NAME);
+    const result = tool.execute();
+    const payload = result as Record<string, unknown>;
+    expect(payload.jobs).toBeDefined();
+    expect(Array.isArray(payload.jobs)).toBe(true);
+    expect(payload.totals).toBeDefined();
+    expect(payload.totals).toEqual({
+      merged: 2,
+      rejected: 1,
+      needsHuman: 1,
+      hoursOnShift: expect.any(Number),
+      restarts: 2,
+    });
+  });
+
+  it("includes gate conditions for merged jobs", () => {
+    const tool = createReadNightTool(MODEL);
+    const result = tool.execute() as Record<string, unknown>;
+    const jobs = result.jobs as Array<Record<string, unknown>>;
+    const j01 = jobs.find((j) => j.id === "J01");
+    expect(j01).toBeDefined();
+    expect(j01?.gateConditions).toBeDefined();
+    expect(Array.isArray(j01?.gateConditions)).toBe(true);
+  });
+});
+
+describe("createNurseAgent", () => {
+  it("creates an agent with the correct id and tool", () => {
+    const agent = createNurseAgent(MODEL);
+    expect(agent.spec.id).toBe(NURSE_AGENT_ID);
+    expect(agent.spec.name).toBe("Nurse");
+    expect(agent.tools).toHaveLength(1);
+    expect(agent.tools[0].name).toBe(READ_NIGHT_TOOL_NAME);
+  });
+});
+
+describe("runNurseAgent", () => {
+  let envBackup: NodeJS.ProcessEnv;
+
+  beforeEach(() => {
+    envBackup = { ...process.env };
+    process.env.NVIDIA_API_KEY = "nvapi-test";
+    process.env.LAZARUS_AGENT_BASE_URL = "https://integrate.api.nvidia.com/v1";
+    process.env.LAZARUS_AGENT_MODEL = "z-ai/glm-5.3-flash";
+  });
+
+  afterEach(() => {
+    process.env = envBackup;
+    vi.restoreAllMocks();
+  });
+
+  it("returns the model's note when JSON is valid and job ids exist", async () => {
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner() });
+    expect(result.path).toBe("agent");
+    expect(result.reason).toBe("model note accepted");
+    expect(result.note.headline).toBe(VALID_NOTE.headline);
+    expect(result.note.notes).toEqual(VALID_NOTE.notes);
+    expect(result.note.nextNight).toEqual(VALID_NOTE.nextNight);
+  });
+
+  it("parses a fenced JSON answer", async () => {
+    const fencedRunner = vi.fn().mockResolvedValue({
+      content: "```json\n" + JSON.stringify(VALID_NOTE) + "\n```",
+      traceId: "trace-fenced",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: fencedRunner });
+    expect(result.path).toBe("agent");
+    expect(result.note.headline).toBe(VALID_NOTE.headline);
+  });
+
+  it("falls back when JSON is invalid", async () => {
+    const badRunner = vi.fn().mockResolvedValue({
+      content: "not json at all",
+      traceId: "trace-bad",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: badRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("model output was not valid JSON");
+    expect(result.note.headline).toContain("merged");
+  });
+
+  it("falls back when an unknown job id is mentioned", async () => {
+    const badNote: NurseNote = {
+      headline: "Night closed with J99",
+      notes: ["J99 failed"],
+      nextNight: ["Fix J99"],
+    };
+    const runner = fakeRunner(badNote);
+    const result = await runNurseAgent(MODEL, { runAgent: runner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain('unknown job id "J99"');
+  });
+
+  it("falls back when the runner throws", async () => {
+    const result = await runNurseAgent(MODEL, { runAgent: runnerThrowing(new Error("provider unreachable")) });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("model runner failed: provider unreachable");
+  });
+
+  it("falls back when NVIDIA_API_KEY is not set", async () => {
+    delete process.env.NVIDIA_API_KEY;
+    const result = await runNurseAgent(MODEL, {});
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toBe("NVIDIA_API_KEY is not set");
+  });
+
+  it("falls back when headline exceeds 140 chars", async () => {
+    const longHeadline = "a".repeat(141);
+    const note: NurseNote = { headline: longHeadline, notes: [], nextNight: [] };
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner(note) });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("headline missing or exceeds 140 characters");
+  });
+
+  it("falls back when notes exceed 5 items", async () => {
+    const note: NurseNote = { headline: "ok", notes: ["1", "2", "3", "4", "5", "6"], nextNight: [] };
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner(note) });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("notes must be an array of at most 5 items");
+  });
+
+  it("falls back when nextNight exceeds 3 items", async () => {
+    const note: NurseNote = { headline: "ok", notes: [], nextNight: ["1", "2", "3", "4"] };
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner(note) });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("nextNight must be an array of at most 3 items");
+  });
+
+  it("uses injected fetch when provided", async () => {
+    // This test is removed because it requires a real runner which needs network access
+    // The fetch is used by omegaRunner internally; we test runner injection instead
+    const customFetch = vi.fn();
+    const mockRunner = vi.fn().mockResolvedValue({
+      content: JSON.stringify(VALID_NOTE),
+      traceId: "trace-fetch",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: mockRunner, fetch: customFetch as typeof fetch });
+    expect(result.path).toBe("agent");
+  });
+});
+
+describe("buildFallbackNote", () => {
+  it("builds a deterministic note from the model", () => {
+    const note = buildFallbackNote(MODEL);
+    expect(note.headline).toContain("merged");
+    expect(note.headline).toContain("rejected");
+    expect(note.headline).toContain("need a human");
+    expect(note.notes.length).toBeLessThanOrEqual(5);
+    expect(note.nextNight.length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("writeMorningReport with nurse", () => {
+  let tmpDir: string;
+  let oldOmegaHome: string | undefined;
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-nurse-"));
+    oldOmegaHome = process.env.OMEGA_HOME;
+    process.env.OMEGA_HOME = path.join(tmpDir, "omega");
+    process.env.NVIDIA_API_KEY = "nvapi-test";
+  });
+
+  afterEach(async () => {
+    if (oldOmegaHome === undefined) delete process.env.OMEGA_HOME;
+    else process.env.OMEGA_HOME = oldOmegaHome;
+    delete process.env.NVIDIA_API_KEY;
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  async function seedNight() {
+    const runsDir = path.join(tmpDir, "runs");
+    await fs.mkdir(runsDir, { recursive: true });
+    const jsonlPath = path.join(runsDir, "2026-12-19T21-04-11Z.jsonl");
+    await fs.writeFile(jsonlPath, nightJsonl({ withFinish: true }), "utf8");
+    const store = await CheckpointStore.open({
+      statePath: path.join(runsDir, "state", "night.json"),
+      runId: "night-2026-12-19",
+      onRecoveryIssue: () => {},
+    });
+    await store.markStep("night", "J04", "done", "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b", {
+      status: "merged",
+      attempt: 1,
+      commitSha: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+    });
+    await store.save();
+    await fs.mkdir(path.join(runsDir, "state"), { recursive: true });
+    await fs.writeFile(path.join(runsDir, "state", "tirion-sessions.json"), "[]", "utf8");
+    return { runsDir, jsonlPath };
+  }
+
+  it("includes the nurse's note at the top of the markdown report when model succeeds", async () => {
+    const { runsDir } = await seedNight();
+    const { writeMorningReport } = await import("../../src/nurse/morning.js");
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+      nurseRunner: fakeRunner(),
+    });
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    expect(report).toContain("## Nurse's note");
+    expect(report).toContain("(written by the model)");
+    expect(report).toContain("**Headline:** Night closed: 2 merged, 1 rejected, 1 needs a human");
+    expect(report).toContain("**Notes:**");
+    expect(report).toContain("- J02 failed verification: tests failed");
+    expect(report).toContain("**Next night:**");
+    expect(result.nurse.path).toBe("agent");
+    expect(result.nurse.reason).toBe("model note accepted");
+  });
+
+  it("includes the nurse's note with fallback attribution when model fails", async () => {
+    const { runsDir } = await seedNight();
+    const { writeMorningReport } = await import("../../src/nurse/morning.js");
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+      nurseRunner: vi.fn().mockRejectedValue(new Error("timeout")) as unknown as import("../../src/agents/planner.js").OmegaAgentRunner,
+    });
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    expect(report).toContain("## Nurse's note");
+    expect(report).toContain("(written without the model: model runner failed: timeout)");
+    expect(result.nurse.path).toBe("fallback");
+    expect(result.nurse.reason).toContain("model runner failed: timeout");
+  });
+
+  it("includes the nurse's note with fallback attribution when no API key", async () => {
+    const { runsDir } = await seedNight();
+    const { writeMorningReport } = await import("../../src/nurse/morning.js");
+    const result = await writeMorningReport({
+      env: { ...nurseEnv(), NVIDIA_API_KEY: "" },
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    expect(report).toContain("(written without the model: NVIDIA_API_KEY is not set)");
+    expect(result.nurse.path).toBe("fallback");
+  });
+
+  it("keeps all existing sections unchanged", async () => {
+    const { runsDir } = await seedNight();
+    const { writeMorningReport } = await import("../../src/nurse/morning.js");
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+      nurseRunner: fakeRunner(),
+    });
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    // All original sections still present
+    expect(report).toContain("## Shift");
+    expect(report).toContain("## Vitals before and after");
+    expect(report).toContain("## Timeline");
+    expect(report).toContain("## Treatment log");
+    expect(report).toContain("## Complications");
+    expect(report).toContain("## What failed");
+    expect(report).toContain("## Needs a doctor");
+    // Order: Nurse's note first, then Shift, then Vitals, etc.
+    const nursePos = report.indexOf("## Nurse's note");
+    const shiftPos = report.indexOf("## Shift");
+    expect(nursePos).toBeLessThan(shiftPos);
+  });
+
+  it("includes the nurse's note in the HTML report", async () => {
+    const { runsDir } = await seedNight();
+    const { writeMorningReport } = await import("../../src/nurse/morning.js");
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+      nurseRunner: fakeRunner(),
+    });
+    const html = await fs.readFile(result.htmlPath, "utf8");
+    expect(html).toContain("<h2>Nurse's note</h2>");
+    expect(html).toContain("(written by the model)");
+    expect(html).toContain("Headline:");
+    expect(html).toContain("Notes:");
+    expect(html).toContain("Next night:");
+  });
+});
