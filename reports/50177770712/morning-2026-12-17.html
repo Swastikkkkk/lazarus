@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazarus chart — request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", Poppins, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-17T22:59:59.984Z</dd></div><div class="fact"><dt>Discharged</dt><dd>still on shift (no night.finished in the log)</dd></div><div class="fact"><dt>Hours on shift</dt><dd>unknown</dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T22-59-58Z.jsonl">0</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace trace_e34a1e11-2855-46a3-983a-741db7a0363b, path agent</dd></div><div class="fact"><dt>Chart source</dt><dd><code>/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T22-59-58Z.jsonl</code></dd></div></dl>
+</header>
+<section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
+<p class="attribution">(written without the model: NVIDIA_API_KEY is not set)</p>
+<p><strong>Headline:</strong> Night closed: 0 merged, 2 rejected, 1 need a human</p>
+<strong>Notes:</strong>
+<ul>
+<li>Surgeon ended with status no_change</li>
+<li>quality gate status request failed with HTTP 403: Organization is not allowed to access data from non main branches.</li>
+</ul>
+<strong>Next night:</strong>
+<ul>
+<li>Investigate surgeon failures</li>
+<li>Investigate gate failures</li>
+<li>Investigate unknown failures</li>
+</ul></section>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T22-59-58Z.jsonl">passing</a></td><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T22-59-58Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T22-59-58Z.jsonl">1475</a></td><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T22-59-58Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">93.7%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">3</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">30</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">22</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T22-59-58Z.jsonl">72</a></td><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T22-59-58Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T22-59-58Z.jsonl">17</a></td><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T22-59-58Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">22:59:59 night    night.started night opened for master
+22:59:59 triage   triage.step.started [triage] admission step install started
+23:00:42 triage   triage.step.finished [triage] admission step install done
+23:00:42 triage   triage.step.started [triage] admission step build started
+23:00:42 triage   triage.step.finished [triage] admission step build done
+23:00:42 triage   triage.step.started [triage] admission step tests started
+23:00:49 triage   triage.step.finished [triage] admission step tests done
+23:00:49 triage   triage.step.started [triage] admission step audit started
+23:00:57 triage   triage.step.finished [triage] admission step audit done
+23:00:57 triage   triage.step.started [triage] admission step outdated started
+23:00:59 triage   triage.step.finished [triage] admission step outdated done
+23:00:59 triage   triage.step.started [triage] admission step sonar started
+23:00:59 triage   triage.step.finished [triage] admission step sonar done
+23:00:59 triage   triage.vitals [triage] vitals recorded: build passing, tests 1475 passed / 36 failed, audit 72 findings, 17 outdated deps
+23:01:58 triage   triage.diagnosis {&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model diagnosis accepted&quot;,&quot;summary&quot;:&quot;Install succeeds but 36 of ~1511 tests fail (tunneling...
+23:05:16 planner  planner.lessons {&quot;count&quot;:0,&quot;demoted&quot;:[]}
+23:05:16 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;z-ai/glm-5.3-flash&quot;,&quot;droppedJobs&quot;:[],&quot;traceId&quot;...
+23:05:16 night    job.started [J07] started: Upgrade elliptic to clear its npm audit advisories
+23:05:16 surgeon  surgeon.started [J07] worktree on branch lazarus/job-J07
+23:20:42 surgeon  tirion.finished [J07] Tirion finished in 926s
+23:20:42 surgeon  surgeon.no_change [J07] {&quot;commitSha&quot;:null}
+23:20:42 night    job.rejected [J07] REJECTED at surgeon: Surgeon ended with status no_change
+23:20:42 surgeon  surgeon.started [J07] worktree on branch lazarus/job-J07
+23:36:56 surgeon  tirion.finished [J07] Tirion finished in 973s
+23:36:56 surgeon  surgeon.committed [J07] {&quot;commitSha&quot;:&quot;21c8870902f8bb2f67da05dea6405536b952b0ae&quot;}
+23:37:06 verifier tests.result [J07] tests passed: 1476 passed, 35 failed, coverage 96.91%
+23:37:51 gate     gate.result [J07] quality gate ERROR_HTTP: quality gate status request failed with HTTP 403: Organization is not allowed to access data from non main branches.
+23:37:51 gate     job.rejected [J07] REJECTED at gate: quality gate status request failed with HTTP 403: Organization is not allowed to access data from non main branches.
+23:37:51 gate     gate.restore.start [J07] {&quot;targetPath&quot;:&quot;/home/swast/actions-runner/_work/lazarus/lazarus/workspace/target&quot;,&quot;projectVersion&quot;:&quot;night-2026-12-17-...
+23:38:39 gate     gate.restored [J07] {&quot;ok&quot;:false,&quot;reason&quot;:&quot;quality gate status request failed with HTTP 403: Organization is not allowed to access data fr...
+23:38:39 night    job.needs_human [J07] NEEDS HUMAN after 2 attempts: quality gate status request failed with HTTP 403: Organization is not allowed to access data from non main branches.
+23:38:39 night    job.started [J11] started: Upgrade form-data to clear its npm audit advisories
+23:38:39 surgeon  surgeon.started [J11] worktree on branch lazarus/job-J11</pre></section>
+<section class="block"><h2>Treatment log</h2><li>No jobs merged tonight.</li></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">rejected fix</span> J07 was rejected at surgeon: Surgeon ended with status no_change</li>
+<li><span class="kind">rejected fix</span> J07 was rejected at gate: quality gate status request failed with HTTP 403: Organization is not allowed to access data from non main branches.</li>
+<li><span class="kind">needs a human</span> J07 needs a human after 2 attempts: quality gate status request failed with HTTP 403: Organization is not allowed to access data from non main branches.</li>
+<li><span class="kind">crash</span> the log ends without night.finished: the night never closed cleanly</li></ul></section>
+</main>
+</body>
+</html>
