@@ -464,7 +464,12 @@ export function extractAnalysisUrl(
   if (fromScanner !== undefined) {
     return fromScanner;
   }
-  const base = (baseUrl ?? "https://sonarcloud.io").replace(/\/+$/, "");
+  const configuredBase = baseUrl ?? "https://sonarcloud.io";
+  let baseEnd = configuredBase.length;
+  while (baseEnd > 0 && configuredBase[baseEnd - 1] === "/") {
+    baseEnd--;
+  }
+  const base = configuredBase.slice(0, baseEnd);
   const params = new URLSearchParams({ id: projectKey, branch });
   return `${base}/dashboard?${params.toString()}`;
 }

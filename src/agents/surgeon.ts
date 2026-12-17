@@ -66,11 +66,73 @@ export type GitRunner = (args: readonly string[], cwd: string) => Promise<GitOut
 /** Recognizes an interactive request instead of letting a headless run wait for a person. */
 export function looksLikeInputPrompt(text: string): boolean {
   return (
-    /(?:\[y\/n\]|\(y\/n\)|\(yes\/no\)|press\s+[^\n]{0,60}\s+to\s+continue)/i.test(text) ||
+    /(?:\[y\/n\]|\(y\/n\)|\(yes\/no\))/i.test(text) ||
+    hasPressToContinue(text) ||
     /(?:do you want to|are you sure|would you like to|continue\?|proceed\?|enter\s+(?:your\s+)?(?:password|token|credentials|choice|selection|input))/i.test(
       text,
     )
   );
+}
+
+/** Linear-time equivalent of press\s+[^\n]{0,60}\s+to\s+continue (case-insensitive). */
+function hasPressToContinue(text: string): boolean {
+  for (let press = 0; press + 5 <= text.length; press++) {
+    if (!matchesIgnoreCase(text, "press", press)) {
+      continue;
+    }
+    const firstWhitespace = press + 5;
+    if (!isWhitespace(text[firstWhitespace])) {
+      continue;
+    }
+    let middleStart = firstWhitespace;
+    while (isWhitespace(text[middleStart])) {
+      middleStart++;
+    }
+    if (middleStart - firstWhitespace >= 2 && matchesToContinue(text, middleStart)) {
+      return true;
+    }
+    for (let middleLength = 0; middleLength <= 60; middleLength++) {
+      const cursor = middleStart + middleLength;
+      if (cursor >= text.length) {
+        break;
+      }
+      if (isWhitespace(text[cursor])) {
+        let to = cursor;
+        while (isWhitespace(text[to])) {
+          to++;
+        }
+        if (matchesToContinue(text, to)) {
+          return true;
+        }
+      }
+      if (text[cursor] === "\n") {
+        break;
+      }
+    }
+  }
+  return false;
+}
+
+function matchesToContinue(text: string, to: number): boolean {
+  if (!matchesIgnoreCase(text, "to", to)) {
+    return false;
+  }
+  let cursor = to + 2;
+  if (!isWhitespace(text[cursor])) {
+    return false;
+  }
+  while (isWhitespace(text[cursor])) {
+    cursor++;
+  }
+  return matchesIgnoreCase(text, "continue", cursor);
+}
+
+function matchesIgnoreCase(text: string, literal: string, offset: number): boolean {
+  return text.slice(offset, offset + literal.length).toLowerCase() === literal;
+}
+
+function isWhitespace(character: string | undefined): boolean {
+  return character !== undefined && /\s/.test(character);
 }
 
 /** Runs Tirion with an allowlisted environment, closed stdin, streaming output and a hard timeout. */
@@ -151,7 +213,7 @@ export function runGitCommand(args: readonly string[], cwd: string): Promise<Git
     execFile(
       "git",
       [...args],
-      { cwd, shell: false, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+      { cwd, env: { ...process.env, PATH: fixedCommandPath() }, shell: false, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) => {
         const code = (error as NodeJS.ErrnoException | null)?.code;
         resolve({
@@ -167,6 +229,16 @@ export function runGitCommand(args: readonly string[], cwd: string): Promise<Git
       },
     );
   });
+}
+
+/** A fixed command lookup path, with the current Node runtime available as a fallback. */
+function fixedCommandPath(): string {
+  const directories = ["/usr/local/bin", "/usr/bin", "/bin"];
+  const executableDirectory = path.dirname(process.execPath);
+  if (!directories.includes(executableDirectory)) {
+    directories.push(executableDirectory);
+  }
+  return directories.join(":");
 }
 
 /** Copies only the variables Tirion is allowed to see. */

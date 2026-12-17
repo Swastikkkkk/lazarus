@@ -443,7 +443,7 @@ function vitalsFromCheckpoints(records: CheckpointRecord[], context: NightContex
   const timestamps = records
     .filter((record) => record.jobId === TRIAGE_JOB)
     .map((record) => record.timestamp)
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
   return {
     patient: {
       repoUrl: context.config.targetRepoUrl,

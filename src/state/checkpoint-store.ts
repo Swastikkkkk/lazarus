@@ -203,8 +203,8 @@ export class CheckpointStore {
   private toRunOutput(): AgentWorkflowRunOutput {
     const timestamps = this.records.map((r) => r.timestamp);
     const now = this.now().toISOString();
-    const startedAt = timestamps.length > 0 ? timestamps.reduce(earlier) : now;
-    const endedAt = timestamps.length > 0 ? timestamps.reduce(later) : now;
+    const startedAt = timestamps.length > 0 ? timestamps.reduce((a, b) => earlier(a, b), timestamps[0]) : now;
+    const endedAt = timestamps.length > 0 ? timestamps.reduce((a, b) => later(a, b), timestamps[0]) : now;
     return {
       id: this.runId,
       workflowId: NIGHT_WORKFLOW_ID,

@@ -283,12 +283,12 @@ export function parseTestOutput(output: string): TestCounts | undefined {
     };
   }
   // mocha: "12 passing" / "1 failing"
-  const mochaPass = /(\d+)\s+passing/.exec(output);
-  const mochaFail = /(\d+)\s+(?:failing|failures)/.exec(output);
-  if (mochaPass !== null || mochaFail !== null) {
+  const mochaPass = countBefore(output, ["passing"]);
+  const mochaFail = countBefore(output, ["failing", "failures"]);
+  if (mochaPass !== undefined || mochaFail !== undefined) {
     return {
-      passed: mochaPass !== null ? toInt(mochaPass[1]) : 0,
-      failed: mochaFail !== null ? toInt(mochaFail[1]) : 0,
+      passed: mochaPass ?? 0,
+      failed: mochaFail ?? 0,
     };
   }
   return undefined;
@@ -296,6 +296,29 @@ export function parseTestOutput(output: string): TestCounts | undefined {
 
 function toInt(text: string): number {
   return Number.parseInt(text, 10);
+}
+
+/** Finds a decimal count followed by whitespace and one of the supplied labels. */
+function countBefore(output: string, labels: readonly string[]): number | undefined {
+  let index = 0;
+  while (index < output.length) {
+    if (output[index] < "0" || output[index] > "9") {
+      index++;
+      continue;
+    }
+    const start = index;
+    while (output[index] >= "0" && output[index] <= "9") {
+      index++;
+    }
+    let labelStart = index;
+    while (/\s/.test(output[labelStart] ?? "")) {
+      labelStart++;
+    }
+    if (labelStart > index && labels.some((label) => output.startsWith(label, labelStart))) {
+      return toInt(output.slice(start, index));
+    }
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -353,7 +376,12 @@ export async function fetchSonarMetrics(
     return { status: "missing_config", missing };
   }
 
-  const baseUrl = (options.baseUrl ?? "https://sonarcloud.io").replace(/\/+$/, "");
+  const configuredBaseUrl = options.baseUrl ?? "https://sonarcloud.io";
+  let baseUrlEnd = configuredBaseUrl.length;
+  while (baseUrlEnd > 0 && configuredBaseUrl[baseUrlEnd - 1] === "/") {
+    baseUrlEnd--;
+  }
+  const baseUrl = configuredBaseUrl.slice(0, baseUrlEnd);
   const url =
     `${baseUrl}/api/measures/component` +
     `?component=${encodeURIComponent(env.SONAR_PROJECT_KEY_PATIENT!.trim())}` +
