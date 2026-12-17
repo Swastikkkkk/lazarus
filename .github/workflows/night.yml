@@ -37,12 +37,13 @@ permissions:
   contents: write
 
 concurrency:
-  group: night
+  # One night per runner, so GitHub's runner and the laptop can each run one.
+  group: night-${{ inputs.runner }}
   cancel-in-progress: false
 
 jobs:
   night:
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted","lazarus"]') || 'ubuntu-latest' }}
     timeout-minutes: ${{ fromJSON(inputs.minutes) }}
     env:
       TARGET_REPO_URL: ${{ inputs.target_repo_url }}
@@ -60,11 +61,14 @@ jobs:
           # Keep runs/state (ignored by git) between runs, so a killed night resumes from its checkpoints.
           clean: false
 
+      # Downloads from GitHub's release servers can hang on the laptop, so these fail fast instead.
       - uses: actions/setup-node@v4
+        timeout-minutes: 5
         with:
           node-version: "22"
 
       - name: Install Tirion
+        timeout-minutes: 5
         run: |
           command -v tirion || curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh -s -- --no-app --no-shell-update
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
