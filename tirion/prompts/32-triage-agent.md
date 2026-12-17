@@ -1,0 +1,11 @@
+Make Triage a real Omega agent on top of the deterministic vitals, the same way the Planner works in src/agents/planner-agent.ts.
+
+1. New file src/agents/triage-agent.ts. After the deterministic Triage steps give PatientVitals, run an Omega agent with id "triage" and one read-only tool read_vitals (install, build, tests counts, audit packages, outdated names, sonar metrics; no paths outside the patient, no secrets). The agent returns only JSON: {"summary": string (at most 400 characters), "risks": string[] (at most 5, each at most 160 characters), "focus": concern[] (subset of build, tests, security, deps, smells, bugs)}. Parse JSON out of a code fence or surrounding text like the Planner does.
+2. Validate: summary non-empty, risks and focus within limits, focus only known concerns. On any failure, missing NVIDIA_API_KEY, model error or timeout (90 seconds), use a deterministic diagnosis built from the vitals: one summary sentence with the counts, risks from failing install or tests or audit advisories, focus = the concerns that have findings. Record which path ran and why.
+3. Reuse omegaRunner and the model env vars from planner-agent.ts; export what you need from there without changing its behavior. Use LAZARUS_AGENT_MODEL the same way.
+4. In src/night.ts, after the vitals are ready and before the Planner, run the diagnosis once per night: store it in a checkpoint (job "triage", step "diagnosis") so a resumed night reuses it and does not call the model again. Log one event triage.diagnosis with { path, reason, summary, risks, focus, traceId } using the existing tracing helper. Make the agent runner injectable in the night options like plannerRunner, so tests use fakes.
+5. The diagnosis does not change the plan yet.
+
+Tests with fakes only: valid model JSON is used; fenced JSON is parsed; bad JSON, unknown focus and a thrown runner each fall back with a reason; no key falls back; a resumed night does not call the runner twice; the event is logged once.
+
+Keep it under 350 lines. Touch only the new triage-agent.ts, its test, src/night.ts, its test, and the smallest export change in planner-agent.ts. Do not touch planner.ts, verifier.ts, gate.ts or anything under src/nurse.
