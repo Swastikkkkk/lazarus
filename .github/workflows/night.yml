@@ -26,6 +26,12 @@ on:
       minutes:
         description: "Job time limit in minutes (GitHub runners stop at 360)"
         default: "120"
+      max_jobs:
+        description: "Most jobs to try (a dry run needs 2 or 3)"
+        default: "60"
+      surgeon_minutes:
+        description: "Time limit for one Surgeon try, in minutes"
+        default: "30"
 
 permissions:
   contents: write
@@ -86,6 +92,11 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
+          # Stop starting new jobs 15 minutes before the job limit, so the report and logs still get written.
+          export NIGHT_MAX_HOURS=$(awk -v m="${{ inputs.minutes }}" 'BEGIN { h = (m - 15) / 60; if (h < 0.1) h = 0.1; printf "%.2f", h }')
+          export NIGHT_MAX_JOBS="${{ inputs.max_jobs }}"
+          export LAZARUS_SURGEON_TIMEOUT_MINUTES="${{ inputs.surgeon_minutes }}"
+          echo "budget: $NIGHT_MAX_HOURS hours, $NIGHT_MAX_JOBS jobs, $LAZARUS_SURGEON_TIMEOUT_MINUTES minutes per Surgeon try"
           npm run night
 
       - name: Morning report

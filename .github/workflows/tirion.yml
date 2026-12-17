@@ -17,7 +17,8 @@ permissions:
   actions: write
 
 concurrency:
-  group: tirion
+  # One queue per prompt, so prompts that touch different files run side by side.
+  group: tirion-${{ inputs.prompt || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -106,7 +107,7 @@ jobs:
               --build-provider-profile nvidia --build-base-model "$MODEL" \
               --mode build --access auto --allow-network \
               --prompt-permission-mode allow-and-record \
-              --timeout 2700 --format jsonl \
+              --timeout 900 --format jsonl \
               -o "tirion/logs/$NAME.answer.md" > "/tmp/$NAME.jsonl" 2> "/tmp/$NAME.stderr"
             code=$?
             finished=$(date -u +%FT%TZ)
