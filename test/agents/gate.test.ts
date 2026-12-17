@@ -1452,3 +1452,339 @@ describe("mergeJob additional branches", () => {
     expect(git.calls.length).toBeGreaterThan(0);
   });
 });
+
+// -- runGate main mode and restore scan ----------------------------------------
+
+describe("runGate main mode", () => {
+  it("branch mode (default) includes sonar.branch.name and no projectVersion", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(result.mode).toBe("branch");
+    expect(result.passed).toBe(true);
+    const scannerCall = scanner.calls[0]!;
+    expect(scannerCall.args).toContain("-Dsonar.branch.name=lazarus/job-J01");
+    expect(scannerCall.args.some((a) => a.startsWith("-Dsonar.projectVersion="))).toBe(false);
+  });
+
+  it("main mode omits sonar.branch.name and includes projectVersion", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+      runner: scanner.runner,
+      fetchImpl,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(result.mode).toBe("main");
+    expect(result.passed).toBe(true);
+    const scannerCall = scanner.calls[0]!;
+    expect(scannerCall.args.some((a) => a.startsWith("-Dsonar.branch.name="))).toBe(false);
+    expect(scannerCall.args).toContain("-Dsonar.projectVersion=run-J01-a1");
+  });
+
+  it("main mode with custom runId and attempt builds correct projectVersion", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+      runId: "custom-run",
+      attempt: 2,
+      runner: scanner.runner,
+      fetchImpl,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(result.mode).toBe("main");
+    const scannerCall = scanner.calls[0]!;
+    expect(scannerCall.args).toContain("-Dsonar.projectVersion=custom-run-J01-a2");
+  });
+
+  it("main mode, gate OK: no restore scan, no gate.restored event", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+    const logger = openLogger();
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+      runner: scanner.runner,
+      fetchImpl,
+      logger,
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(result.passed).toBe(true);
+    expect(result.mode).toBe("main");
+    // Only one scanner call (no restore scan)
+    expect(scanner.calls).toHaveLength(1);
+    await logger.flush();
+    const events = await readEvents(logger);
+    const restoredEvents = events.filter((e) => e.event === "gate.restored");
+    expect(restoredEvents).toHaveLength(0);
+  });
+
+  it("main mode, gate ERROR: runs restore scan on targetPath with restore projectVersion", async () => {
+    await writeWorktree();
+    const targetPath = path.join(workspaceDir(), "target");
+    await fs.mkdir(path.join(targetPath, ".scannerwork"), { recursive: true });
+    await fs.writeFile(path.join(targetPath, ".scannerwork", "report-task.txt"), "ceTaskId=RESTORE123\n", "utf8");
+
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl, calls } = fakeFetch(
+      // Initial quality gate poll (branch-based, no report-task.txt in worktree)
+      () => gateResponse("ERROR", [{ status: "ERROR", metricKey: "new_coverage", error: "Coverage low" }]),
+      // CE task poll for restore scan - PENDING
+      () => new Response(JSON.stringify({ task: { status: "PENDING" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // CE task poll for restore scan - SUCCESS
+      () => new Response(JSON.stringify({ task: { status: "SUCCESS", analysisId: "ANALYSIS_RESTORE" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // Quality gate poll for restore scan
+      () => gateResponse("OK", OK_CONDITIONS)
+    );
+    const logger = openLogger();
+    const sleeps: number[] = [];
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+      runner: scanner.runner,
+      fetchImpl,
+      logger,
+      checkpoints: await openCheckpoints(),
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+
+    // Original gate result stays failed
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("ERROR");
+    expect(result.mode).toBe("main");
+
+    // Two scanner calls: initial + restore
+    expect(scanner.calls).toHaveLength(2);
+    const restoreCall = scanner.calls[1]!;
+    expect(restoreCall.cwd).toBe(targetPath);
+    expect(restoreCall.args).toContain("-Dsonar.projectVersion=run-J01-restore");
+    expect(restoreCall.args.some((a) => a.startsWith("-Dsonar.branch.name="))).toBe(false);
+
+    // gate.restored logged with ok true
+    await logger.flush();
+    const events = await readEvents(logger);
+    const restoredEvents = events.filter((e) => e.event === "gate.restored");
+    expect(restoredEvents).toHaveLength(1);
+    expect(restoredEvents[0]!.detail).toMatchObject({ ok: true, reason: "" });
+  });
+
+  it("main mode, restore scanner exits non-zero: gate.restored ok false, job result unchanged", async () => {
+    await writeWorktree();
+    const targetPath = path.join(workspaceDir(), "target");
+    await fs.mkdir(path.join(targetPath, ".scannerwork"), { recursive: true });
+    await fs.writeFile(path.join(targetPath, ".scannerwork", "report-task.txt"), "ceTaskId=RESTORE123\n", "utf8");
+
+    // Track all scanner calls manually since we wrap the runner
+    const allCalls: ScannerCall[] = [];
+    const scanner = fakeScanner();
+    const originalRunner = scanner.runner;
+    const wrappedRunner: ScannerCommandRunner = async (file, args, options) => {
+      allCalls.push({ file, args: [...args], cwd: options.cwd, env: { ...options.env }, inheritEnv: options.inheritEnv, shell: options.shell });
+      if (allCalls.length === 2) {
+        return { exitCode: 1, stdout: "", stderr: "scanner failed" };
+      }
+      return originalRunner(file, args, options);
+    };
+    const { fetchImpl } = fakeFetch(
+      // Initial quality gate poll (branch-based)
+      () => gateResponse("ERROR", [{ status: "ERROR", metricKey: "new_coverage", error: "Coverage low" }]),
+      // CE task poll for restore scan - PENDING
+      () => new Response(JSON.stringify({ task: { status: "PENDING" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // CE task poll for restore scan - SUCCESS
+      () => new Response(JSON.stringify({ task: { status: "SUCCESS", analysisId: "ANALYSIS_RESTORE" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // Quality gate poll for restore scan - not reached because scanner fails
+      () => gateResponse("OK", OK_CONDITIONS)
+    );
+    const logger = openLogger();
+    const sleeps: number[] = [];
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+      runner: wrappedRunner,
+      fetchImpl,
+      logger,
+      checkpoints: await openCheckpoints(),
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("ERROR");
+
+    // Two scanner calls: initial + restore (restore fails)
+    expect(allCalls).toHaveLength(2);
+    const restoreCall = allCalls[1]!;
+    expect(restoreCall.cwd).toBe(targetPath);
+
+    // gate.restored logged with ok false - reason comes from restoreResult.reasons
+    await logger.flush();
+    const events = await readEvents(logger);
+    const restoredEvents = events.filter((e) => e.event === "gate.restored");
+    expect(restoredEvents).toHaveLength(1);
+    expect(restoredEvents[0]!.detail).toMatchObject({ ok: false, reason: expect.stringContaining("sonar-scanner exited with code 1") });
+  });
+
+  it("main mode, restore scanner throws: gate.restored ok false, job result unchanged", async () => {
+    await writeWorktree();
+    const targetPath = path.join(workspaceDir(), "target");
+    await fs.mkdir(path.join(targetPath, ".scannerwork"), { recursive: true });
+    await fs.writeFile(path.join(targetPath, ".scannerwork", "report-task.txt"), "ceTaskId=RESTORE123\n", "utf8");
+
+    // Track all scanner calls manually since we wrap the runner
+    const allCalls: ScannerCall[] = [];
+    const scanner = fakeScanner();
+    const originalRunner = scanner.runner;
+    const throwingRunner: ScannerCommandRunner = async (file, args, options) => {
+      allCalls.push({ file, args: [...args], cwd: options.cwd, env: { ...options.env }, inheritEnv: options.inheritEnv, shell: options.shell });
+      if (allCalls.length === 2) throw new Error("ENOENT: scanner not found");
+      return originalRunner(file, args, options);
+    };
+    const { fetchImpl } = fakeFetch(
+      // Initial quality gate poll (branch-based)
+      () => gateResponse("ERROR", [{ status: "ERROR", metricKey: "new_coverage", error: "Coverage low" }]),
+      // CE task poll for restore scan - PENDING
+      () => new Response(JSON.stringify({ task: { status: "PENDING" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // CE task poll for restore scan - SUCCESS
+      () => new Response(JSON.stringify({ task: { status: "SUCCESS", analysisId: "ANALYSIS_RESTORE" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // Quality gate poll for restore scan - not reached because scanner throws
+      () => gateResponse("OK", OK_CONDITIONS)
+    );
+    const logger = openLogger();
+    const sleeps: number[] = [];
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+      runner: throwingRunner,
+      fetchImpl,
+      logger,
+      checkpoints: await openCheckpoints(),
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("ERROR");
+
+    // Two scanner calls: initial + restore (restore throws)
+    expect(allCalls).toHaveLength(2);
+    const restoreCall = allCalls[1]!;
+    expect(restoreCall.cwd).toBe(targetPath);
+
+    // gate.restored logged with ok false - reason comes from restoreResult.reasons
+    await logger.flush();
+    const events = await readEvents(logger);
+    const restoredEvents = events.filter((e) => e.event === "gate.restored");
+    expect(restoredEvents).toHaveLength(1);
+    expect(restoredEvents[0]!.detail).toMatchObject({ ok: false, reason: expect.stringContaining("sonar-scanner exited with code null") });
+  });
+
+  it("main mode without report-task.txt: project_status queried with projectKey and no branch", async () => {
+    await writeWorktree();
+    // No .scannerwork/report-task.txt
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL\n",
+    });
+    const { fetchImpl, calls } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+      runner: scanner.runner,
+      fetchImpl,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(result.passed).toBe(true);
+    expect(result.mode).toBe("main");
+    expect(result.ceTaskId).toBeNull();
+    expect(result.analysisId).toBeNull();
+
+    // Quality gate API called with projectKey only, no branch, no analysisId
+    expect(calls).toHaveLength(1);
+    const qgUrl = new URL(calls[0]!.url);
+    expect(qgUrl.searchParams.get("projectKey")).toBe("test-org_request");
+    expect(qgUrl.searchParams.has("branch")).toBe(false);
+    expect(qgUrl.searchParams.has("analysisId")).toBe(false);
+  });
+});
+
+// -- buildSonarScannerArgs projectVersion -------------------------------------
+
+describe("buildSonarScannerArgs projectVersion", () => {
+  it("includes projectVersion and omits branch when projectVersion is set", () => {
+    const args = buildSonarScannerArgs({
+      projectKey: "test-org_request",
+      organization: "test-org",
+      branch: "lazarus/job-J01",
+      projectVersion: "run-J01-a1",
+    });
+    expect(args).toContain("-Dsonar.projectVersion=run-J01-a1");
+    expect(args.some((a) => a.startsWith("-Dsonar.branch.name="))).toBe(false);
+  });
+
+  it("includes branch and omits projectVersion when projectVersion is empty", () => {
+    const args = buildSonarScannerArgs({
+      projectKey: "test-org_request",
+      organization: "test-org",
+      branch: "lazarus/job-J01",
+      projectVersion: "",
+    });
+    expect(args).toContain("-Dsonar.branch.name=lazarus/job-J01");
+    expect(args.some((a) => a.startsWith("-Dsonar.projectVersion="))).toBe(false);
+  });
+
+  it("includes branch and omits projectVersion when projectVersion is undefined", () => {
+    const args = buildSonarScannerArgs({
+      projectKey: "test-org_request",
+      organization: "test-org",
+      branch: "lazarus/job-J01",
+    });
+    expect(args).toContain("-Dsonar.branch.name=lazarus/job-J01");
+    expect(args.some((a) => a.startsWith("-Dsonar.projectVersion="))).toBe(false);
+  });
+});
