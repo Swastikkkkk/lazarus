@@ -201,12 +201,23 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   let newFailures: string[] = [];
   
   if (baselineFailedNames !== null && baselineFailedNames.length > 0) {
-    // Name-based comparison: find tests that failed now but weren't in baseline
-    const baselineSet = new Set(baselineFailedNames);
-    newFailures = failedNames.filter((name) => !baselineSet.has(name));
+    // Count-based name comparison: a name is a new failure when it fails more times
+    // now than in the baseline. On retry, keep for each name the smaller count of
+    // the two runs before comparing.
+    function countNames(arr: string[]): Map<string, number> {
+      const m = new Map<string, number>();
+      for (const n of arr) m.set(n, (m.get(n) ?? 0) + 1);
+      return m;
+    }
+    const baselineCounts = countNames(baselineFailedNames);
+    let currentCounts = countNames(failedNames);
+    
+    newFailures = Array.from(currentCounts.entries())
+      .filter(([name, count]) => count > (baselineCounts.get(name) ?? 0))
+      .flatMap(([name, count]) => Array(count - (baselineCounts.get(name) ?? 0)).fill(name));
     
     if (newFailures.length > 0 && !retried) {
-      // Retry once: run tests again and only keep names that fail in both runs
+      // Retry once: run tests again and take the smaller count per name
       await logger?.log({
         agent: VERIFIER_AGENT,
         event: "verifier.tests.retry",
@@ -217,11 +228,31 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
       const retryOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
       const retryCounts = parseTestOutput(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
       const retryFailedNames = parseFailedTestNames(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
+      const retryCountsMap = countNames(retryFailedNames);
       
-      // Only keep failures that appear in both runs
-      const retrySet = new Set(retryFailedNames);
-      failedNames = failedNames.filter((name) => retrySet.has(name));
-      newFailures = failedNames.filter((name) => !baselineSet.has(name));
+      // For each name, keep the smaller count between first run and retry
+      const mergedCounts = new Map<string, number>();
+      for (const [name, count] of currentCounts) {
+        const retryCount = retryCountsMap.get(name) ?? 0;
+        mergedCounts.set(name, Math.min(count, retryCount));
+      }
+      // Also include names only in retry (shouldn't happen for flaky tests, but safe)
+      for (const [name, count] of retryCountsMap) {
+        if (!mergedCounts.has(name)) mergedCounts.set(name, count);
+      }
+      currentCounts = mergedCounts;
+      
+      // Rebuild failedNames from merged counts (sorted, with duplicates)
+      failedNames = [];
+      for (const [name, count] of currentCounts) {
+        for (let i = 0; i < count; i++) failedNames.push(name);
+      }
+      failedNames.sort();
+      
+      // Recompute newFailures after retry
+      newFailures = Array.from(currentCounts.entries())
+        .filter(([name, count]) => count > (baselineCounts.get(name) ?? 0))
+        .flatMap(([name, count]) => Array(count - (baselineCounts.get(name) ?? 0)).fill(name));
       
       // Use retry results for counts
       testOutcome = retryOutcome;

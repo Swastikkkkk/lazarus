@@ -724,7 +724,7 @@ ok 3 passes
   ✓ should pass
 `;
     const names = parseFailedTestNames(output);
-    expect(names).toEqual(["should fail"]);
+    expect(names).toEqual(["should fail", "should fail"]);
   });
 
   it("parses mocha failing test lines", () => {
@@ -736,13 +736,13 @@ ok 3 passes
     expect(names).toEqual(["should also fail", "should fail"]);
   });
 
-  it("deduplicates and sorts names", () => {
+  it("keeps duplicates and sorts names", () => {
     const output = `not ok 1 should work
 not ok 2 should work
 not ok 3 another test
 `;
     const names = parseFailedTestNames(output);
-    expect(names).toEqual(["another test", "should work"]);
+    expect(names).toEqual(["another test", "should work", "should work"]);
   });
 
   it("caps at 500 names", () => {
@@ -753,5 +753,64 @@ not ok 3 another test
 
   it("returns empty array for empty output", () => {
     expect(parseFailedTestNames("")).toEqual([]);
+  });
+
+  it("parses TAP header lines and prefixes failures", () => {
+    const output = `# Suite A
+not ok 1 assertion one
+not ok 2 assertion two
+# Suite B
+not ok 3 assertion three
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual([
+      "Suite A > assertion one",
+      "Suite A > assertion two",
+      "Suite B > assertion three",
+    ]);
+  });
+
+  it("ignores summary header lines like # tests, # pass, # fail, # ok, # skip, # todo", () => {
+    const output = `# tests 5
+# pass 3
+# fail 2
+not ok 1 should work
+# ok 1
+not ok 2 another fail
+# skip 1
+# todo 1
+`;
+    const names = parseFailedTestNames(output);
+    // No header seen before first failure, so no prefix
+    // Then # ok, # skip, # todo are ignored, so still no header
+    // Names are sorted alphabetically
+    expect(names).toEqual(["another fail", "should work"]);
+  });
+
+  it("same assertion under two different headers gives two different names", () => {
+    const output = `# Module A
+not ok 1 should work
+# Module B
+not ok 2 should work
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["Module A > should work", "Module B > should work"]);
+  });
+
+  it("header persists until next non-summary header", () => {
+    const output = `# Suite A
+not ok 1 first
+# summary line
+not ok 2 second
+# Suite B
+not ok 3 third
+`;
+    const names = parseFailedTestNames(output);
+    // "# summary line" is not a summary prefix, so it becomes the new header
+    expect(names).toEqual([
+      "Suite A > first",
+      "Suite B > third",
+      "summary line > second",
+    ]);
   });
 });

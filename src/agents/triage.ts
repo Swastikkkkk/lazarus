@@ -391,19 +391,33 @@ const MAX_FAILED_NAMES = 500;
 /**
  * Parses failing test names from TAP output (lines like "not ok 12 should work"),
  * vitest (lines containing "FAIL" followed by the test name), and mocha
- * (lines with failing test names in the failure list). Returns a sorted,
- * de-duplicated list capped at MAX_FAILED_NAMES.
+ * (lines with failing test names in the failure list).
+ * For TAP, each failure is named "<header> > <assertion>" where header is the
+ * most recent comment line ("# some test name") that is not a summary line.
+ * Returns a sorted list with duplicates kept, capped at MAX_FAILED_NAMES.
  */
 export function parseFailedTestNames(output: string): string[] {
-  const names = new Set<string>();
+  const names: string[] = [];
   const lines = output.split(/\r?\n/);
+  let currentHeader = "";
+  const summaryPrefixes = ["# tests", "# pass", "# fail", "# ok", "# skip", "# todo"];
   for (const line of lines) {
+    const trimmed = line.trim();
+    // Track TAP comment headers, but skip summary lines
+    if (trimmed.startsWith("#")) {
+      const isSummary = summaryPrefixes.some((p) => trimmed.toLowerCase().startsWith(p.toLowerCase()));
+      if (!isSummary) {
+        currentHeader = trimmed.slice(1).trim();
+      }
+      continue;
+    }
     // TAP: "not ok 12 should work" or "not ok 12 - should work"
-    const tapMatch = /^not\s+ok\s+\d+\s*(?:-\s*)?(.+)$/i.exec(line.trim());
+    const tapMatch = /^not\s+ok\s+\d+\s*(?:-\s*)?(.+)$/i.exec(trimmed);
     if (tapMatch !== null) {
-      const name = tapMatch[1].trim();
-      if (name !== "") {
-        names.add(name);
+      const assertion = tapMatch[1].trim();
+      if (assertion !== "") {
+        const name = currentHeader !== "" ? `${currentHeader} > ${assertion}` : assertion;
+        names.push(name);
       }
       continue;
     }
@@ -420,7 +434,7 @@ export function parseFailedTestNames(output: string): string[] {
         name = name.slice(lastArrow + 3).trim();
       }
       if (name !== "" && !name.startsWith("✓") && !name.startsWith("PASS")) {
-        names.add(name);
+        names.push(name);
       }
       continue;
     }
@@ -429,13 +443,13 @@ export function parseFailedTestNames(output: string): string[] {
     if (mochaMatch !== null) {
       const name = mochaMatch[1].trim();
       if (name !== "") {
-        names.add(name);
+        names.push(name);
       }
       continue;
     }
   }
-  const sorted = Array.from(names).sort();
-  return sorted.length > MAX_FAILED_NAMES ? sorted.slice(0, MAX_FAILED_NAMES) : sorted;
+  names.sort();
+  return names.length > MAX_FAILED_NAMES ? names.slice(0, MAX_FAILED_NAMES) : names;
 }
 
 // ---------------------------------------------------------------------------

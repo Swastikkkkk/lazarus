@@ -195,7 +195,7 @@ ok 3 passes
   ✓ should pass
 `;
     const names = parseFailedTestNames(output);
-    expect(names).toEqual(["should fail"]);
+    expect(names).toEqual(["should fail", "should fail"]);
   });
 
   it("parses mocha failing test lines", () => {
@@ -207,13 +207,13 @@ ok 3 passes
     expect(names).toEqual(["should also fail", "should fail"]);
   });
 
-  it("deduplicates and sorts names", () => {
+  it("keeps duplicates and sorts names", () => {
     const output = `not ok 1 should work
 not ok 2 should work
 not ok 3 another test
 `;
     const names = parseFailedTestNames(output);
-    expect(names).toEqual(["another test", "should work"]);
+    expect(names).toEqual(["another test", "should work", "should work"]);
   });
 
   it("caps at 500 names", () => {
@@ -224,6 +224,62 @@ not ok 3 another test
 
   it("returns empty array for empty output", () => {
     expect(parseFailedTestNames("")).toEqual([]);
+  });
+
+  it("parses TAP header lines and prefixes failures", () => {
+    const output = `# Suite A
+not ok 1 assertion one
+not ok 2 assertion two
+# Suite B
+not ok 3 assertion three
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual([
+      "Suite A > assertion one",
+      "Suite A > assertion two",
+      "Suite B > assertion three",
+    ]);
+  });
+
+  it("ignores summary header lines like # tests, # pass, # fail, # ok, # skip, # todo", () => {
+    const output = `# tests 5
+# pass 3
+# fail 2
+not ok 1 should work
+# ok 1
+not ok 2 another fail
+# skip 1
+# todo 1
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["another fail", "should work"]);
+  });
+
+  it("same assertion under two different headers gives two different names", () => {
+    const output = `# Module A
+not ok 1 should work
+# Module B
+not ok 2 should work
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["Module A > should work", "Module B > should work"]);
+  });
+
+  it("header persists until next non-summary header", () => {
+    const output = `# Suite A
+not ok 1 first
+# summary line
+not ok 2 second
+# Suite B
+not ok 3 third
+`;
+    const names = parseFailedTestNames(output);
+    // "# summary line" is not a summary prefix, so it becomes the new header
+    expect(names).toEqual([
+      "Suite A > first",
+      "Suite B > third",
+      "summary line > second",
+    ]);
   });
 });
 
@@ -1480,5 +1536,168 @@ describe("verifyJob name-based baseline comparison", () => {
       failedNames: expect.arrayContaining(["baseline fail", "new fail"]),
       newFailures: expect.arrayContaining(["new fail"]),
     });
+  });
+
+  it("count-based: same name failing more times than baseline is a new failure", async () => {
+    // Baseline has "should work" once, current run has it twice
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 3,
+      failed: 1,
+      parsed: true,
+      failedNames: ["should work"],
+    });
+    
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({
+        "npm install": { exitCode: 0, stdout: "", stderr: "" },
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm test -- --coverage": {
+          exitCode: 1,
+          stdout: "not ok 1 should work\nnot ok 2 should work\nok 3 passes\n",
+          stderr: "",
+        },
+      }),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    expect(result.status).toBe("failed");
+    expect(result.newFailures).toEqual(["should work"]);
+    expect(result.reasons.some((r) => r.includes("new failing test(s) not in baseline"))).toBe(true);
+  });
+
+  it("count-based: equal counts pass (no new failures)", async () => {
+    // Baseline has "should work" twice, current run also has it twice
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 3,
+      failed: 2,
+      parsed: true,
+      failedNames: ["should work", "should work"],
+    });
+    
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({
+        "npm install": { exitCode: 0, stdout: "", stderr: "" },
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm test -- --coverage": {
+          exitCode: 1,
+          stdout: "not ok 1 should work\nnot ok 2 should work\nok 3 passes\n",
+          stderr: "",
+        },
+      }),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    expect(result.status).toBe("passed");
+    expect(result.newFailures).toBeNull();
+  });
+
+  it("count-based: retry takes smaller count per name", async () => {
+    // First run: "should work" fails twice
+    // Retry: "should work" fails once
+    // Baseline: "should work" fails once
+    // After retry, min(2, 1) = 1, which equals baseline, so no new failure
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 3,
+      failed: 1,
+      parsed: true,
+      failedNames: ["should work"],
+    });
+    
+    const calls: string[] = [];
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: async (file, args) => {
+        const key = [file, ...args].join(" ");
+        calls.push(key);
+        if (key === "npm test -- --coverage") {
+          const testCalls = calls.filter(c => c === "npm test -- --coverage").length;
+          if (testCalls === 1) {
+            return {
+              exitCode: 1,
+              stdout: "not ok 1 should work\nnot ok 2 should work\nok 3 passes\n",
+              stderr: "",
+            };
+          } else {
+            return {
+              exitCode: 1,
+              stdout: "not ok 1 should work\nok 2 passes\n",
+              stderr: "",
+            };
+          }
+        }
+        return {
+          "npm install": { exitCode: 0, stdout: "", stderr: "" },
+          "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        }[key] ?? { exitCode: 0, stdout: "", stderr: "" };
+      },
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    expect(result.status).toBe("passed");
+    expect(result.retried).toBe(true);
+    expect(result.newFailures).toBeNull();
+    expect(calls.filter(c => c === "npm test -- --coverage").length).toBe(2);
+  });
+
+  it("TAP headers: same assertion under different headers are distinct names", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    // Baseline has "Module A > should work" once
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 3,
+      failed: 1,
+      parsed: true,
+      failedNames: ["Module A > should work"],
+    });
+    
+    // Current run has both "Module A > should work" and "Module B > should work"
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({
+        "npm install": { exitCode: 0, stdout: "", stderr: "" },
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm test -- --coverage": {
+          exitCode: 1,
+          stdout: "# Module A\nnot ok 1 should work\n# Module B\nnot ok 2 should work\nok 3 passes\n",
+          stderr: "",
+        },
+      }),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    expect(result.status).toBe("failed");
+    expect(result.newFailures).toEqual(["Module B > should work"]);
   });
 });
