@@ -23,9 +23,9 @@ on:
         type: choice
         options: [ubuntu-latest, self-hosted]
         default: ubuntu-latest
-      hours:
-        description: "Job time limit in hours"
-        default: "2"
+      minutes:
+        description: "Job time limit in minutes (GitHub runners stop at 360)"
+        default: "120"
 
 permissions:
   contents: write
@@ -37,7 +37,7 @@ concurrency:
 jobs:
   night:
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: ${{ fromJSON(inputs.hours) * 60 }}
+    timeout-minutes: ${{ fromJSON(inputs.minutes) }}
     env:
       TARGET_REPO_URL: ${{ inputs.target_repo_url }}
       TARGET_BRANCH: ${{ inputs.target_branch }}
