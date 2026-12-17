@@ -456,13 +456,19 @@ export function parseFailedTestNames(output: string): string[] {
     }
     // mocha: failing test names often appear as "  1) should work"
     const trimmedLine = line.trimStart();
-    const mochaMatch = /^\d+\)\s+(.+)$/.exec(trimmedLine);
-    if (mochaMatch !== null) {
-      const name = mochaMatch[1].trim();
-      if (name !== "") {
-        names.push(name);
+    const parenIdx = trimmedLine.indexOf(")");
+    if (parenIdx > 0) {
+      const prefix = trimmedLine.slice(0, parenIdx);
+      if (/^\d+$/.test(prefix)) {
+        const afterParen = trimmedLine.slice(parenIdx + 1);
+        if (afterParen.startsWith(" ") || afterParen.startsWith("\t")) {
+          const name = afterParen.trimStart();
+          if (name !== "") {
+            names.push(name);
+          }
+          continue;
+        }
       }
-      continue;
     }
   }
   names.sort((a, b) => a.localeCompare(b));

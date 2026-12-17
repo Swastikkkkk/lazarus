@@ -514,7 +514,7 @@ async function runRestoreScan(options: RestoreScanOptions): Promise<RestoreScanR
   const poll = await tracedCall("gate.sonar-poll", () =>
     pollQualityGate({
       projectKey,
-      ...(analysisId ? {} : {}), // no branch in main mode
+      ...(analysisId ? { analysisId } : {}), // no branch in main mode
       token,
       fetchImpl,
       baseUrl,

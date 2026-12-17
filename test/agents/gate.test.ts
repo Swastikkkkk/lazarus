@@ -1751,6 +1751,60 @@ describe("runGate main mode", () => {
     expect(qgUrl.searchParams.has("branch")).toBe(false);
     expect(qgUrl.searchParams.has("analysisId")).toBe(false);
   });
+
+  it("main mode, restore scan polls quality gate by analysisId from report-task.txt", async () => {
+    await writeWorktree();
+    const targetPath = path.join(workspaceDir(), "target");
+    await fs.mkdir(path.join(targetPath, ".scannerwork"), { recursive: true });
+    await fs.writeFile(path.join(targetPath, ".scannerwork", "report-task.txt"), "ceTaskId=RESTORE123\n", "utf8");
+
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL\n",
+    });
+    const { fetchImpl, calls } = fakeFetch(
+      // Initial quality gate poll (branch-based, no report-task.txt in worktree)
+      () => gateResponse("ERROR", [{ status: "ERROR", metricKey: "new_coverage", error: "Coverage low" }]),
+      // CE task poll for restore scan - PENDING
+      () => new Response(JSON.stringify({ task: { status: "PENDING" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // CE task poll for restore scan - SUCCESS with analysisId
+      () => new Response(JSON.stringify({ task: { status: "SUCCESS", analysisId: "ANALYSIS_RESTORE" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // Quality gate poll for restore scan - should use analysisId
+      () => gateResponse("OK", OK_CONDITIONS)
+    );
+    const logger = openLogger();
+    const sleeps: number[] = [];
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+      runner: scanner.runner,
+      fetchImpl,
+      logger,
+      checkpoints: await openCheckpoints(),
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+
+    // Original gate result stays failed
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("ERROR");
+
+    // Quality gate API should be called twice: initial (branch-based) and restore (analysisId)
+    const qgCalls = calls.filter((c) => c.url.includes("/api/qualitygates/project_status"));
+    expect(qgCalls).toHaveLength(2);
+
+    // First call: main mode initial gate uses projectKey only (no branch)
+    const firstQgUrl = new URL(qgCalls[0]!.url);
+    expect(firstQgUrl.searchParams.get("projectKey")).toBe("test-org_request");
+    expect(firstQgUrl.searchParams.has("branch")).toBe(false);
+    expect(firstQgUrl.searchParams.has("analysisId")).toBe(false);
+
+    // Second call: restore scan should use analysisId
+    const restoreQgUrl = new URL(qgCalls[1]!.url);
+    expect(restoreQgUrl.searchParams.get("analysisId")).toBe("ANALYSIS_RESTORE");
+    expect(restoreQgUrl.searchParams.has("projectKey")).toBe(false);
+    expect(restoreQgUrl.searchParams.has("branch")).toBe(false);
+  });
 });
 
 // -- buildSonarScannerArgs projectVersion -------------------------------------
