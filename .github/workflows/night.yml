@@ -39,6 +39,9 @@ on:
         description: "Start a fresh night: set aside saved state and the old patient checkout"
         type: boolean
         default: false
+      plan_concerns:
+        description: "Comma list of job kinds to plan (build,tests,security,deps,smells,bugs); empty plans all"
+        default: ""
       install_command:
         description: "Patient install command (empty keeps npm ci or npm install)"
         default: "npm install --legacy-peer-deps --no-audit --no-fund"
@@ -120,6 +123,7 @@ jobs:
           export LAZARUS_SURGEON_TIMEOUT_MINUTES="${{ inputs.surgeon_minutes }}"
           export LAZARUS_PATIENT_TEST_COMMAND="${{ inputs.test_command }}"
           export LAZARUS_PATIENT_INSTALL_COMMAND="${{ inputs.install_command }}"
+          export LAZARUS_PLAN_CONCERNS="${{ inputs.plan_concerns }}"
           echo "budget: $NIGHT_MAX_HOURS hours, $NIGHT_MAX_JOBS jobs, $LAZARUS_SURGEON_TIMEOUT_MINUTES minutes per Surgeon try"
           npm run night
 
