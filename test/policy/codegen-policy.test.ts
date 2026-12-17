@@ -1,0 +1,506 @@
+import { describe, expect, it } from "vitest";
+import { checkCodegenPolicy, type CodegenPolicyInput } from "../../src/policy/codegen-policy.js";
+
+const baseInput: CodegenPolicyInput = {
+  changedFiles: [{ path: "src/example.ts", status: "modified" }],
+  diff: `--- a/src/example.ts
++++ b/src/example.ts
+@@ -1,3 +1,4 @@
+ export function foo(): number {
+   return 1;
+ }
++export function bar(): number { return 2; }
+`,
+  commitMessage: "feat: add bar function",
+  testCountsBefore: { passed: 10, failed: 0 },
+  testCountsAfter: { passed: 11, failed: 0 },
+};
+
+describe("checkCodegenPolicy", () => {
+  describe("allowed-paths", () => {
+    it("passes for files under src/", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "src/foo.ts", status: "added" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("passes for files under test/", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "test/foo.test.ts", status: "added" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("passes for package.json", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("passes for tsconfig.json", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "tsconfig.json", status: "modified" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("passes for vitest.config.ts", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "vitest.config.ts", status: "modified" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("fails for .github/ files", () => {
+      const input = { ...baseInput, changedFiles: [{ path: ".github/workflows/ci.yml", status: "added" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain(".github/workflows/ci.yml");
+    });
+
+    it("fails for tirion/ files", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "tirion/prompts/foo.md", status: "added" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("tirion/prompts/foo.md");
+    });
+
+    it("fails for docs/ files", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "docs/UPGRADE.md", status: "modified" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("docs/UPGRADE.md");
+    });
+
+    it("fails for .gitignore", () => {
+      const input = { ...baseInput, changedFiles: [{ path: ".gitignore", status: "modified" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain(".gitignore");
+    });
+
+    it("fails for workspace/ files", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "workspace/target/file.txt", status: "added" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("workspace/target/file.txt");
+    });
+
+    it("fails for runs/ files", () => {
+      const input = { ...baseInput, changedFiles: [{ path: "runs/state/night.json", status: "added" }] };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("runs/state/night.json");
+    });
+  });
+
+  describe("no-suppression", () => {
+    it("passes when no suppression patterns in added lines", () => {
+      const input = { ...baseInput };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-suppression")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("fails for NOSONAR", () => {
+      const diff = `+const x = 1; // NOSONAR`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-suppression")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("NOSONAR");
+    });
+
+    it("fails for eslint-disable", () => {
+      const diff = `+/* eslint-disable */`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-suppression")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("eslint-disable");
+    });
+
+    it("fails for @ts-ignore", () => {
+      const diff = `+// @ts-ignore`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-suppression")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("@ts-ignore");
+    });
+
+    it("fails for @ts-expect-error", () => {
+      const diff = `+// @ts-expect-error`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-suppression")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("@ts-expect-error");
+    });
+
+    it("fails for istanbul ignore", () => {
+      const diff = `+/* istanbul ignore next */`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-suppression")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("istanbul ignore");
+    });
+
+    it("fails for v8 ignore", () => {
+      const diff = `+/* v8 ignore next */`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-suppression")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("v8 ignore");
+    });
+
+    it("fails for // @coverage", () => {
+      const diff = `+// @coverage`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-suppression")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("// @coverage");
+    });
+
+    it("only checks added lines, not removed lines", () => {
+      const diff = `-// @ts-ignore\n+const x = 1;`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-suppression")!;
+      expect(rule.ok).toBe(true);
+    });
+  });
+
+  describe("no-exclusion", () => {
+    it("passes when no exclusion keys added", () => {
+      const input = { ...baseInput };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("fails for exclude in tsconfig.json", () => {
+      const diff = `+  "exclude": ["foo"]`;
+      const input = { ...baseInput, changedFiles: [{ path: "tsconfig.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("exclude");
+      expect(rule.detail).toContain("tsconfig.json");
+    });
+
+    it("fails for exclusions in sonar-project.properties", () => {
+      const diff = `+sonar.exclusions=**/foo.ts`;
+      const input = { ...baseInput, changedFiles: [{ path: "sonar-project.properties", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("exclusions");
+      expect(rule.detail).toContain("sonar-project.properties");
+    });
+
+    it("fails for coverage.exclude in vitest.config.ts", () => {
+      const diff = `+  coverage: { exclude: ["foo"] }`;
+      const input = { ...baseInput, changedFiles: [{ path: "vitest.config.ts", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("coverage.exclude");
+      expect(rule.detail).toContain("vitest.config.ts");
+    });
+
+    it("only checks added lines in config files", () => {
+      const diff = `-  "exclude": ["old"]\n+  "include": ["new"]`;
+      const input = { ...baseInput, changedFiles: [{ path: "tsconfig.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("ignores exclusion keys in non-config files", () => {
+      const diff = `+const exclude = "foo";`;
+      const input = { ...baseInput, changedFiles: [{ path: "src/config.ts", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(true);
+    });
+  });
+
+  describe("no-skipped-tests", () => {
+    it("passes when no skipped test patterns and test count increases", () => {
+      const input = { ...baseInput };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("fails for it.skip", () => {
+      const diff = `+it.skip("should work", () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("it.skip");
+    });
+
+    it("fails for describe.skip", () => {
+      const diff = `+describe.skip("suite", () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("describe.skip");
+    });
+
+    it("fails for test.skip", () => {
+      const diff = `+test.skip("should work", () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("test.skip");
+    });
+
+    it("fails for .only", () => {
+      const diff = `+it.only("should work", () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain(".only");
+    });
+
+    it("fails for xit(", () => {
+      const diff = `+xit("should work", () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("xit(");
+    });
+
+    it("fails for xdescribe(", () => {
+      const diff = `+xdescribe("suite", () => {});`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("xdescribe(");
+    });
+
+    it("fails when test count drops", () => {
+      const input = {
+        ...baseInput,
+        testCountsBefore: { passed: 10, failed: 0 },
+        testCountsAfter: { passed: 8, failed: 0 },
+      };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("dropped from 10 to 8");
+    });
+
+    it("passes when test count stays the same", () => {
+      const input = {
+        ...baseInput,
+        testCountsBefore: { passed: 10, failed: 0 },
+        testCountsAfter: { passed: 10, failed: 0 },
+      };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("handles null test counts", () => {
+      const input = {
+        ...baseInput,
+        testCountsBefore: { passed: null, failed: null },
+        testCountsAfter: { passed: 5, failed: 0 },
+      };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-skipped-tests")!;
+      expect(rule.ok).toBe(true);
+    });
+  });
+
+  describe("no-secrets", () => {
+    it("passes when no secret patterns", () => {
+      const input = { ...baseInput };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("fails for nvapi-", () => {
+      const diff = `+const key = "nvapi-abc123";`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("nvapi-");
+    });
+
+    it("fails for ghp_", () => {
+      const diff = `+const token = "ghp_abc123";`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("ghp_");
+    });
+
+    it("fails for github_pat_", () => {
+      const diff = `+const token = "github_pat_abc123";`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("github_pat_");
+    });
+
+    it("fails for AKIA", () => {
+      const diff = `+const key = "AKIA123456";`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("AKIA");
+    });
+
+    it("fails for -----BEGIN", () => {
+      const diff = `+const pem = "-----BEGIN PRIVATE KEY-----";`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("-----BEGIN");
+    });
+
+    it("only checks added lines", () => {
+      const diff = `-const key = "ghp_old";\n+const key = "new-key";`;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(true);
+    });
+  });
+
+  describe("no-attribution", () => {
+    it("passes when no attribution patterns", () => {
+      const input = { ...baseInput };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-attribution")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("fails for Co-Authored-By", () => {
+      const input = { ...baseInput, commitMessage: "feat: add foo\n\nCo-Authored-By: Bot <bot@example.com>" };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-attribution")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("Co-Authored-By");
+    });
+
+    it("fails for Generated with", () => {
+      const input = { ...baseInput, commitMessage: "Generated with AI" };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-attribution")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("Generated with");
+    });
+
+    it("fails for Claude", () => {
+      const input = { ...baseInput, commitMessage: "Claude helped with this" };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-attribution")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("Claude");
+    });
+  });
+
+  describe("diff-budget", () => {
+    it("passes when diff is within budget", () => {
+      const input = { ...baseInput };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "diff-budget")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("fails when diff exceeds 400 lines", () => {
+      const lines = Array.from({ length: 401 }, (_, i) => `+line ${i}`).join("\n");
+      const diff = lines;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "diff-budget")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("401");
+      expect(rule.detail).toContain("400");
+    });
+
+    it("counts both added and removed lines", () => {
+      const lines = Array.from({ length: 200 }, (_, i) => `+added ${i}`).join("\n") + "\n" +
+                    Array.from({ length: 201 }, (_, i) => `-removed ${i}`).join("\n");
+      const diff = lines;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "diff-budget")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("401");
+    });
+
+    it("passes at exactly 400 lines", () => {
+      const lines = Array.from({ length: 400 }, (_, i) => `+line ${i}`).join("\n");
+      const diff = lines;
+      const input = { ...baseInput, diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "diff-budget")!;
+      expect(rule.ok).toBe(true);
+    });
+  });
+
+  describe("all rules together", () => {
+    it("returns all 7 rules", () => {
+      const result = checkCodegenPolicy(baseInput);
+      expect(result).toHaveLength(7);
+      const rules = result.map((r) => r.rule).sort();
+      expect(rules).toEqual([
+        "allowed-paths",
+        "diff-budget",
+        "no-attribution",
+        "no-exclusion",
+        "no-secrets",
+        "no-skipped-tests",
+        "no-suppression",
+      ]);
+    });
+
+    it("fails multiple rules at once", () => {
+      const diff = `+const x = 1; // NOSONAR\n+it.skip("test", () => {});`;
+      const input = {
+        ...baseInput,
+        diff,
+        commitMessage: "Co-Authored-By: Bot",
+        changedFiles: [{ path: ".github/workflows/ci.yml", status: "added" }],
+      };
+      const result = checkCodegenPolicy(input);
+      const failed = result.filter((r) => !r.ok).map((r) => r.rule).sort();
+      expect(failed).toEqual([
+        "allowed-paths",
+        "no-attribution",
+        "no-skipped-tests",
+        "no-suppression",
+      ]);
+    });
+  });
+});

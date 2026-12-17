@@ -14,6 +14,8 @@ import {
   type CommandRunner,
   type FetchSonarOptions,
 } from "./triage.js";
+import { runGitCommand, type GitRunner } from "./surgeon.js";
+import { checkCodegenPolicy, type CodegenPolicyInput, type PolicyResult } from "../policy/codegen-policy.js";
 
 /** The checkpoint namespace for verifier results. */
 export const VERIFIER_AGENT = "verifier";
@@ -64,6 +66,7 @@ export interface VerificationResult {
   coverage: number | null;
   doneCondition: DoneConditionResult;
   reasons: string[];
+  policy: PolicyResult;
 }
 
 export interface VerifierOptions {
@@ -74,6 +77,7 @@ export interface VerifierOptions {
   /** Defaults to workspace. */
   workspaceDir?: string;
   runner?: CommandRunner;
+  gitRunner?: GitRunner;
   logger?: JsonlLogger;
   checkpoints?: CheckpointStore;
   env?: NodeJS.ProcessEnv;
@@ -108,6 +112,15 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   }
 
   await checkpoints?.markStep(VERIFIER_AGENT, checkpointStep, "running", commitSha);
+
+  // Run codegen policy check before build
+  const gitRunner = options.gitRunner ?? runGitCommand;
+  const policyResult = await runCodegenPolicyCheck(job, commitSha, worktreePath, gitRunner, logger, checkpoints, checkpointStep);
+  const policyResults = policyResult.policyResults;
+  if (!policyResult.passed) {
+    return policyResult.result;
+  }
+
   const chosen = await chooseBuildScript(worktreePath);
   let build: VerificationBuildResult;
   if (chosen.name === null) {
@@ -167,6 +180,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     coverage: tests.coverage,
     doneCondition,
     reasons,
+    policy: policyResults,
   };
   await logger?.log({ agent: VERIFIER_AGENT, event: "tests.result", job: job.id, detail: result });
   if (!passed) {
@@ -185,6 +199,124 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     result,
   );
   return result;
+}
+
+/**
+ * Runs the codegen policy check on the job's changes.
+ * Returns the policy result and a failed verification result if any rule fails.
+ */
+async function runCodegenPolicyCheck(
+  job: Job,
+  commitSha: string,
+  worktreePath: string,
+  gitRunner: GitRunner,
+  logger: JsonlLogger | undefined,
+  checkpoints: CheckpointStore | undefined,
+  checkpointStep: string,
+): Promise<{ passed: boolean; result: VerificationResult; policyResults: PolicyResult }> {
+  // Get the diff between the job branch and the target branch
+  const diffOutcome = await gitRunner(["diff", "HEAD~1", "HEAD"], worktreePath);
+  if (diffOutcome.exitCode !== 0) {
+    const emptyPolicy: PolicyResult = [
+        { rule: "allowed-paths", ok: false, detail: "git diff failed" },
+        { rule: "no-suppression", ok: false, detail: "git diff failed" },
+        { rule: "no-exclusion", ok: false, detail: "git diff failed" },
+        { rule: "no-skipped-tests", ok: false, detail: "git diff failed" },
+        { rule: "no-secrets", ok: false, detail: "git diff failed" },
+        { rule: "no-attribution", ok: false, detail: "git diff failed" },
+        { rule: "diff-budget", ok: false, detail: "git diff failed" },
+      ];
+      return {
+        passed: false,
+        result: {
+          jobId: job.id,
+          commitSha,
+          status: "failed",
+          passed: false,
+          build: { command: null, exitCode: null, ok: false, note: "git diff failed" },
+          tests: { command: "", exitCode: null, passed: null, failed: null, coverage: null },
+          coverage: null,
+          doneCondition: { passed: false, reasons: ["git diff failed"] },
+          reasons: ["git diff failed"],
+          policy: emptyPolicy,
+        },
+        policyResults: emptyPolicy,
+      };
+  }
+  const diff = diffOutcome.stdout;
+
+  // Get changed files with status
+  const nameStatusOutcome = await gitRunner(["diff", "--name-status", "HEAD~1", "HEAD"], worktreePath);
+  const changedFiles = parseNameStatus(nameStatusOutcome.stdout);
+
+  // Get test counts before and after (simplified: use current test run as after, before is unknown)
+  // For now we'll use null for before since we don't have access to previous run
+  const testCountsBefore = { passed: null, failed: null };
+  const testCountsAfter = { passed: null, failed: null };
+
+  // Get commit message
+  const commitOutcome = await gitRunner(["log", "-1", "--pretty=%B"], worktreePath);
+  const commitMessage = commitOutcome.stdout.trim();
+
+  const policyInput: CodegenPolicyInput = {
+    changedFiles,
+    diff,
+    commitMessage,
+    testCountsBefore,
+    testCountsAfter,
+  };
+
+  const policyResults = checkCodegenPolicy(policyInput);
+  const failedRules = policyResults.filter((r) => !r.ok);
+
+  // Record policy results in checkpoint
+  await checkpoints?.markStep(VERIFIER_AGENT, `${checkpointStep}:policy`, "done", commitSha, policyResults);
+
+  if (failedRules.length > 0) {
+    const reasons = failedRules.map((r) => `policy:${r.rule}: ${r.detail}`);
+    await logger?.log({
+      agent: VERIFIER_AGENT,
+      event: "job.rejected",
+      job: job.id,
+      detail: { stage: "policy", reasons },
+    });
+    return {
+      passed: false,
+      result: {
+        jobId: job.id,
+        commitSha,
+        status: "failed",
+        passed: false,
+        build: { command: null, exitCode: null, ok: false, note: "policy check failed" },
+        tests: { command: "", exitCode: null, passed: null, failed: null, coverage: null },
+        coverage: null,
+        doneCondition: { passed: false, reasons },
+        reasons,
+        policy: policyResults,
+      },
+      policyResults,
+    };
+  }
+
+  return { passed: true, result: null as any, policyResults };
+}
+
+function parseNameStatus(output: string): { path: string; status: "added" | "modified" | "deleted" }[] {
+  const lines = output.trim().split("\n").filter((line) => line.trim() !== "");
+  return lines.map((line) => {
+    const [status, ...pathParts] = line.split("\t");
+    const path = pathParts.join("\t");
+    switch (status) {
+      case "A":
+        return { path, status: "added" };
+      case "M":
+        return { path, status: "modified" };
+      case "D":
+        return { path, status: "deleted" };
+      default:
+        return { path, status: "modified" };
+    }
+  });
 }
 
 /**

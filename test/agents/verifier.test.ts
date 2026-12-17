@@ -10,6 +10,7 @@ import {
   type CommandOutcome,
   type CommandRunner,
   type DoneConditionContext,
+  type GitRunner,
   type Job,
   type VerificationResult,
 } from "../../src/agents/verifier.js";
@@ -88,6 +89,22 @@ function fakeRunner(
       throw new Error(`unexpected command: ${key}`);
     }
     return outcome;
+  };
+}
+
+function fakeGitRunner() {
+  return async (args: readonly string[]) => {
+    const key = ["git", ...args].join(" ");
+    if (args[0] === "diff" && args[1] === "HEAD~1" && args[2] === "HEAD") {
+      return { exitCode: 0, stdout: "+export function foo(): number { return 1; }", stderr: "" };
+    }
+    if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "HEAD~1" && args[3] === "HEAD") {
+      return { exitCode: 0, stdout: "M\tsrc/example.ts", stderr: "" };
+    }
+    if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
+      return { exitCode: 0, stdout: "feat: add foo function", stderr: "" };
+    }
+    return { exitCode: 0, stdout: "", stderr: "" };
   };
 }
 
@@ -357,6 +374,7 @@ describe("verifyJob", () => {
       commitSha: "abc123",
       worktreePath,
       runner,
+      gitRunner: fakeGitRunner(),
       logger,
       checkpoints,
       env: NIGHT_ENV,
@@ -391,6 +409,7 @@ describe("verifyJob", () => {
       commitSha: "abc123",
       worktreePath,
       runner,
+      gitRunner: fakeGitRunner(),
       logger,
       checkpoints,
       env: NIGHT_ENV,
@@ -420,6 +439,7 @@ describe("verifyJob", () => {
       commitSha: "abc123",
       worktreePath,
       runner,
+      gitRunner: fakeGitRunner(),
       logger,
       checkpoints,
       env: NIGHT_ENV,
@@ -444,6 +464,7 @@ describe("verifyJob", () => {
       commitSha: "abc123",
       worktreePath,
       runner,
+      gitRunner: fakeGitRunner(),
       logger,
       checkpoints,
       env: NIGHT_ENV,
@@ -470,6 +491,7 @@ describe("verifyJob", () => {
       commitSha: "abc123",
       worktreePath,
       runner,
+      gitRunner: fakeGitRunner(),
       logger,
       checkpoints,
       env: NIGHT_ENV,
@@ -493,6 +515,7 @@ describe("verifyJob", () => {
       commitSha: "abc123",
       worktreePath,
       runner,
+      gitRunner: fakeGitRunner(),
       logger,
       checkpoints,
       env: NIGHT_ENV,
@@ -515,6 +538,7 @@ describe("verifyJob", () => {
       commitSha: "abc123",
       worktreePath,
       runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner: fakeGitRunner(),
       logger,
       checkpoints,
       env: NIGHT_ENV,
@@ -526,6 +550,7 @@ describe("verifyJob", () => {
       commitSha: "abc123",
       worktreePath,
       runner: fakeRunner({}), // would throw if called
+      gitRunner: fakeGitRunner(),
       logger,
       checkpoints: await openCheckpoints(),
       env: NIGHT_ENV,
@@ -545,6 +570,7 @@ describe("verifyJob", () => {
       commitSha: "abc123",
       worktreePath,
       runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner: fakeGitRunner(),
       logger,
       checkpoints,
       env: NIGHT_ENV,

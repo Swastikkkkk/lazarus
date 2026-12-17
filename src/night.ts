@@ -355,6 +355,7 @@ async function runAttempt(job: Job, attempt: number, context: NightContext): Pro
       env: context.env,
       logger: context.logger,
       checkpoints: context.checkpoints,
+      gitRunner: context.gitRunner,
       attempt,
     });
   } catch (error) {
