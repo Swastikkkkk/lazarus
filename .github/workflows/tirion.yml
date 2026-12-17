@@ -72,9 +72,9 @@ jobs:
           ok=""
           for m in $MODELS; do
             if grep -qx "$m" /tmp/models.txt; then
-              code=$(curl -s -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
+              code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
                 -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" \
-                -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}")
+                -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}") || code="000"
               echo "$m answered $code"
               [ "$code" = "200" ] && ok="$ok $m"
             fi
