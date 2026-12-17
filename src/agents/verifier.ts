@@ -10,6 +10,7 @@ import {
   parseAudit,
   parseOutdated,
   parseTestOutput,
+  parseFailedTestNames,
   patientInstallCommand,
   patientTestCommand,
   runCommand,
@@ -73,6 +74,14 @@ export interface VerificationResult {
   coverage: number | null;
   /** Failing tests Triage recorded at the base commit; null when not measured. */
   baselineFailed?: number | null;
+  /** Names of failing tests in the baseline (from triage checkpoint), capped at 500. */
+  baselineFailedNames?: string[] | null;
+  /** Names of tests that failed in this verification run, capped at 500. */
+  failedNames?: string[] | null;
+  /** Names of tests that failed in this run but were not in the baseline, capped at 500. */
+  newFailures?: string[] | null;
+  /** Whether a retry was performed due to new failing names on first run. */
+  retried?: boolean;
   doneCondition: DoneConditionResult;
   reasons: string[];
   policy: PolicyResult;
@@ -180,10 +189,54 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   }
 
   const testCommand = patientTestCommand(env);
-  const testOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
-  const counts = parseTestOutput(`${testOutcome.stdout}\n${testOutcome.stderr}`);
-  const coverage = await readLcovCoverage(path.join(worktreePath, "coverage", "lcov.info"));
   const baselineFailed = await readBaselineFailedTests(checkpoints);
+  const baselineFailedNames = await readBaselineFailedNames(checkpoints);
+  
+  let testOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
+  let counts = parseTestOutput(`${testOutcome.stdout}\n${testOutcome.stderr}`);
+  let failedNames = parseFailedTestNames(`${testOutcome.stdout}\n${testOutcome.stderr}`);
+  const coverage = await readLcovCoverage(path.join(worktreePath, "coverage", "lcov.info"));
+  
+  let retried = false;
+  let newFailures: string[] = [];
+  
+  if (baselineFailedNames !== null && baselineFailedNames.length > 0) {
+    // Name-based comparison: find tests that failed now but weren't in baseline
+    const baselineSet = new Set(baselineFailedNames);
+    newFailures = failedNames.filter((name) => !baselineSet.has(name));
+    
+    if (newFailures.length > 0 && !retried) {
+      // Retry once: run tests again and only keep names that fail in both runs
+      await logger?.log({
+        agent: VERIFIER_AGENT,
+        event: "verifier.tests.retry",
+        job: job.id,
+        detail: { firstRunFailed: failedNames.length, newFailures: newFailures.length },
+      });
+      
+      const retryOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
+      const retryCounts = parseTestOutput(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
+      const retryFailedNames = parseFailedTestNames(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
+      
+      // Only keep failures that appear in both runs
+      const retrySet = new Set(retryFailedNames);
+      failedNames = failedNames.filter((name) => retrySet.has(name));
+      newFailures = failedNames.filter((name) => !baselineSet.has(name));
+      
+      // Use retry results for counts
+      testOutcome = retryOutcome;
+      counts = retryCounts;
+      retried = true;
+      
+      await logger?.log({
+        agent: VERIFIER_AGENT,
+        event: "verifier.tests.retry",
+        job: job.id,
+        detail: { secondRunFailed: retryFailedNames.length, newFailures: newFailures.length },
+      });
+    }
+  }
+  
   const tests: VerificationTestResult = {
     command: testCommand.command,
     exitCode: testOutcome.exitCode,
@@ -212,9 +265,16 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   }
   if (testOutcome.exitCode === null) {
     reasons.push(`${testCommand.command} could not run: ${testOutcome.stderr.trim() || "unknown error"}`);
+  } else if (baselineFailedNames !== null && baselineFailedNames.length > 0) {
+    // Name-based verdict: fail only if there are new failures not in baseline
+    if (newFailures.length > 0) {
+      const sample = newFailures.slice(0, 5).join(", ");
+      reasons.push(`${testCommand.command} has ${newFailures.length} new failing test(s) not in baseline: ${sample}${newFailures.length > 5 ? " ..." : ""}`);
+    }
   } else if (counts === undefined && testOutcome.exitCode !== 0) {
     reasons.push(`${testCommand.command} exited with code ${testOutcome.exitCode} and reported no test counts`);
   } else if (tests.failed !== null && (baselineFailed === null ? tests.failed > 0 : tests.failed > baselineFailed)) {
+    // Fallback to count-based when no baseline names
     reasons.push(
       baselineFailed === null
         ? `${testCommand.command} failed ${tests.failed} tests with no recorded baseline`
@@ -234,6 +294,10 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     tests,
     coverage: tests.coverage,
     baselineFailed,
+    baselineFailedNames,
+    failedNames: failedNames.length > 0 ? failedNames : null,
+    newFailures: newFailures.length > 0 ? newFailures : null,
+    retried,
     doneCondition,
     reasons,
     policy: policyResults,
@@ -244,7 +308,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
       agent: VERIFIER_AGENT,
       event: "job.rejected",
       job: job.id,
-      detail: { stage: "verification", reasons, baselineFailed, failed: tests.failed },
+      detail: { stage: "verification", reasons, baselineFailed, failed: tests.failed, newFailures },
     });
   }
   await checkpoints?.markStep(
@@ -592,6 +656,27 @@ async function readBaselineFailedTests(
   );
   const failed = (record?.detail as { failed?: unknown } | undefined)?.failed;
   return typeof failed === "number" && Number.isFinite(failed) ? failed : null;
+}
+
+/**
+ * The failing test names Triage recorded at the base (the triage "tests"
+ * checkpoint detail). null when triage never ran, did not finish, or could
+ * not parse names. Returns a sorted, de-duplicated list capped at 500.
+ */
+async function readBaselineFailedNames(
+  checkpoints: CheckpointStore | undefined,
+): Promise<string[] | null> {
+  if (checkpoints === undefined) {
+    return null;
+  }
+  const record = (await checkpoints.load()).find(
+    (entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done",
+  );
+  const failedNames = (record?.detail as { failedNames?: unknown } | undefined)?.failedNames;
+  if (!Array.isArray(failedNames)) {
+    return null;
+  }
+  return failedNames.filter((n): n is string => typeof n === "string").sort();
 }
 
 async function safeRun(

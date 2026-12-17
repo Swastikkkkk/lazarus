@@ -383,6 +383,62 @@ function countBefore(output: string, labels: readonly string[]): number | undefi
 }
 
 // ---------------------------------------------------------------------------
+// failed test name parsing
+// ---------------------------------------------------------------------------
+
+const MAX_FAILED_NAMES = 500;
+
+/**
+ * Parses failing test names from TAP output (lines like "not ok 12 should work"),
+ * vitest (lines containing "FAIL" followed by the test name), and mocha
+ * (lines with failing test names in the failure list). Returns a sorted,
+ * de-duplicated list capped at MAX_FAILED_NAMES.
+ */
+export function parseFailedTestNames(output: string): string[] {
+  const names = new Set<string>();
+  const lines = output.split(/\r?\n/);
+  for (const line of lines) {
+    // TAP: "not ok 12 should work" or "not ok 12 - should work"
+    const tapMatch = /^not\s+ok\s+\d+\s*(?:-\s*)?(.+)$/i.exec(line.trim());
+    if (tapMatch !== null) {
+      const name = tapMatch[1].trim();
+      if (name !== "") {
+        names.add(name);
+      }
+      continue;
+    }
+    // vitest: lines like "FAIL  src/test.ts > should work" or "  × should work"
+    const vitestMatch = /^(?:FAIL|\s*[×✕])\s+(.+)$/.exec(line);
+    if (vitestMatch !== null) {
+      // For FAIL lines, extract just the test name after the last ' > '
+      let name = vitestMatch[1].trim();
+      if (name.startsWith("FAIL ")) {
+        name = name.slice(5).trim();
+      }
+      const lastArrow = name.lastIndexOf(" > ");
+      if (lastArrow !== -1) {
+        name = name.slice(lastArrow + 3).trim();
+      }
+      if (name !== "" && !name.startsWith("✓") && !name.startsWith("PASS")) {
+        names.add(name);
+      }
+      continue;
+    }
+    // mocha: failing test names often appear as "  1) should work"
+    const mochaMatch = /^\s*\d+\)\s+(.+)$/.exec(line);
+    if (mochaMatch !== null) {
+      const name = mochaMatch[1].trim();
+      if (name !== "") {
+        names.add(name);
+      }
+      continue;
+    }
+  }
+  const sorted = Array.from(names).sort();
+  return sorted.length > MAX_FAILED_NAMES ? sorted.slice(0, MAX_FAILED_NAMES) : sorted;
+}
+
+// ---------------------------------------------------------------------------
 // SonarQube Cloud
 // ---------------------------------------------------------------------------
 
@@ -523,6 +579,8 @@ export interface VitalsTestResult {
   failed: number | null;
   /** True when the counts were parsed from the output; false means the exit status decided. */
   parsed: boolean;
+  /** Names of failing tests, capped at 500, when parsable from output. */
+  failedNames?: string[];
 }
 
 export interface PatientVitals {
@@ -601,7 +659,9 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
   const testCommand = patientTestCommand(options.env ?? process.env);
   const tests = await step("tests", options, records, async () => {
     const outcome = await runner(testCommand.file, testCommand.args, repoPath);
-    const counts = parseTestOutput(`${outcome.stdout}\n${outcome.stderr}`);
+    const output = `${outcome.stdout}\n${outcome.stderr}`;
+    const counts = parseTestOutput(output);
+    const failedNames = parseFailedTestNames(output);
     const result: VitalsTestResult =
       counts !== undefined
         ? {
@@ -610,6 +670,7 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
             passed: counts.passed,
             failed: counts.failed,
             parsed: true,
+            failedNames,
           }
         : {
             // The output was unparseable: the exit status decides, one failure at least.
@@ -618,6 +679,7 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
             passed: null,
             failed: outcome.exitCode === 0 ? 0 : 1,
             parsed: false,
+            failedNames,
           };
     return result;
   });

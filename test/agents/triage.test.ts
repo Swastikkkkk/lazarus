@@ -7,6 +7,7 @@ import {
   chooseBuildScript,
   fetchSonarMetrics,
   parseAudit,
+  parseFailedTestNames,
   parseOutdated,
   parseTestOutput,
   patientCheckoutPath,
@@ -412,7 +413,7 @@ describe("buildVitals", () => {
     // no lockfile in the checkout: npm install, not npm ci
     expect(vitals.install).toEqual({ command: "npm install", exitCode: 0, ok: true });
     expect(vitals.build).toMatchObject({ command: "npm run build", exitCode: 0, ok: true, outputTail: "built" });
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true, failedNames: [] });
     expect(vitals.audit.counts).toEqual({ info: 0, low: 1, moderate: 2, high: 1, critical: 1 });
     expect(vitals.audit.packages).toEqual(["form-data", "tough-cookie"]);
     expect(vitals.outdated).toEqual({ count: 2, names: ["form-data", "uuid"] });
@@ -568,7 +569,7 @@ describe("buildVitals", () => {
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
     expect(calls).toEqual(["npm test -- --coverage", "npm audit --json", "npm outdated --json"]);
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true, failedNames: [] });
   });
 
   it("records an unparseable test output via the exit status", async () => {
@@ -587,7 +588,7 @@ describe("buildVitals", () => {
       runner,
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: null, failed: 1, parsed: false });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: null, failed: 1, parsed: false, failedNames: [] });
   });
 
   it("runs LAZARUS_PATIENT_TEST_COMMAND instead of the default", async () => {
@@ -604,7 +605,7 @@ describe("buildVitals", () => {
       runner,
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
-    expect(vitals.tests).toEqual({ command: "npm run test-cov", exitCode: 0, passed: 4, failed: 0, parsed: true });
+    expect(vitals.tests).toEqual({ command: "npm run test-cov", exitCode: 0, passed: 4, failed: 0, parsed: true, failedNames: [] });
     expect(calls).toContain("npm run test-cov");
   });
 
@@ -643,7 +644,7 @@ describe("buildVitals", () => {
       runner,
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: 3, failed: 2, parsed: true });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: 3, failed: 2, parsed: true, failedNames: [] });
   });
 });
 
@@ -701,5 +702,56 @@ describe("patientCheckoutPath", () => {
     expect(repoNameFromUrl(config.targetRepoUrl)).toBe("request");
     expect(repoNameFromUrl("git@github.com:Swastikkkkk/request")).toBe("request");
     expect(repoNameFromUrl("https://github.com/Swastikkkkk/lazarus/")).toBe("lazarus");
+  });
+});
+
+// -- parseFailedTestNames ----------------------------------------------------
+
+describe("parseFailedTestNames", () => {
+  it("parses TAP-style 'not ok' lines", () => {
+    const output = `TAP version 13
+not ok 1 should work
+not ok 2 - should also work
+ok 3 passes
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["should also work", "should work"]);
+  });
+
+  it("parses vitest FAIL lines", () => {
+    const output = `FAIL  src/test.ts > should fail
+  × should fail
+  ✓ should pass
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["should fail"]);
+  });
+
+  it("parses mocha failing test lines", () => {
+    const output = `  1) should fail
+  2) should also fail
+  3 passing
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["should also fail", "should fail"]);
+  });
+
+  it("deduplicates and sorts names", () => {
+    const output = `not ok 1 should work
+not ok 2 should work
+not ok 3 another test
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["another test", "should work"]);
+  });
+
+  it("caps at 500 names", () => {
+    const lines = Array.from({ length: 600 }, (_, i) => `not ok ${i} test ${i}`).join("\n");
+    const names = parseFailedTestNames(lines);
+    expect(names.length).toBe(500);
+  });
+
+  it("returns empty array for empty output", () => {
+    expect(parseFailedTestNames("")).toEqual([]);
   });
 });

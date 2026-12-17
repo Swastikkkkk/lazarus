@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/37-flaky-baseline.md",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-17T21:53:27Z",
+  "finished": "2026-12-17T22:06:39Z",
+  "exit": 0,
+  "run_id": "50163069076"
+}

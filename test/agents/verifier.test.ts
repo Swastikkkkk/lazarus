@@ -14,6 +14,7 @@ import {
   type Job,
   type VerificationResult,
 } from "../../src/agents/verifier.js";
+import { parseFailedTestNames } from "../../src/agents/triage.js";
 import { chooseBuildScript } from "../../src/agents/triage.js";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
 import { JsonlLogger } from "../../src/log/jsonl-logger.js";
@@ -174,6 +175,57 @@ function openCheckpoints() {
 function openLogger() {
   return new JsonlLogger({ runsDir: path.join(tmpDir, "runs"), now: FIXED_NOW });
 }
+
+// -- parseFailedTestNames ----------------------------------------------------
+
+describe("parseFailedTestNames", () => {
+  it("parses TAP-style 'not ok' lines", () => {
+    const output = `TAP version 13
+not ok 1 should work
+not ok 2 - should also work
+ok 3 passes
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["should also work", "should work"]);
+  });
+
+  it("parses vitest FAIL lines", () => {
+    const output = `FAIL  src/test.ts > should fail
+  × should fail
+  ✓ should pass
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["should fail"]);
+  });
+
+  it("parses mocha failing test lines", () => {
+    const output = `  1) should fail
+  2) should also fail
+  3 passing
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["should also fail", "should fail"]);
+  });
+
+  it("deduplicates and sorts names", () => {
+    const output = `not ok 1 should work
+not ok 2 should work
+not ok 3 another test
+`;
+    const names = parseFailedTestNames(output);
+    expect(names).toEqual(["another test", "should work"]);
+  });
+
+  it("caps at 500 names", () => {
+    const lines = Array.from({ length: 600 }, (_, i) => `not ok ${i} test ${i}`).join("\n");
+    const names = parseFailedTestNames(lines);
+    expect(names.length).toBe(500);
+  });
+
+  it("returns empty array for empty output", () => {
+    expect(parseFailedTestNames("")).toEqual([]);
+  });
+});
 
 // -- parseLcovCoverage -------------------------------------------------------
 
@@ -1221,5 +1273,212 @@ describe("verifyJob baseline and patient test command", () => {
     expect(result.status).toBe("passed");
     expect(result.install).toEqual({ command: "npm install --legacy-peer-deps", exitCode: 0, ok: true });
     expect(calls).toEqual(["npm run build", "npm test -- --coverage"]);
+  });
+});
+
+// -- name-based baseline comparison and retry ---------------------------------
+
+describe("verifyJob name-based baseline comparison", () => {
+  async function verifyWithBaselineNames(
+    responses: Record<string, CommandOutcome>,
+    baselineFailedNames: string[],
+    retryResponses?: Record<string, CommandOutcome>,
+  ) {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 3,
+      failed: baselineFailedNames.length,
+      parsed: true,
+      failedNames: baselineFailedNames,
+    });
+    
+    const calls: string[] = [];
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: async (file, args) => {
+        const key = [file, ...args].join(" ");
+        calls.push(key);
+        // If this is a retry scenario and we've already called tests once, use retryResponses
+        if (retryResponses !== undefined && key === "npm test -- --coverage") {
+          const testCalls = calls.filter(c => c === "npm test -- --coverage").length;
+          if (testCalls === 1) {
+            const outcome = responses[key];
+            if (outcome !== undefined) return outcome;
+          } else if (testCalls >= 2) {
+            const retryOutcome = retryResponses[key];
+            if (retryOutcome !== undefined) return retryOutcome;
+          }
+        } else {
+          const outcome = responses[key];
+          if (outcome !== undefined) return outcome;
+        }
+        throw new Error(`unexpected command: ${key}`);
+      },
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    return { result, calls };
+  }
+
+  const TAP_FAIL_TWO = {
+    "npm install": { exitCode: 0, stdout: "", stderr: "" },
+    "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+    "npm test -- --coverage": {
+      exitCode: 1,
+      stdout: "not ok 1 should work\nnot ok 2 another fail\nok 3 passes\n",
+      stderr: "",
+    },
+  };
+
+  const TAP_FAIL_THREE = {
+    "npm install": { exitCode: 0, stdout: "", stderr: "" },
+    "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+    "npm test -- --coverage": {
+      exitCode: 1,
+      stdout: "not ok 1 should work\nnot ok 2 another fail\nnot ok 3 new failure\nok 4 passes\n",
+      stderr: "",
+    },
+  };
+
+  const TAP_FAIL_SAME_TWO = {
+    "npm install": { exitCode: 0, stdout: "", stderr: "" },
+    "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+    "npm test -- --coverage": {
+      exitCode: 1,
+      stdout: "not ok 1 should work\nnot ok 2 another fail\nok 3 passes\n",
+      stderr: "",
+    },
+  };
+
+  it("passes when failed names are subset of baseline", async () => {
+    const { result } = await verifyWithBaselineNames(TAP_FAIL_TWO, ["another fail", "should work", "also fail"]);
+    expect(result.status).toBe("passed");
+    expect(result.baselineFailedNames).toEqual(["also fail", "another fail", "should work"]);
+    expect(result.failedNames).toEqual(["another fail", "should work"]);
+    expect(result.newFailures).toBeNull();
+    expect(result.retried).toBe(false);
+  });
+
+  it("passes when failed names exactly match baseline", async () => {
+    const { result } = await verifyWithBaselineNames(TAP_FAIL_TWO, ["another fail", "should work"]);
+    expect(result.status).toBe("passed");
+  });
+
+  it("rejects when there are new failing names not in baseline", async () => {
+    const { result } = await verifyWithBaselineNames(TAP_FAIL_THREE, ["another fail", "should work"]);
+    expect(result.status).toBe("failed");
+    expect(result.newFailures).toEqual(["new failure"]);
+    expect(result.reasons.some((r) => r.includes("new failing test(s) not in baseline"))).toBe(true);
+  });
+
+  it("retries once when new failures appear and accepts if retry passes", async () => {
+    // First run has new failure, second run doesn't (flaky test passes on retry)
+    const retryResponses = {
+      "npm test -- --coverage": {
+        exitCode: 0,
+        stdout: "Tests  5 passed (5)\n",
+        stderr: "",
+      },
+    };
+    const { result, calls } = await verifyWithBaselineNames(TAP_FAIL_THREE, ["another fail", "should work"], retryResponses);
+    expect(result.status).toBe("passed");
+    expect(result.retried).toBe(true);
+    expect(result.newFailures).toBeNull();
+    // Should have run tests twice
+    expect(calls.filter((c) => c === "npm test -- --coverage").length).toBe(2);
+  });
+
+  it("rejects when new failure persists on retry", async () => {
+    // First run has new failure, second run also has it
+    const retryResponses = {
+      "npm test -- --coverage": {
+        exitCode: 1,
+        stdout: "Tests  3 failed | 2 passed (5)\nnot ok 1 should work\nnot ok 2 another fail\nnot ok 3 new failure\n",
+        stderr: "",
+      },
+    };
+    const { result, calls } = await verifyWithBaselineNames(TAP_FAIL_THREE, ["another fail", "should work"], retryResponses);
+    expect(result.status).toBe("failed");
+    expect(result.retried).toBe(true);
+    expect(result.newFailures).toEqual(["new failure"]);
+    expect(calls.filter((c) => c === "npm test -- --coverage").length).toBe(2);
+  });
+
+  it("falls back to count-based when baseline has no failedNames", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    // Baseline with failed count but no failedNames
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 3,
+      failed: 2,
+      parsed: true,
+    });
+    
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({
+        "npm install": { exitCode: 0, stdout: "", stderr: "" },
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm test -- --coverage": { exitCode: 1, stdout: "Tests  3 failed | 2 passed (5)\n", stderr: "" },
+      }),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    expect(result.status).toBe("failed");
+    expect(result.reasons.some((r) => r.includes("failed 3 tests (baseline: 2)"))).toBe(true);
+    expect(result.baselineFailedNames).toBeNull();
+  });
+
+  it("records failedNames and newFailures in checkpoint", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 3,
+      failed: 2,
+      parsed: true,
+      failedNames: ["baseline fail"],
+    });
+    
+    await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({
+        "npm install": { exitCode: 0, stdout: "", stderr: "" },
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm test -- --coverage": {
+          exitCode: 1,
+          stdout: "not ok 1 baseline fail\nnot ok 2 new fail\nok 3 passes\n",
+          stderr: "",
+        },
+      }),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    
+    const records = await checkpoints.load();
+    const verifierRecord = records.find((r) => r.jobId === "verifier" && r.step === "J01" && r.status === "failed");
+    expect(verifierRecord).toBeDefined();
+    expect(verifierRecord?.detail).toMatchObject({
+      failedNames: expect.arrayContaining(["baseline fail", "new fail"]),
+      newFailures: expect.arrayContaining(["new fail"]),
+    });
   });
 });
