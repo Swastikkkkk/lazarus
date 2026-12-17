@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazarus chart — request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", Poppins, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-17T19:56:34.317Z</dd></div><div class="fact"><dt>Discharged</dt><dd>still on shift (no night.finished in the log)</dd></div><div class="fact"><dt>Hours on shift</dt><dd>unknown</dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T19-56-32Z.jsonl">0</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace none, path fallback</dd></div><div class="fact"><dt>Chart source</dt><dd><code>/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T19-56-32Z.jsonl</code></dd></div></dl>
+</header>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T19-56-32Z.jsonl">passing</a></td><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T19-56-32Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T19-56-32Z.jsonl">1476</a></td><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T19-56-32Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">93.7%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">3</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">30</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">22</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T19-56-32Z.jsonl">72</a></td><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T19-56-32Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T19-56-32Z.jsonl">17</a></td><td><a href="/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-17T19-56-32Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">19:56:34 night    night.started night opened for master
+19:56:34 triage   triage.step.started [triage] admission step install started
+19:57:12 triage   triage.step.finished [triage] admission step install done
+19:57:12 triage   triage.step.started [triage] admission step build started
+19:57:12 triage   triage.step.finished [triage] admission step build done
+19:57:12 triage   triage.step.started [triage] admission step tests started
+19:57:20 triage   triage.step.finished [triage] admission step tests done
+19:57:20 triage   triage.step.started [triage] admission step audit started
+19:57:25 triage   triage.step.finished [triage] admission step audit done
+19:57:25 triage   triage.step.started [triage] admission step outdated started
+19:57:26 triage   triage.step.finished [triage] admission step outdated done
+19:57:26 triage   triage.step.started [triage] admission step sonar started
+19:57:27 triage   triage.step.finished [triage] admission step sonar done
+19:57:27 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 35 failed, audit 72 findings, 17 outdated deps
+19:59:03 planner  planner.lessons {&quot;count&quot;:0,&quot;demoted&quot;:[]}
+19:59:03 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;fallback&quot;,&quot;reason&quot;:&quot;no job survived validation (48 dropped)&quot;,&quot;model&quot;:&quot;z-ai/glm-5.3-flash&quot;,&quot;dr...
+19:59:03 night    job.started [J01] started: Upgrade @tootallnate/once to clear its npm audit advisories
+19:59:03 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+20:14:03 surgeon  tirion.finished [J01] Tirion finished in 940s
+20:14:03 surgeon  surgeon.committed [J01] {&quot;commitSha&quot;:&quot;b01ecda663ad30a361371b41e278de5b1b3af351&quot;}
+20:14:13 verifier tests.result [J01] tests passed: 1477 passed, 34 failed, coverage 96.91%</pre></section>
+<section class="block"><h2>Treatment log</h2><li>No jobs merged tonight.</li></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">crash</span> the log ends without night.finished: the night never closed cleanly</li></ul></section>
+</main>
+</body>
+</html>
