@@ -374,6 +374,8 @@ export interface SurgeonOptions {
   /** Defaults to runs/state/tirion-sessions.json through Omega's file store. */
   sessionStore?: SubagentSessionStore;
   sessionStorePath?: string;
+  /** Night-runner attempt (1 or 2). Kept separate so a retry cannot reuse attempt 1's checkpoints. */
+  attempt?: number;
 }
 
 /** Runs one planned job. A non-zero, timed-out or interactive Tirion run is a result, never a retry. */
@@ -387,9 +389,10 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
   );
   const targetBranch = options.targetBranch ?? (env.TARGET_BRANCH?.trim() || "main");
   const artifactDir = path.resolve(logger.runsDir, logger.runStamp);
-  const answerPath = path.join(artifactDir, `tirion-${job.id}.answer.md`);
-  const jsonlPath = path.join(artifactDir, `tirion-${job.id}.jsonl`);
-  const checkpointJob = `surgeon:${job.id}`;
+  const artifactSuffix = options.attempt === undefined ? "" : `-attempt-${options.attempt}`;
+  const answerPath = path.join(artifactDir, `tirion-${job.id}${artifactSuffix}.answer.md`);
+  const jsonlPath = path.join(artifactDir, `tirion-${job.id}${artifactSuffix}.jsonl`);
+  const checkpointJob = `surgeon:${job.id}${options.attempt === undefined ? "" : `:attempt:${options.attempt}`}`;
   const records = new Map<string, CheckpointRecord>();
   for (const record of (await options.checkpoints?.load()) ?? []) {
     records.set(`${record.jobId}:${record.step}`, record);
@@ -445,6 +448,7 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
         sessionStorePath:
           options.sessionStorePath ?? path.join(path.resolve(logger.runsDir), "state", "tirion-sessions.json"),
         workflowRunId: options.checkpoints?.runId,
+        attempt: options.attempt,
       });
       tirion = execution.detail;
       logFinished = !execution.reused;
@@ -517,6 +521,7 @@ interface ExecuteTirionOptions {
   sessionStore?: SubagentSessionStore;
   sessionStorePath: string;
   workflowRunId?: string;
+  attempt?: number;
 }
 
 interface TirionExecution {
@@ -527,7 +532,7 @@ interface TirionExecution {
 /** Executes through Omega's supervisor and durable session store, with execFile as the process primitive. */
 async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecution> {
   const store = options.sessionStore ?? new FileSubagentSessionStore(options.sessionStorePath);
-  const previous = await reusableSuccessfulSession(store, options.job.id);
+  const previous = await reusableSuccessfulSession(store, options.job.id, options.attempt);
   if (previous?.result !== undefined) {
     const answerPath =
       metadataString(previous, "answerPath") ?? argumentValue(previous.result.args, "-o") ?? options.answerPath;
@@ -587,6 +592,7 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
         lazarusJobId: options.job.id,
         answerPath: options.answerPath,
         jsonlPath: options.jsonlPath,
+        ...(options.attempt === undefined ? {} : { lazarusAttempt: options.attempt }),
       },
       ...(options.workflowRunId !== undefined
         ? { parent: { runId: options.workflowRunId, workflowRunId: options.workflowRunId } }
@@ -643,12 +649,14 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
 async function reusableSuccessfulSession(
   store: SubagentSessionStore,
   jobId: string,
+  attempt?: number,
 ): Promise<SubagentSessionRecord | undefined> {
   const sessions = await store.list();
   for (let index = sessions.length - 1; index >= 0; index -= 1) {
     const session = sessions[index];
     if (
       session.metadata?.lazarusJobId === jobId &&
+      (session.metadata?.lazarusAttempt ?? 1) === (attempt ?? 1) &&
       session.status === "succeeded" &&
       session.result?.status === "succeeded" &&
       session.result.exitCode === 0 &&

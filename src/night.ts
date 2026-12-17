@@ -1,0 +1,584 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { loadConfig, type LazarusConfig } from "./config.js";
+import { JsonlLogger } from "./log/jsonl-logger.js";
+import { CheckpointStore, type CheckpointRecord } from "./state/checkpoint-store.js";
+import {
+  buildVitals,
+  TRIAGE_JOB,
+  TRIAGE_STEPS,
+  type BuildVitalsOptions,
+  type PatientVitals,
+} from "./agents/triage.js";
+import {
+  buildPlan,
+  PLANNER_JOB,
+  PLANNER_STEP,
+  type BuildPlanOptions,
+  type Job,
+  type Plan,
+} from "./agents/planner.js";
+import {
+  runGitCommand,
+  runSurgeon,
+  type GitRunner,
+  type SurgeonOptions,
+  type SurgeonResult,
+} from "./agents/surgeon.js";
+import { verifyJob, type VerificationResult, type VerifierOptions } from "./agents/verifier.js";
+import {
+  mergeJob,
+  MERGE_AGENT,
+  runGate,
+  type GateOptions,
+  type GateResult,
+  type MergeOptions,
+  type MergeResult,
+} from "./agents/gate.js";
+
+export const NIGHT_AGENT = "night";
+export const DEFAULT_NIGHT_MAX_HOURS = 6;
+export const DEFAULT_NIGHT_MAX_JOBS = 60;
+
+export interface NightSteps {
+  triage(options: BuildVitalsOptions): Promise<PatientVitals>;
+  planner(options: BuildPlanOptions): Promise<Plan>;
+  surgeon(options: SurgeonOptions): Promise<SurgeonResult>;
+  verifier(options: VerifierOptions): Promise<VerificationResult>;
+  gate(options: GateOptions): Promise<GateResult>;
+  merge(options: MergeOptions): Promise<MergeResult>;
+}
+
+export type NightFinishReason = "plan_complete" | "NIGHT_MAX_HOURS" | "NIGHT_MAX_JOBS";
+
+export interface NightSummary {
+  reason: NightFinishReason;
+  jobsAttempted: number;
+  jobsMerged: number;
+  jobsNeedsHuman: number;
+  jobsSkipped: number;
+  runStamp: string;
+}
+
+export interface NightOptions {
+  env?: NodeJS.ProcessEnv;
+  workspaceDir?: string;
+  runsDir?: string;
+  statePath?: string;
+  runId?: string;
+  now?: () => Date;
+  logger?: JsonlLogger;
+  checkpoints?: CheckpointStore;
+  gitRunner?: GitRunner;
+  steps?: Partial<NightSteps>;
+}
+
+type StoredJobStatus = "running" | "retry" | "merged" | "needs_human" | "skipped";
+
+interface StoredJobState {
+  status: StoredJobStatus;
+  attempt: number;
+  reasons?: string[];
+  commitSha?: string;
+}
+
+interface NightContext {
+  env: NodeJS.ProcessEnv;
+  config: LazarusConfig;
+  patientPath: string;
+  workspaceDir: string;
+  logger: JsonlLogger;
+  checkpoints: CheckpointStore;
+  gitRunner: GitRunner;
+  now: () => Date;
+  steps: NightSteps;
+}
+
+const DEFAULT_STEPS: NightSteps = {
+  triage: buildVitals,
+  planner: buildPlan,
+  surgeon: runSurgeon,
+  verifier: verifyJob,
+  gate: runGate,
+  merge: mergeJob,
+};
+
+/** Clone into workspace/target, or fetch the configured branch in that existing checkout. */
+export async function ensurePatientCheckout(options: {
+  config: LazarusConfig;
+  workspaceDir?: string;
+  gitRunner?: GitRunner;
+}): Promise<string> {
+  const workspaceDir = path.resolve(options.workspaceDir ?? "workspace");
+  const targetPath = path.resolve(workspaceDir, "target");
+  if (path.dirname(targetPath) !== workspaceDir) {
+    throw new Error("The patient checkout must stay inside workspace/target");
+  }
+  await fs.mkdir(workspaceDir, { recursive: true });
+  const git = options.gitRunner ?? runGitCommand;
+  const exists = await pathExists(targetPath);
+  if (!exists) {
+    const cloned = await git(["clone", options.config.targetRepoUrl, targetPath], workspaceDir);
+    assertGitOk(cloned, "git clone");
+  } else {
+    if (!(await fs.stat(targetPath)).isDirectory()) {
+      throw new Error(`Patient checkout is not a directory: ${targetPath}`);
+    }
+    const fetched = await git(["fetch", "origin", options.config.targetBranch], targetPath);
+    assertGitOk(fetched, "git fetch");
+  }
+  return targetPath;
+}
+
+/** Run one unattended night. Operational job failures resolve; setup/checkpoint crashes reject. */
+export async function runNight(options: NightOptions = {}): Promise<NightSummary> {
+  const env = options.env ?? process.env;
+  const config = loadConfig(env);
+  const now = options.now ?? (() => new Date());
+  const firstNow = now();
+  const runsDir = options.runsDir ?? "runs";
+  const workspaceDir = path.resolve(options.workspaceDir ?? "workspace");
+  const logger = options.logger ?? new JsonlLogger({ runsDir, now });
+  const checkpoints =
+    options.checkpoints ??
+    (await CheckpointStore.open({
+      statePath: options.statePath ?? path.join(runsDir, "state", "night.json"),
+      runId: options.runId ?? `night-${firstNow.toISOString().slice(0, 10)}`,
+      now,
+    }));
+  const initialRecords = await checkpoints.load();
+  const hadPreviousState = initialRecords.length > 0;
+  const patientPath = await ensurePatientCheckout({
+    config,
+    workspaceDir,
+    gitRunner: options.gitRunner,
+  });
+  const startedAt = previousNightStart(initialRecords) ?? firstNow.toISOString();
+  if (!initialRecords.some((record) => record.jobId === NIGHT_AGENT && record.step === "started")) {
+    await checkpoints.markStep(NIGHT_AGENT, "started", "done", undefined, { startedAt });
+  }
+  await logger.log({
+    agent: NIGHT_AGENT,
+    event: "night.started",
+    detail: { patientPath, targetBranch: config.targetBranch, runId: checkpoints.runId },
+  });
+  if (hadPreviousState) {
+    await logger.log({
+      agent: NIGHT_AGENT,
+      event: "night.resumed",
+      detail: resumeDetail(initialRecords),
+    });
+  }
+
+  const context: NightContext = {
+    env,
+    config,
+    patientPath,
+    workspaceDir,
+    logger,
+    checkpoints,
+    gitRunner: options.gitRunner ?? runGitCommand,
+    now,
+    steps: { ...DEFAULT_STEPS, ...options.steps },
+  };
+  const vitals = await triageOnce(context);
+  const plan = await planOnce(context, vitals);
+  const maxHours = readBudget(env, "NIGHT_MAX_HOURS", DEFAULT_NIGHT_MAX_HOURS);
+  const maxJobs = readBudget(env, "NIGHT_MAX_JOBS", DEFAULT_NIGHT_MAX_JOBS);
+  let reason: NightFinishReason = "plan_complete";
+
+  for (const job of plan.jobs) {
+    const records = await checkpoints.load();
+    const state = storedJobState(records, job.id);
+    if (isTerminal(records, job.id)) {
+      continue;
+    }
+    if (state === undefined) {
+      if (now().getTime() - Date.parse(startedAt) >= maxHours * 60 * 60 * 1000) {
+        reason = "NIGHT_MAX_HOURS";
+        break;
+      }
+      if (attemptedJobs(records, plan) >= maxJobs) {
+        reason = "NIGHT_MAX_JOBS";
+        break;
+      }
+    }
+    await runPlannedJob(job, state, context);
+  }
+
+  const finalRecords = await checkpoints.load();
+  const counts = countJobs(finalRecords, plan);
+  const summary: NightSummary = { reason, ...counts, runStamp: logger.runStamp };
+  await checkpoints.markStep(NIGHT_AGENT, "finished", "done", undefined, summary);
+  await logger.log({ agent: NIGHT_AGENT, event: "night.finished", detail: summary });
+  await logger.flush();
+  return summary;
+}
+
+async function triageOnce(context: NightContext): Promise<PatientVitals> {
+  const records = await context.checkpoints.load();
+  if (TRIAGE_STEPS.every((step) => recordDone(records, TRIAGE_JOB, step))) {
+    return vitalsFromCheckpoints(records, context);
+  }
+  const vitals = await context.steps.triage({
+    repoPath: context.patientPath,
+    config: context.config,
+    env: context.env,
+    logger: context.logger,
+    checkpoints: context.checkpoints,
+    now: context.now,
+  });
+  // Injected planners/triages have the same durable contract as the real steps.
+  for (const step of TRIAGE_STEPS) {
+    if (!context.checkpoints.isDone(TRIAGE_JOB, step)) {
+      await context.checkpoints.markStep(TRIAGE_JOB, step, "done", undefined, vitals[step]);
+    }
+  }
+  return vitals;
+}
+
+async function planOnce(context: NightContext, vitals: PatientVitals): Promise<Plan> {
+  const records = await context.checkpoints.load();
+  const previous = records.find(
+    (record) => record.jobId === PLANNER_JOB && record.step === PLANNER_STEP && record.status === "done",
+  );
+  const saved = asPlan(previous?.detail);
+  if (saved !== undefined) {
+    return saved;
+  }
+  const plan = await context.steps.planner({
+    vitals,
+    logger: context.logger,
+    checkpoints: context.checkpoints,
+  });
+  if (!context.checkpoints.isDone(PLANNER_JOB, PLANNER_STEP)) {
+    await context.checkpoints.markStep(PLANNER_JOB, PLANNER_STEP, "done", undefined, plan);
+  }
+  return plan;
+}
+
+async function runPlannedJob(
+  job: Job,
+  saved: StoredJobState | undefined,
+  context: NightContext,
+): Promise<void> {
+  let attempt = saved?.status === "retry" ? saved.attempt + 1 : (saved?.attempt ?? 1);
+  let reasons = saved?.reasons ?? [];
+  if (saved === undefined) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.started",
+      job: job.id,
+      detail: { title: job.title, branch: job.branch },
+    });
+  }
+
+  while (attempt <= 2) {
+    const running: StoredJobState = { status: "running", attempt, reasons };
+    await context.checkpoints.markStep(NIGHT_AGENT, job.id, "running", undefined, running);
+    const promptJob = attempt === 1 ? job : withFailureReasons(job, reasons);
+    const outcome = await runAttempt(promptJob, attempt, context);
+    if (outcome.failure === undefined) {
+      const merged: StoredJobState = {
+        status: "merged",
+        attempt,
+        commitSha: outcome.failure === undefined ? outcome.merge.commitSha : undefined,
+      };
+      await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", outcome.merge.commitSha, merged);
+      return;
+    }
+
+    reasons = outcome.failure.reasons;
+    if (attempt === 1) {
+      const retry: StoredJobState = { status: "retry", attempt, reasons };
+      await context.checkpoints.markStep(NIGHT_AGENT, job.id, "failed", undefined, retry);
+      attempt = 2;
+      continue;
+    }
+
+    const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons };
+    await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.needs_human",
+      job: job.id,
+      detail: { attempts: attempt, reasons },
+    });
+    return;
+  }
+
+  // A corrupt/manual checkpoint beyond attempt two must never create another retry.
+  const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons };
+  await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
+  await context.logger.log({
+    agent: NIGHT_AGENT,
+    event: "job.needs_human",
+    job: job.id,
+    detail: { attempts: 2, reasons },
+  });
+}
+
+type AttemptOutcome =
+  | { merge: MergeResult; failure?: undefined }
+  | { merge?: undefined; failure: { stage: string; reasons: string[] } };
+
+async function runAttempt(job: Job, attempt: number, context: NightContext): Promise<AttemptOutcome> {
+  let surgeon: SurgeonResult;
+  try {
+    surgeon = await context.steps.surgeon({
+      job,
+      patientPath: context.patientPath,
+      workspaceDir: context.workspaceDir,
+      targetBranch: context.config.targetBranch,
+      env: context.env,
+      logger: context.logger,
+      checkpoints: context.checkpoints,
+      runsDir: context.logger.runsDir,
+      now: context.now,
+      gitRunner: context.gitRunner,
+      attempt,
+    });
+  } catch (error) {
+    return rejectAttempt(context, job, "surgeon", [describe(error)]);
+  }
+  if (surgeon.status !== "committed" || surgeon.commitSha === null) {
+    const reason = surgeon.error ?? `Surgeon ended with status ${surgeon.status}`;
+    return rejectAttempt(context, job, "surgeon", [reason]);
+  }
+
+  let verification: VerificationResult;
+  try {
+    verification = await context.steps.verifier({
+      job,
+      commitSha: surgeon.commitSha,
+      workspaceDir: context.workspaceDir,
+      env: context.env,
+      logger: context.logger,
+      checkpoints: context.checkpoints,
+      attempt,
+    });
+  } catch (error) {
+    return rejectAttempt(context, job, "verification", [describe(error)]);
+  }
+  if (!verification.passed) {
+    return { failure: { stage: "verification", reasons: verification.reasons } };
+  }
+
+  let gate: GateResult;
+  try {
+    gate = await context.steps.gate({
+      job,
+      workspaceDir: context.workspaceDir,
+      env: context.env,
+      logger: context.logger,
+      checkpoints: context.checkpoints,
+      attempt,
+    });
+  } catch (error) {
+    return rejectAttempt(context, job, "gate", [describe(error)]);
+  }
+  if (!gate.passed) {
+    return { failure: { stage: "gate", reasons: gate.reasons } };
+  }
+
+  try {
+    const merge = await context.steps.merge({
+      job,
+      verification,
+      gate,
+      commitSha: surgeon.commitSha,
+      targetBranch: context.config.targetBranch,
+      targetPath: context.patientPath,
+      workspaceDir: context.workspaceDir,
+      env: context.env,
+      gitRunner: context.gitRunner,
+      logger: context.logger,
+      checkpoints: context.checkpoints,
+      attempt,
+    });
+    return merge.passed
+      ? { merge }
+      : { failure: { stage: "merge", reasons: merge.reasons } };
+  } catch (error) {
+    return rejectAttempt(context, job, "merge", [describe(error)]);
+  }
+}
+
+async function rejectAttempt(
+  context: NightContext,
+  job: Job,
+  stage: string,
+  reasons: string[],
+): Promise<AttemptOutcome> {
+  // Surgeon and thrown-step failures have no agent-level rejection event.
+  return logRejection(context, job, stage, reasons);
+}
+
+function logRejection(
+  context: NightContext,
+  job: Job,
+  stage: string,
+  reasons: string[],
+): Promise<AttemptOutcome> {
+  const failure = { stage, reasons };
+  return context.logger
+    .log({ agent: NIGHT_AGENT, event: "job.rejected", job: job.id, detail: failure })
+    .then(() => ({ failure }));
+}
+
+function withFailureReasons(job: Job, reasons: readonly string[]): Job {
+  const retryPrompt = [
+    job.tirionPrompt,
+    "",
+    "The previous attempt failed for these reasons:",
+    ...reasons.map((reason) => `- ${reason}`),
+    "Fix these failures in this retry; do not ask a human for input.",
+  ];
+  return { ...job, tirionPrompt: retryPrompt.join("\n") };
+}
+
+function vitalsFromCheckpoints(records: CheckpointRecord[], context: NightContext): PatientVitals {
+  const detail = (step: (typeof TRIAGE_STEPS)[number]): unknown =>
+    records.find((record) => record.jobId === TRIAGE_JOB && record.step === step)?.detail;
+  const timestamps = records
+    .filter((record) => record.jobId === TRIAGE_JOB)
+    .map((record) => record.timestamp)
+    .sort();
+  return {
+    patient: {
+      repoUrl: context.config.targetRepoUrl,
+      branch: context.config.targetBranch,
+      repoPath: context.patientPath,
+    },
+    install: detail("install") as PatientVitals["install"],
+    build: detail("build") as PatientVitals["build"],
+    tests: detail("tests") as PatientVitals["tests"],
+    audit: detail("audit") as PatientVitals["audit"],
+    outdated: detail("outdated") as PatientVitals["outdated"],
+    sonar: detail("sonar") as PatientVitals["sonar"],
+    recordedAt: timestamps.at(-1) ?? context.now().toISOString(),
+  };
+}
+
+function asPlan(value: unknown): Plan | undefined {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+  const plan = value as Partial<Plan>;
+  return Array.isArray(plan.jobs) && typeof plan.totalFindings === "number" && typeof plan.droppedCount === "number"
+    ? (plan as Plan)
+    : undefined;
+}
+
+function storedJobState(records: CheckpointRecord[], jobId: string): StoredJobState | undefined {
+  const detail = records.find((record) => record.jobId === NIGHT_AGENT && record.step === jobId)?.detail;
+  if (typeof detail !== "object" || detail === null) {
+    return undefined;
+  }
+  const state = detail as Partial<StoredJobState>;
+  const statuses: StoredJobStatus[] = ["running", "retry", "merged", "needs_human", "skipped"];
+  return statuses.includes(state.status as StoredJobStatus) && typeof state.attempt === "number"
+    ? (state as StoredJobState)
+    : undefined;
+}
+
+function isTerminal(records: CheckpointRecord[], jobId: string): boolean {
+  const state = storedJobState(records, jobId);
+  if (state?.status === "merged" || state?.status === "needs_human" || state?.status === "skipped") {
+    return true;
+  }
+  return records.some(
+    (record) =>
+      record.jobId === MERGE_AGENT &&
+      (record.step === jobId || record.step.startsWith(`${jobId}:attempt:`)) &&
+      record.status === "done",
+  );
+}
+
+function attemptedJobs(records: CheckpointRecord[], plan: Plan): number {
+  return plan.jobs.filter((job) => {
+    const state = storedJobState(records, job.id);
+    return state !== undefined || isTerminal(records, job.id);
+  }).length;
+}
+
+function countJobs(records: CheckpointRecord[], plan: Plan): Omit<NightSummary, "reason" | "runStamp"> {
+  let jobsMerged = 0;
+  let jobsNeedsHuman = 0;
+  let jobsSkipped = 0;
+  for (const job of plan.jobs) {
+    const state = storedJobState(records, job.id);
+    if (state?.status === "needs_human") {
+      jobsNeedsHuman += 1;
+    } else if (state?.status === "skipped") {
+      jobsSkipped += 1;
+    } else if (state?.status === "merged" || isTerminal(records, job.id)) {
+      jobsMerged += 1;
+    }
+  }
+  return {
+    jobsAttempted: attemptedJobs(records, plan),
+    jobsMerged,
+    jobsNeedsHuman,
+    jobsSkipped,
+  };
+}
+
+function resumeDetail(records: CheckpointRecord[]): Record<string, unknown> {
+  const savedPlan = asPlan(
+    records.find((record) => record.jobId === PLANNER_JOB && record.step === PLANNER_STEP)?.detail,
+  );
+  const jobs = savedPlan?.jobs ?? [];
+  const next = jobs.findIndex((job) => !isTerminal(records, job.id));
+  const jobNumber = next < 0 ? jobs.length : next + 1;
+  const stepsSkipped = records.filter((record) => record.status === "done").length;
+  const message = `resumed at job ${jobNumber} of ${jobs.length}, ${stepsSkipped} steps skipped`;
+  return { message, job: jobNumber, totalJobs: jobs.length, stepsSkipped };
+}
+
+function previousNightStart(records: CheckpointRecord[]): string | undefined {
+  const started = records.find((record) => record.jobId === NIGHT_AGENT && record.step === "started");
+  const detail = started?.detail;
+  if (typeof detail === "object" && detail !== null && typeof (detail as { startedAt?: unknown }).startedAt === "string") {
+    return (detail as { startedAt: string }).startedAt;
+  }
+  return started?.timestamp;
+}
+
+function readBudget(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  if (raw === undefined || raw === "") {
+    return fallback;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || (name === "NIGHT_MAX_JOBS" && !Number.isInteger(value))) {
+    throw new Error(`${name} must be a non-negative ${name === "NIGHT_MAX_JOBS" ? "integer" : "number"}`);
+  }
+  return value;
+}
+
+function recordDone(records: CheckpointRecord[], jobId: string, step: string): boolean {
+  return records.some((record) => record.jobId === jobId && record.step === step && record.status === "done");
+}
+
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await fs.stat(filePath);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  }
+}
+
+function assertGitOk(outcome: { exitCode: number | null; stderr: string }, command: string): void {
+  if (outcome.exitCode !== 0) {
+    throw new Error(`${command} failed with code ${outcome.exitCode}: ${outcome.stderr.trim()}`);
+  }
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

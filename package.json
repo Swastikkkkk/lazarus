@@ -10,7 +10,8 @@
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "night": "node dist/cli.js"
   },
   "dependencies": {
     "@future-agi/omega-core": "^1.4.2",

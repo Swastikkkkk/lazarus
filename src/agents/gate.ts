@@ -71,6 +71,8 @@ export interface GateOptions {
   timeoutMs?: number;
   now?: () => number;
   sleep?: (milliseconds: number) => Promise<void>;
+  /** Night-runner attempt (1 or 2), used to isolate this attempt's durable result. */
+  attempt?: number;
 }
 
 export interface MergeResult {
@@ -99,6 +101,8 @@ export interface MergeOptions {
   gitRunner?: GitRunner;
   logger?: JsonlLogger;
   checkpoints?: CheckpointStore;
+  /** Night-runner attempt (1 or 2), used to isolate this attempt's durable result. */
+  attempt?: number;
 }
 
 /** Builds scanner arguments. The token is deliberately not an argument. */
@@ -129,12 +133,13 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   const env = options.env ?? process.env;
   const workspaceDir = options.workspaceDir ?? "workspace";
   const worktreePath = path.resolve(options.worktreePath ?? path.join(workspaceDir, "worktrees", job.id));
-  const previous = await findCheckpoint(checkpoints, GATE_AGENT, job.id);
+  const checkpointStep = options.attempt === undefined ? job.id : `${job.id}:attempt:${options.attempt}`;
+  const previous = await findCheckpoint(checkpoints, GATE_AGENT, checkpointStep);
   if (previous?.status === "done" && isGateResult(previous.detail)) {
     return previous.detail;
   }
   const previousFailure = previous?.status === "failed";
-  await checkpoints?.markStep(GATE_AGENT, job.id, "running");
+  await checkpoints?.markStep(GATE_AGENT, checkpointStep, "running");
 
   const token = env.SONAR_TOKEN?.trim();
   const organization = env.SONAR_ORGANIZATION?.trim();
@@ -384,7 +389,7 @@ async function finishGate(input: {
   }
   await input.options.checkpoints?.markStep(
     GATE_AGENT,
-    input.jobId,
+    input.options.attempt === undefined ? input.jobId : `${input.jobId}:attempt:${input.options.attempt}`,
     passed ? "done" : "failed",
     undefined,
     result,
@@ -518,7 +523,8 @@ export async function mergeJob(options: MergeOptions): Promise<MergeResult> {
   const git = options.gitRunner ?? runGitCommand;
   const token = env.SONAR_TOKEN?.trim() ?? "";
 
-  const previous = await findCheckpoint(checkpoints, MERGE_AGENT, job.id);
+  const checkpointStep = options.attempt === undefined ? job.id : `${job.id}:attempt:${options.attempt}`;
+  const previous = await findCheckpoint(checkpoints, MERGE_AGENT, checkpointStep);
   if (previous?.status === "done" && isFinishedMerge(previous.detail)) {
     return previous.detail;
   }
@@ -533,7 +539,7 @@ export async function mergeJob(options: MergeOptions): Promise<MergeResult> {
     ]);
   }
 
-  await checkpoints?.markStep(MERGE_AGENT, job.id, "running", options.commitSha);
+  await checkpoints?.markStep(MERGE_AGENT, checkpointStep, "running", options.commitSha);
 
   const fail = async (reason: string): Promise<MergeResult> => {
     const result = failedMerge(job.id, branch, options.commitSha, [reason]);
@@ -543,7 +549,7 @@ export async function mergeJob(options: MergeOptions): Promise<MergeResult> {
       job: job.id,
       detail: { stage: "merge", reasons: result.reasons },
     });
-    await checkpoints?.markStep(MERGE_AGENT, job.id, "failed", options.commitSha, result);
+    await checkpoints?.markStep(MERGE_AGENT, checkpointStep, "failed", options.commitSha, result);
     return result;
   };
 
@@ -592,7 +598,7 @@ export async function mergeJob(options: MergeOptions): Promise<MergeResult> {
   }
 
   await logger?.log({ agent: MERGE_AGENT, event: "job.merged", job: job.id, detail: result });
-  await checkpoints?.markStep(MERGE_AGENT, job.id, "done", options.commitSha, result);
+  await checkpoints?.markStep(MERGE_AGENT, checkpointStep, "done", options.commitSha, result);
   return result;
 }
 

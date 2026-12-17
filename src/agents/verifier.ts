@@ -79,6 +79,8 @@ export interface VerifierOptions {
   env?: NodeJS.ProcessEnv;
   sonar?: FetchSonarOptions;
   doneConditionChecker?: DoneConditionChecker;
+  /** Night-runner attempt (1 or 2), used to isolate this attempt's durable result. */
+  attempt?: number;
 }
 
 export interface LcovCoverage {
@@ -99,12 +101,13 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   const runner = options.runner ?? runCommand;
   const env = options.env ?? process.env;
 
-  const previous = await findCheckpoint(checkpoints, VERIFIER_AGENT, job.id);
+  const checkpointStep = options.attempt === undefined ? job.id : `${job.id}:attempt:${options.attempt}`;
+  const previous = await findCheckpoint(checkpoints, VERIFIER_AGENT, checkpointStep);
   if (previous?.status === "done" && isVerificationResult(previous.detail)) {
     return previous.detail;
   }
 
-  await checkpoints?.markStep(VERIFIER_AGENT, job.id, "running", commitSha);
+  await checkpoints?.markStep(VERIFIER_AGENT, checkpointStep, "running", commitSha);
   const chosen = await chooseBuildScript(worktreePath);
   let build: VerificationBuildResult;
   if (chosen.name === null) {
@@ -176,7 +179,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   }
   await checkpoints?.markStep(
     VERIFIER_AGENT,
-    job.id,
+    checkpointStep,
     passed ? "done" : "failed",
     commitSha,
     result,
