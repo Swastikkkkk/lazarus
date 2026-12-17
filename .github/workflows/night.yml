@@ -1,0 +1,96 @@
+# One Lazarus night: the crew works on the patient repo unattended and logs to runs/.
+# Started by hand. A dry run uses a GitHub runner; the 6-hour run uses the self-hosted one.
+name: night
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_repo_url:
+        description: "Git URL of the patient repo (Lazarus never hardcodes it)"
+        required: true
+      target_branch:
+        description: "Patient branch to work on"
+        default: "master"
+      sonar_project_key:
+        description: "SonarQube Cloud project key of the patient"
+        required: true
+      push_patient:
+        description: "Push merged jobs to the patient (false for a dry run)"
+        type: boolean
+        default: false
+      runner:
+        description: "Where to run"
+        type: choice
+        options: [ubuntu-latest, self-hosted]
+        default: ubuntu-latest
+      hours:
+        description: "Job time limit in hours"
+        default: "2"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: night
+  cancel-in-progress: false
+
+jobs:
+  night:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ fromJSON(inputs.hours) * 60 }}
+    env:
+      TARGET_REPO_URL: ${{ inputs.target_repo_url }}
+      TARGET_BRANCH: ${{ inputs.target_branch }}
+      PUSH_PATIENT: ${{ inputs.push_patient }}
+      SONAR_ORGANIZATION: swastikkkkk
+      SONAR_PROJECT_KEY_PATIENT: ${{ inputs.sonar_project_key }}
+      TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
+      TIRION_PROVIDER_PROFILE: nvidia
+      TIRION_BASE_MODEL: z-ai/glm-5.3-flash
+      LAZARUS_WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Keep runs/state (ignored by git) between runs, so a killed night resumes from its checkpoints.
+          clean: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Tirion
+        run: |
+          command -v tirion || curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh -s -- --no-app --no-shell-update
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Run the night
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
+          npm run night
+
+      - name: Morning report
+        if: always()
+        run: npm run report || echo "::warning::morning report failed"
+
+      - name: Commit the night's logs
+        if: always()
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          mkdir -p reports; git add -A runs reports
+          for s in "$NVIDIA_API_KEY" "$SONAR_TOKEN"; do
+            s=$(printf '%s' "$s" | tr -d '[:space:]')
+            if [ -n "$s" ] && git diff --cached -z --name-only | xargs -0 -r grep -lzF -- "$s" 2>/dev/null | grep -q .; then
+              echo "a secret is in the logs, not committing"; git reset -q; exit 1
+            fi
+          done
+          git -c user.name="Lazarus night crew (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "night: logs from run ${{ github.run_id }}" || { echo "no new logs"; exit 0; }
+          git pull -q --rebase origin main && git push -q origin HEAD:main
