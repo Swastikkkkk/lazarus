@@ -1,0 +1,11 @@
+{"ts":"2026-12-17T19:07:15.109Z","agent":"night","event":"night.started","detail":{"patientPath":"/home/swast/actions-runner/_work/lazarus/lazarus/workspace/target","targetBranch":"master","runId":"night-2026-12-17"}}
+{"ts":"2026-12-17T19:07:15.111Z","agent":"night","event":"night.resumed","detail":{"message":"resumed at job 1 of 23, 9 steps skipped","job":1,"totalJobs":23,"stepsSkipped":9}}
+{"ts":"2026-12-17T19:07:15.122Z","agent":"surgeon","event":"surgeon.started","job":"J01","detail":{"branch":"lazarus/job-J01","worktreePath":"/home/swast/actions-runner/_work/lazarus/lazarus/workspace/worktrees/J01","doneCondition":"npm install exits 0","timeoutMinutes":10}}
+{"ts":"2026-12-17T19:16:49.543Z","agent":"surgeon","event":"tirion.finished","job":"J01","detail":{"exitCode":1,"duration":600784,"timedOut":false,"promptedForInput":false,"traceId":"trace_6f035e43-8002-47c2-b46f-7c0eb1fc0f7b"}}
+{"ts":"2026-12-17T19:16:49.545Z","agent":"night","event":"job.rejected","job":"J01","detail":{"stage":"surgeon","reasons":["Tirion exited with code 1"]}}
+{"ts":"2026-12-17T19:16:49.555Z","agent":"surgeon","event":"surgeon.started","job":"J01","detail":{"branch":"lazarus/job-J01","worktreePath":"/home/swast/actions-runner/_work/lazarus/lazarus/workspace/worktrees/J01","doneCondition":"npm install exits 0","timeoutMinutes":10}}
+{"ts":"2026-12-17T19:25:10.424Z","agent":"surgeon","event":"tirion.finished","job":"J01","detail":{"exitCode":0,"duration":526652,"timedOut":false,"promptedForInput":false,"traceId":"trace_b8fafcdb-e3e7-4c48-b836-05a9b946cdb9"}}
+{"ts":"2026-12-17T19:25:10.441Z","agent":"surgeon","event":"surgeon.no_change","job":"J01","detail":{"commitSha":null}}
+{"ts":"2026-12-17T19:25:10.441Z","agent":"night","event":"job.rejected","job":"J01","detail":{"stage":"surgeon","reasons":["Surgeon ended with status no_change"]}}
+{"ts":"2026-12-17T19:25:10.449Z","agent":"night","event":"job.needs_human","job":"J01","detail":{"attempts":2,"reasons":["Surgeon ended with status no_change"]}}
+{"ts":"2026-12-17T19:25:10.456Z","agent":"night","event":"night.finished","detail":{"reason":"NIGHT_MAX_HOURS","jobsAttempted":1,"jobsMerged":0,"jobsNeedsHuman":1,"jobsSkipped":0,"runStamp":"2026-12-17T19-07-14Z"}}

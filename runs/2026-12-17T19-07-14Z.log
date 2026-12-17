@@ -1,0 +1,11 @@
+2026-12-17T19:07:15.109Z night night.started {"patientPath":"/home/swast/actions-runner/_work/lazarus/lazarus/workspace/target","targetBranch":"master","runId":"night-2026-12-17"}
+2026-12-17T19:07:15.111Z night night.resumed {"message":"resumed at job 1 of 23, 9 steps skipped","job":1,"totalJobs":23,"stepsSkipped":9}
+2026-12-17T19:07:15.122Z surgeon surgeon.started [J01] {"branch":"lazarus/job-J01","worktreePath":"/home/swast/actions-runner/_work/lazarus/lazarus/workspace/worktrees/J01","doneCondition":"npm install exits 0","timeoutMinutes":10}
+2026-12-17T19:16:49.543Z surgeon tirion.finished [J01] {"exitCode":1,"duration":600784,"timedOut":false,"promptedForInput":false,"traceId":"trace_6f035e43-8002-47c2-b46f-7c0eb1fc0f7b"}
+2026-12-17T19:16:49.545Z night job.rejected [J01] {"stage":"surgeon","reasons":["Tirion exited with code 1"]}
+2026-12-17T19:16:49.555Z surgeon surgeon.started [J01] {"branch":"lazarus/job-J01","worktreePath":"/home/swast/actions-runner/_work/lazarus/lazarus/workspace/worktrees/J01","doneCondition":"npm install exits 0","timeoutMinutes":10}
+2026-12-17T19:25:10.424Z surgeon tirion.finished [J01] {"exitCode":0,"duration":526652,"timedOut":false,"promptedForInput":false,"traceId":"trace_b8fafcdb-e3e7-4c48-b836-05a9b946cdb9"}
+2026-12-17T19:25:10.441Z surgeon surgeon.no_change [J01] {"commitSha":null}
+2026-12-17T19:25:10.441Z night job.rejected [J01] {"stage":"surgeon","reasons":["Surgeon ended with status no_change"]}
+2026-12-17T19:25:10.449Z night job.needs_human [J01] {"attempts":2,"reasons":["Surgeon ended with status no_change"]}
+2026-12-17T19:25:10.456Z night night.finished {"reason":"NIGHT_MAX_HOURS","jobsAttempted":1,"jobsMerged":0,"jobsNeedsHuman":1,"jobsSkipped":0,"runStamp":"2026-12-17T19-07-14Z"}
