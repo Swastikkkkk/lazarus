@@ -32,6 +32,9 @@ on:
       surgeon_minutes:
         description: "Time limit for one Surgeon try, in minutes"
         default: "30"
+      test_command:
+        description: "Patient test command that writes coverage/lcov.info"
+        default: "npm run test-cov"
 
 permissions:
   contents: write
@@ -100,6 +103,7 @@ jobs:
           export NIGHT_MAX_HOURS=$(awk -v m="${{ inputs.minutes }}" 'BEGIN { h = (m - 15) / 60; if (h < 0.1) h = 0.1; printf "%.2f", h }')
           export NIGHT_MAX_JOBS="${{ inputs.max_jobs }}"
           export LAZARUS_SURGEON_TIMEOUT_MINUTES="${{ inputs.surgeon_minutes }}"
+          export LAZARUS_PATIENT_TEST_COMMAND="${{ inputs.test_command }}"
           echo "budget: $NIGHT_MAX_HOURS hours, $NIGHT_MAX_JOBS jobs, $LAZARUS_SURGEON_TIMEOUT_MINUTES minutes per Surgeon try"
           npm run night
 
