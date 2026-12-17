@@ -136,6 +136,74 @@ async function events(logger: JsonlLogger): Promise<Array<{ event: string; job?:
   return text.trim().split("\n").map((line) => JSON.parse(line));
 }
 
+describe("planner mode", () => {
+  function defaultPlannerSteps(): NightSteps & { surgeon: ReturnType<typeof vi.fn> } {
+    const steps = fakeSteps(plan(0));
+    delete (steps as Partial<NightSteps>).planner;
+    return steps as NightSteps & { surgeon: ReturnType<typeof vi.fn> };
+  }
+
+  function plannerPathEvent(logger: JsonlLogger): Promise<Record<string, unknown> | undefined> {
+    return events(logger).then(
+      (logged) => logged.find((event) => event.event === "planner.path")?.detail as Record<string, unknown> | undefined,
+    );
+  }
+
+  it("PLANNER_MODE=deterministic skips the agent runner", async () => {
+    const steps = defaultPlannerSteps();
+    const plannerRunner = vi.fn(async () => ({ content: "[]" }));
+    const { result, logger } = await execute(steps, {
+      env: { ...env, PLANNER_MODE: "deterministic", NVIDIA_API_KEY: "nvapi-test" },
+      plannerRunner,
+    });
+    expect(plannerRunner).not.toHaveBeenCalled();
+    expect(await plannerPathEvent(logger)).toMatchObject({ mode: "deterministic", path: "fallback", reason: "PLANNER_MODE=deterministic" });
+    expect(result.reason).toBe("plan_complete");
+  });
+
+  it("defaults to the deterministic planner when NVIDIA_API_KEY is not set", async () => {
+    const steps = defaultPlannerSteps();
+    const plannerRunner = vi.fn(async () => ({ content: "[]" }));
+    const { logger } = await execute(steps, { env: { ...env }, plannerRunner });
+    expect(plannerRunner).not.toHaveBeenCalled();
+    expect(await plannerPathEvent(logger)).toMatchObject({ mode: "deterministic", reason: "NVIDIA_API_KEY is not set" });
+  });
+
+  it("PLANNER_MODE=agent runs the injected runner and logs the agent path", async () => {
+    const steps = defaultPlannerSteps();
+    steps.triage = vi.fn(async () => ({
+      ...vitals(),
+      install: { command: "npm ci", exitCode: 1, ok: false },
+    }));
+    const plannerRunner = vi.fn(async () => ({
+      content: JSON.stringify([{ id: "J01", kind: "build", title: "Make npm ci exit 0", priority: 1 }]),
+    }));
+    const { result, logger } = await execute(steps, {
+      env: { ...env, PLANNER_MODE: "agent", NVIDIA_API_KEY: "nvapi-test" },
+      plannerRunner,
+    });
+    expect(plannerRunner).toHaveBeenCalledOnce();
+    expect(await plannerPathEvent(logger)).toMatchObject({ mode: "agent", path: "agent", reason: "model plan accepted" });
+    expect(result).toMatchObject({ reason: "plan_complete", jobsMerged: 1 });
+  });
+
+  it("falls back to the deterministic plan when the model output is not JSON", async () => {
+    const steps = defaultPlannerSteps();
+    steps.triage = vi.fn(async () => ({
+      ...vitals(),
+      install: { command: "npm ci", exitCode: 1, ok: false },
+    }));
+    const plannerRunner = vi.fn(async () => ({ content: "garbage" }));
+    const { result, logger } = await execute(steps, {
+      env: { ...env, PLANNER_MODE: "agent", NVIDIA_API_KEY: "nvapi-test" },
+      plannerRunner,
+    });
+    expect(await plannerPathEvent(logger)).toMatchObject({ mode: "agent", path: "fallback", reason: "model output was not valid JSON" });
+    // The deterministic plan for a failed install is the single J01 build job.
+    expect(result).toMatchObject({ reason: "plan_complete", jobsMerged: 1 });
+  });
+});
+
 describe("night runner", () => {
   it("runs and merges a full night of two jobs in order", async () => {
     const steps = fakeSteps(plan(2));

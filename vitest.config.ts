@@ -15,6 +15,13 @@ export default defineConfig({
         "src/nurse/**": {
           lines: 85,
         },
+        // The agent Planner orders jobs behind a fake runner in tests; its
+        // branch coverage has its own bar because the fallback paths are the
+        // safety net of the night.
+        "src/agents/planner-agent.ts": {
+          lines: 90,
+          branches: 90,
+        },
       },
     },
   },

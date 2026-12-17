@@ -1,3 +1,4 @@
+import type { OmegaAgent, RunOutput } from "@future-agi/omega-sdk";
 import type { CheckpointStore } from "../state/checkpoint-store.js";
 import type { JsonlLogger } from "../log/jsonl-logger.js";
 import type { PatientVitals, VitalsTestResult } from "./triage.js";
@@ -234,6 +235,17 @@ function compareStrings(a: string, b: string): number {
 export type ModelPlanner = (vitals: PatientVitals, openIssues: readonly OpenIssue[]) => Plan | Promise<Plan>;
 
 /**
+ * The Omega agent run function (`runAgent` from omega-sdk), narrowed to what
+ * the planner seam needs: the agent definition and the user prompt in, the
+ * run's final content out. It is injected from the night runner so tests can
+ * replace it with a fake that returns fixed strings.
+ */
+export type OmegaAgentRunner = (
+  agent: OmegaAgent,
+  input: string,
+) => Promise<Pick<RunOutput, "content">>;
+
+/**
  * The reserved hook for the model-backed planner. Not called by the night
  * runner: without an injected planner it simply falls back to planJobs.
  */
@@ -259,6 +271,10 @@ export interface BuildPlanOptions {
   openIssues?: readonly OpenIssue[];
   logger?: JsonlLogger;
   checkpoints?: CheckpointStore;
+  /** Environment for the planner mode (PLANNER_MODE, NVIDIA_API_KEY). Defaults to an empty env. */
+  env?: NodeJS.ProcessEnv;
+  /** The Omega agent run function for the agent planner path. */
+  plannerRunner?: OmegaAgentRunner;
 }
 
 /**

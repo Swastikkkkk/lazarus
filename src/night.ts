@@ -11,13 +11,14 @@ import {
   type PatientVitals,
 } from "./agents/triage.js";
 import {
-  buildPlan,
   PLANNER_JOB,
   PLANNER_STEP,
   type BuildPlanOptions,
   type Job,
+  type OmegaAgentRunner,
   type Plan,
 } from "./agents/planner.js";
+import { planJobsWithMode } from "./agents/planner-agent.js";
 import {
   runGitCommand,
   runSurgeon,
@@ -70,6 +71,8 @@ export interface NightOptions {
   logger?: JsonlLogger;
   checkpoints?: CheckpointStore;
   gitRunner?: GitRunner;
+  /** The Omega agent run function for PLANNER_MODE=agent; defaults to omega-sdk's runAgent. */
+  plannerRunner?: OmegaAgentRunner;
   steps?: Partial<NightSteps>;
 }
 
@@ -91,12 +94,13 @@ interface NightContext {
   checkpoints: CheckpointStore;
   gitRunner: GitRunner;
   now: () => Date;
+  plannerRunner?: OmegaAgentRunner;
   steps: NightSteps;
 }
 
 const DEFAULT_STEPS: NightSteps = {
   triage: buildVitals,
-  planner: buildPlan,
+  planner: planJobsWithMode,
   surgeon: runSurgeon,
   verifier: verifyJob,
   gate: runGate,
@@ -179,6 +183,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     checkpoints,
     gitRunner: options.gitRunner ?? runGitCommand,
     now,
+    plannerRunner: options.plannerRunner,
     steps: { ...DEFAULT_STEPS, ...options.steps },
   };
   const vitals = await triageOnce(context);
@@ -250,6 +255,8 @@ async function planOnce(context: NightContext, vitals: PatientVitals): Promise<P
     vitals,
     logger: context.logger,
     checkpoints: context.checkpoints,
+    env: context.env,
+    plannerRunner: context.plannerRunner,
   });
   if (!context.checkpoints.isDone(PLANNER_JOB, PLANNER_STEP)) {
     await context.checkpoints.markStep(PLANNER_JOB, PLANNER_STEP, "done", undefined, plan);
