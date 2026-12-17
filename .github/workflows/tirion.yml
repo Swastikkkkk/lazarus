@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 240
     env:
       TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
-      MODELS: "moonshotai/kimi-k3.1-pro z-ai/glm-5.3-flash minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b qwen/qwen4-35b-a3b"
+      MODELS: "z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b qwen/qwen4-35b-a3b"
     steps:
       - uses: actions/checkout@v4
         with:
