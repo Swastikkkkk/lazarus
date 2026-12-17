@@ -10,6 +10,7 @@ import {
   parseOutdated,
   parseTestOutput,
   patientCheckoutPath,
+  patientInstallCommand,
   patientTestCommand,
   repoNameFromUrl,
   runCommand,
@@ -607,6 +608,28 @@ describe("buildVitals", () => {
     expect(calls).toContain("npm run test-cov");
   });
 
+  it("runs LAZARUS_PATIENT_INSTALL_COMMAND instead of the npm ci/install default", async () => {
+    const repoPath = await writePatient({ build: "true" });
+    const calls: string[] = [];
+    const runner = fakeRunner(
+      { ...PLAIN_RESPONSES, "npm install --legacy-peer-deps --no-audit --no-fund": { exitCode: 0, stdout: "", stderr: "" } },
+      calls,
+    );
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: { ...NIGHT_ENV, LAZARUS_PATIENT_INSTALL_COMMAND: "npm install --legacy-peer-deps --no-audit --no-fund" },
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+    expect(vitals.install).toEqual({
+      command: "npm install --legacy-peer-deps --no-audit --no-fund",
+      exitCode: 0,
+      ok: true,
+    });
+    expect(calls[0]).toBe("npm install --legacy-peer-deps --no-audit --no-fund");
+  });
+
   it("records the failing test count at the base", async () => {
     const repoPath = await writePatient({ build: "true" });
     const runner = fakeRunner({
@@ -645,6 +668,27 @@ describe("patientTestCommand", () => {
 
   it("falls back to the default when the variable is blank", () => {
     expect(patientTestCommand({ LAZARUS_PATIENT_TEST_COMMAND: "   " }).command).toBe("npm test -- --coverage");
+  });
+});
+
+// -- patient install command ----------------------------------------------------
+
+describe("patientInstallCommand", () => {
+  it("defaults to npm ci with a lockfile and npm install without it", () => {
+    expect(patientInstallCommand({}, true)).toEqual({ command: "npm ci", file: "npm", args: ["ci"] });
+    expect(patientInstallCommand({}, false)).toEqual({ command: "npm install", file: "npm", args: ["install"] });
+  });
+
+  it("splits LAZARUS_PATIENT_INSTALL_COMMAND on spaces, shell-free", () => {
+    expect(patientInstallCommand({ LAZARUS_PATIENT_INSTALL_COMMAND: "npm install --legacy-peer-deps" }, false)).toEqual({
+      command: "npm install --legacy-peer-deps",
+      file: "npm",
+      args: ["install", "--legacy-peer-deps"],
+    });
+  });
+
+  it("falls back to the lockfile default when the variable is blank", () => {
+    expect(patientInstallCommand({ LAZARUS_PATIENT_INSTALL_COMMAND: "   " }, true).command).toBe("npm ci");
   });
 });
 

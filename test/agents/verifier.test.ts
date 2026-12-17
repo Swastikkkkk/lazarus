@@ -112,21 +112,25 @@ function fakeGitRunner() {
 }
 
 const PASSING_RESPONSES: Record<string, CommandOutcome> = {
+  "npm install": { exitCode: 0, stdout: "", stderr: "" },
   "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
   "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" },
 };
 
 const FAILING_BUILD_RESPONSES: Record<string, CommandOutcome> = {
+  "npm install": { exitCode: 0, stdout: "", stderr: "" },
   "npm run build": { exitCode: 1, stdout: "", stderr: "build error\n" },
   "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" },
 };
 
 const FAILING_TEST_RESPONSES: Record<string, CommandOutcome> = {
+  "npm install": { exitCode: 0, stdout: "", stderr: "" },
   "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
   "npm test -- --coverage": { exitCode: 1, stdout: "Tests  2 failed | 3 passed (5)\n", stderr: "" },
 };
 
 const NO_BUILD_SCRIPT_RESPONSES: Record<string, CommandOutcome> = {
+  "npm install": { exitCode: 0, stdout: "", stderr: "" },
   "npm run test": { exitCode: 0, stdout: "built via test script\n", stderr: "" },
   "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" },
 };
@@ -392,7 +396,7 @@ describe("verifyJob", () => {
     expect(result.coverage).toBe(83.33);
     expect(result.doneCondition.passed).toBe(true);
     expect(result.reasons).toEqual([]);
-    expect(calls).toEqual(["npm run build", "npm test -- --coverage"]);
+    expect(calls).toEqual(["npm install", "npm run build", "npm test -- --coverage"]);
 
     await logger.flush();
     const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
@@ -422,7 +426,7 @@ describe("verifyJob", () => {
     expect(result.passed).toBe(false);
     expect(result.build.ok).toBe(false);
     expect(result.reasons.some((r) => r.includes("exited with code 1"))).toBe(true);
-    expect(calls).toEqual(["npm run build", "npm test -- --coverage"]);
+    expect(calls).toEqual(["npm install", "npm run build", "npm test -- --coverage"]);
 
     await logger.flush();
     const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
@@ -458,7 +462,7 @@ describe("verifyJob", () => {
   it("skips the build when no build script exists and passes", async () => {
     const worktreePath = await writeWorktree(false, true);
     const calls: string[] = [];
-    const runner = fakeRunner({ "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" } }, calls);
+    const runner = fakeRunner({ "npm install": { exitCode: 0, stdout: "", stderr: "" }, "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" } }, calls);
     const logger = openLogger();
     const checkpoints = await openCheckpoints();
 
@@ -478,7 +482,7 @@ describe("verifyJob", () => {
     expect(result.build.ok).toBe(true);
     expect(result.build.note).toContain("skipped");
     expect(result.doneCondition.passed).toBe(true);
-    expect(calls).toEqual(["npm test -- --coverage"]);
+    expect(calls).toEqual(["npm install", "npm test -- --coverage"]);
   });
 
   it("fails when coverage report is missing", async () => {
@@ -603,6 +607,7 @@ describe("verifyJob additional branches", () => {
       status: "passed",
       passed: true,
       build: { command: "npm run build", exitCode: 0, ok: true },
+      install: { command: "npm install", exitCode: 0, ok: true },
       tests: { command: "npm test -- --coverage", exitCode: 0, passed: 5, failed: 0, coverage: 83.33 },
       coverage: 83.33,
       baselineFailed: null,
@@ -646,7 +651,7 @@ describe("verifyJob additional branches", () => {
     });
 
     expect(result.status).toBe("passed");
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 
   it("does not resume when checkpoint detail is not a VerificationResult", async () => {
@@ -670,13 +675,14 @@ describe("verifyJob additional branches", () => {
     });
 
     expect(result.status).toBe("passed");
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 
   it("handles no build script (chosen.name === null)", async () => {
     const worktreePath = await writeWorktree(false, true);
     const calls: string[] = [];
     const runner = fakeRunner({
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
       "npm run test": { exitCode: 0, stdout: "built via test script\n", stderr: "" },
       "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" },
     }, calls);
@@ -750,6 +756,7 @@ describe("verifyJob additional branches", () => {
     const worktreePath = await writeWorktree(true, true);
     const calls: string[] = [];
     const runner = fakeRunner({
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
       "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
       "npm test -- --coverage": { exitCode: 1, stdout: "Tests  2 failed | 3 passed (5)\n", stderr: "" },
     }, calls);
@@ -776,6 +783,7 @@ describe("verifyJob additional branches", () => {
     const worktreePath = await writeWorktree(true, true);
     const calls: string[] = [];
     const runner = fakeRunner({
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
       "npm run build": { exitCode: 1, stdout: "", stderr: "build error\n" },
       "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" },
     }, calls);
@@ -1049,6 +1057,7 @@ describe("verifyJob baseline and patient test command", () => {
   }
 
   const FAIL_TWO: Record<string, CommandOutcome> = {
+    "npm install": { exitCode: 0, stdout: "", stderr: "" },
     "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
     "npm test -- --coverage": { exitCode: 1, stdout: "Tests  2 failed | 3 passed (5)\n", stderr: "" },
   };
@@ -1076,6 +1085,7 @@ describe("verifyJob baseline and patient test command", () => {
       commitSha: "abc123",
       worktreePath,
       runner: fakeRunner({
+        "npm install": { exitCode: 0, stdout: "", stderr: "" },
         "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
         "npm test -- --coverage": { exitCode: 1, stdout: "Tests  4 failed | 1 passed (5)\n", stderr: "" },
       }),
@@ -1098,6 +1108,7 @@ describe("verifyJob baseline and patient test command", () => {
 
   it("rejects when the tests could not run at all", async () => {
     const result = await verifyWithBaseline({
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
       "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
     }, 5);
     expect(result.status).toBe("failed");
@@ -1112,6 +1123,7 @@ describe("verifyJob baseline and patient test command", () => {
       commitSha: "abc123",
       worktreePath,
       runner: fakeRunner({
+        "npm install": { exitCode: 0, stdout: "", stderr: "" },
         "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
         "npm run test-cov": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" },
       }, calls),
@@ -1122,6 +1134,92 @@ describe("verifyJob baseline and patient test command", () => {
     });
     expect(result.tests.command).toBe("npm run test-cov");
     expect(result.status).toBe("passed");
-    expect(calls).toEqual(["npm run build", "npm run test-cov"]);
+    expect(calls).toEqual(["npm install", "npm run build", "npm run test-cov"]);
+  });
+
+  it("runs LAZARUS_PATIENT_INSTALL_COMMAND in the worktree before the build and tests", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const calls: string[] = [];
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({
+        "npm install --legacy-peer-deps --no-audit --no-fund": { exitCode: 0, stdout: "", stderr: "" },
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm test -- --coverage": { exitCode: 0, stdout: "Tests  5 passed (5)\n", stderr: "" },
+      }, calls),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      env: { ...NIGHT_ENV, LAZARUS_PATIENT_INSTALL_COMMAND: "npm install --legacy-peer-deps --no-audit --no-fund" },
+    });
+    expect(result.install).toEqual({ command: "npm install --legacy-peer-deps --no-audit --no-fund", exitCode: 0, ok: true });
+    expect(result.status).toBe("passed");
+    expect(calls).toEqual([
+      "npm install --legacy-peer-deps --no-audit --no-fund",
+      "npm run build",
+      "npm test -- --coverage",
+    ]);
+  });
+
+  it("runs npm ci in the worktree when it has a lockfile", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    await fs.writeFile(path.join(worktreePath, "package-lock.json"), "{}", "utf8");
+    const calls: string[] = [];
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({ ...PASSING_RESPONSES, "npm ci": { exitCode: 0, stdout: "", stderr: "" } }, calls),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      env: NIGHT_ENV,
+    });
+    expect(result.install).toEqual({ command: "npm ci", exitCode: 0, ok: true });
+    expect(calls[0]).toBe("npm ci");
+  });
+
+  it("rejects the job when the worktree install fails", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const calls: string[] = [];
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({ "npm install": { exitCode: 1, stdout: "", stderr: "npm error\n" } }, calls),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      env: NIGHT_ENV,
+    });
+    expect(result.status).toBe("failed");
+    expect(result.install).toEqual({ command: "npm install", exitCode: 1, ok: false });
+    expect(result.reasons).toEqual(["dependencies did not install: npm install exited with code 1"]);
+    expect(calls).toEqual(["npm install"]);
+  });
+
+  it("reuses the checkpointed install result instead of reinstalling on resume", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep(VERIFIER_AGENT, "J01", "running", "abc123");
+    await checkpoints.markStep(VERIFIER_AGENT, "J01:install", "done", "abc123", {
+      command: "npm install --legacy-peer-deps", exitCode: 0, ok: true,
+    });
+    const calls: string[] = [];
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES, calls),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    expect(result.status).toBe("passed");
+    expect(result.install).toEqual({ command: "npm install --legacy-peer-deps", exitCode: 0, ok: true });
+    expect(calls).toEqual(["npm run build", "npm test -- --coverage"]);
   });
 });

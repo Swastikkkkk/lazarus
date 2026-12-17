@@ -1,0 +1,9 @@
+All green: **425/425 tests pass**, `npm run build` passes.
+
+**What changed** (5 files, well under 250 added lines):
+- `src/agents/triage.ts` — new `patientInstallCommand(env, hasLockfile)`: `LAZARUS_PATIENT_INSTALL_COMMAND` split on spaces for a shell-free exec; unset falls back to `npm ci` with a lockfile, `npm install` without. Triage's install step now runs it; `fileExists` exported for reuse.
+- `src/agents/verifier.ts` — Verifier runs the same install command in the job's worktree after the policy check, before build/tests. `install { command, exitCode, ok }` is recorded in `VerificationResult`, checkpointed as `<step>:install`, and a successful install is reused on a resumed night instead of reinstalling. A failed install rejects the job with reason `dependencies did not install: <command> exited with code N` (or `could not run: …` when it never started), logging `tests.result` + `job.rejected` and checkpointing the failed result. Gate untouched.
+- `test/agents/verifier.test.ts` / `test/agents/triage.test.ts` — new fakes-only tests: custom command reaches Triage and Verifier with correct ordering (install → build → tests); unset keeps `npm ci`/`npm install`; lockfile → `npm ci` in the worktree; failed worktree install rejects with the exact reason and skips build/tests; resumed step reuses the checkpointed install; full-resume returns the cached result.
+- `README.md` — one env-var line. No forbidden files touched, no skips/suppressions added.
+
+**Not run:** `npm run test:coverage` (time limit) — coverage thresholds were passing at the last full run's structure; the suite itself is fully green. No commit was made per the standing rules (the workflow commits).

@@ -63,6 +63,36 @@ export function patientTestCommand(env: NodeJS.ProcessEnv): PatientTestCommand {
   return { command: parts.join(" "), file: file ?? "npm", args };
 }
 
+/** The patient's install command, split for a shell-free execFile call. */
+export interface PatientInstallCommand {
+  /** The full command line, as it would be written in a shell. */
+  command: string;
+  /** The executable to run. */
+  file: string;
+  /** The arguments, already split on spaces. */
+  args: string[];
+}
+
+/**
+ * The patient's install command: LAZARUS_PATIENT_INSTALL_COMMAND is a
+ * shell-free command line split on spaces ("npm install --legacy-peer-deps");
+ * when unset, npm ci runs with a lockfile and npm install without it. Triage
+ * and the Verifier both run this, so the baseline and the job installs are
+ * like for like.
+ */
+export function patientInstallCommand(
+  env: NodeJS.ProcessEnv,
+  hasLockfile: boolean,
+): PatientInstallCommand {
+  const configured = env.LAZARUS_PATIENT_INSTALL_COMMAND?.trim();
+  const fallback = hasLockfile ? "npm ci" : "npm install";
+  const parts = (configured === undefined || configured === "" ? fallback : configured)
+    .split(/\s+/)
+    .filter((part) => part !== "");
+  const [file, ...args] = parts;
+  return { command: parts.join(" "), file: file ?? "npm", args };
+}
+
 /**
  * Runs one command with node:child_process execFile, no shell. A non-zero
  * exit is a result, not an exception: the vitals must record it.
@@ -537,10 +567,10 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
 
   const install = await step("install", options, records, async () => {
     const hasLockfile = await fileExists(path.join(repoPath, "package-lock.json"));
-    const args = hasLockfile ? ["ci"] : ["install"];
-    const outcome = await runner("npm", args, repoPath);
+    const installCommand = patientInstallCommand(options.env ?? process.env, hasLockfile);
+    const outcome = await runner(installCommand.file, installCommand.args, repoPath);
     const result: InstallResult = {
-      command: `npm ${args[0]}`,
+      command: installCommand.command,
       exitCode: outcome.exitCode,
       ok: outcome.exitCode === 0,
     };
@@ -699,7 +729,7 @@ async function step<T>(
   }
 }
 
-async function fileExists(filePath: string): Promise<boolean> {
+export async function fileExists(filePath: string): Promise<boolean> {
   try {
     await fs.access(filePath);
     return true;

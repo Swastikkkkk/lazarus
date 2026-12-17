@@ -6,15 +6,18 @@ import type { Job } from "./planner.js";
 import {
   chooseBuildScript,
   fetchSonarMetrics,
+  fileExists,
   parseAudit,
   parseOutdated,
   parseTestOutput,
+  patientInstallCommand,
   patientTestCommand,
   runCommand,
   TRIAGE_JOB,
   type CommandOutcome,
   type CommandRunner,
   type FetchSonarOptions,
+  type InstallResult,
 } from "./triage.js";
 import { runGitCommand, type GitRunner } from "./surgeon.js";
 import { checkCodegenPolicy, type CodegenPolicyInput, type PolicyResult } from "../policy/codegen-policy.js";
@@ -64,6 +67,8 @@ export interface VerificationResult {
   status: "passed" | "failed";
   passed: boolean;
   build: VerificationBuildResult;
+  /** The dependency install that ran in the worktree before the build and tests. */
+  install: InstallResult;
   tests: VerificationTestResult;
   coverage: number | null;
   /** Failing tests Triage recorded at the base commit; null when not measured. */
@@ -98,9 +103,9 @@ export interface LcovCoverage {
 }
 
 /**
- * Verifies the Surgeon's branch: the patient's build and coverage test run
- * first, then the job's own done condition. Every process goes through the
- * injected runner, which never uses a shell.
+ * Verifies the Surgeon's branch: the dependencies install first, then the
+ * patient's build and coverage test run, then the job's own done condition.
+ * Every process goes through the injected runner, which never uses a shell.
  */
 export async function verifyJob(options: VerifierOptions): Promise<VerificationResult> {
   const { job, commitSha, logger, checkpoints } = options;
@@ -123,6 +128,38 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   const policyResults = policyResult.policyResults;
   if (!policyResult.passed) {
     return policyResult.result;
+  }
+
+  // Install the job worktree's dependencies before the build and the tests.
+  // A resumed night reuses the install result recorded in its checkpoint
+  // instead of reinstalling; a failed install is retried.
+  const installStep = `${checkpointStep}:install`;
+  const previousInstall = await findCheckpoint(checkpoints, VERIFIER_AGENT, installStep);
+  let install: InstallResult;
+  if (previousInstall?.status === "done" && isInstallResult(previousInstall.detail)) {
+    install = previousInstall.detail;
+  } else {
+    const hasLockfile = await fileExists(path.join(worktreePath, "package-lock.json"));
+    const installCommand = patientInstallCommand(env, hasLockfile);
+    const installOutcome = await safeRun(runner, installCommand.file, installCommand.args, worktreePath);
+    install = {
+      command: installCommand.command,
+      exitCode: installOutcome.exitCode,
+      ok: installOutcome.exitCode === 0,
+    };
+    await checkpoints?.markStep(VERIFIER_AGENT, installStep, install.ok ? "done" : "failed", commitSha, install);
+    if (!install.ok) {
+      return installFailedResult(
+        job,
+        commitSha,
+        install,
+        installOutcome.stderr,
+        policyResults,
+        logger,
+        checkpoints,
+        checkpointStep,
+      );
+    }
   }
 
   const chosen = await chooseBuildScript(worktreePath);
@@ -193,6 +230,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     status: passed ? "passed" : "failed",
     passed,
     build,
+    install,
     tests,
     coverage: tests.coverage,
     baselineFailed,
@@ -216,6 +254,49 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     commitSha,
     result,
   );
+  return result;
+}
+
+/**
+ * Rejects a job whose dependencies did not install in the worktree: the build
+ * and the tests cannot run without them, so the install failure is the whole
+ * verdict. The result is logged and checkpointed like any failed verification.
+ */
+async function installFailedResult(
+  job: Job,
+  commitSha: string,
+  install: InstallResult,
+  installStderr: string,
+  policyResults: PolicyResult,
+  logger: JsonlLogger | undefined,
+  checkpoints: CheckpointStore | undefined,
+  checkpointStep: string,
+): Promise<VerificationResult> {
+  const reason =
+    install.exitCode === null
+      ? `dependencies did not install: ${install.command} could not run: ${installStderr.trim() || "unknown error"}`
+      : `dependencies did not install: ${install.command} exited with code ${install.exitCode}`;
+  const result: VerificationResult = {
+    jobId: job.id,
+    commitSha,
+    status: "failed",
+    passed: false,
+    build: { command: null, exitCode: null, ok: false, note: "skipped: dependencies did not install" },
+    install,
+    tests: { command: "", exitCode: null, passed: null, failed: null, coverage: null },
+    coverage: null,
+    doneCondition: { passed: false, reasons: [reason] },
+    reasons: [reason],
+    policy: policyResults,
+  };
+  await logger?.log({ agent: VERIFIER_AGENT, event: "tests.result", job: job.id, detail: result });
+  await logger?.log({
+    agent: VERIFIER_AGENT,
+    event: "job.rejected",
+    job: job.id,
+    detail: { stage: "install", reasons: [reason] },
+  });
+  await checkpoints?.markStep(VERIFIER_AGENT, checkpointStep, "failed", commitSha, result);
   return result;
 }
 
@@ -253,6 +334,7 @@ async function runCodegenPolicyCheck(
           status: "failed",
           passed: false,
           build: { command: null, exitCode: null, ok: false, note: "git diff failed" },
+          install: { command: "", exitCode: null, ok: false },
           tests: { command: "", exitCode: null, passed: null, failed: null, coverage: null },
           coverage: null,
           doneCondition: { passed: false, reasons: ["git diff failed"] },
@@ -316,6 +398,7 @@ async function runCodegenPolicyCheck(
         status: "failed",
         passed: false,
         build: { command: null, exitCode: null, ok: false, note: "policy check failed" },
+        install: { command: "", exitCode: null, ok: false },
         tests: { command: "", exitCode: null, passed: null, failed: null, coverage: null },
         coverage: null,
         doneCondition: { passed: false, reasons },
@@ -347,6 +430,7 @@ async function runCodegenPolicyCheck(
 	      status: "failed",
 	      passed: false,
 	      build: { command: null, exitCode: null, ok: false, note: reason },
+	      install: { command: "", exitCode: null, ok: false },
 	      tests: { command: "", exitCode: null, passed: null, failed: null, coverage: null },
 	      coverage: null,
 	      doneCondition: { passed: false, reasons: [reason] },
@@ -533,6 +617,15 @@ async function findCheckpoint(
   }
   const records = await checkpoints.load();
   return records.find((record) => record.jobId === jobId && record.step === step);
+}
+
+function isInstallResult(value: unknown): value is InstallResult {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { command?: unknown }).command === "string" &&
+    typeof (value as { ok?: unknown }).ok === "boolean"
+  );
 }
 
 function isVerificationResult(value: unknown): value is VerificationResult {
