@@ -44,6 +44,8 @@ export interface GateCondition {
   error?: string;
 }
 
+export type GateMode = "branch" | "main";
+
 export interface GateResult {
   jobId: string;
   branch: string;
@@ -54,6 +56,8 @@ export interface GateResult {
   failingConditions: GateCondition[];
   analysisUrl: string | null;
   reasons: string[];
+  /** The gate mode: "branch" (default) or "main". */
+  mode: GateMode;
   /** The trace id of the traced Sonar poll; absent when no poll ran or tracing recorded none. */
   traceId?: string | null;
   /** The CE task ID from report-task.txt, when available. */
@@ -80,6 +84,10 @@ export interface GateOptions {
   sleep?: (milliseconds: number) => Promise<void>;
   /** Night-runner attempt (1 or 2), used to isolate this attempt's durable result. */
   attempt?: number;
+  /** Optional run ID from the night runner, used to build projectVersion in main mode. */
+  runId?: string;
+  /** Target patient checkout path for restore scan in main mode; defaults to workspace/target. */
+  targetPath?: string;
 }
 
 export interface MergeResult {
@@ -119,12 +127,18 @@ export function buildSonarScannerArgs(options: {
   branch: string;
   coverageExclusions?: string;
   lcovReportPath?: string;
+  /** Optional project version for main mode; when set, branch.name is omitted and projectVersion is used. */
+  projectVersion?: string;
 }): string[] {
   const args = [
     `-Dsonar.projectKey=${options.projectKey}`,
     `-Dsonar.organization=${options.organization}`,
-    `-Dsonar.branch.name=${options.branch}`,
   ];
+  if (options.projectVersion !== undefined && options.projectVersion.trim() !== "") {
+    args.push(`-Dsonar.projectVersion=${options.projectVersion}`);
+  } else {
+    args.push(`-Dsonar.branch.name=${options.branch}`);
+  }
   if (options.coverageExclusions !== undefined && options.coverageExclusions.trim() !== "") {
     args.push(`-Dsonar.coverage.exclusions=${options.coverageExclusions}`);
   }
@@ -152,6 +166,12 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   const previousFailure = previous?.status === "failed";
   await checkpoints?.markStep(GATE_AGENT, checkpointStep, "running");
 
+  // Read gate mode from env: "branch" (default) or "main"
+  const gateMode = (env.LAZARUS_SONAR_GATE_MODE?.trim() === "main" ? "main" : "branch") as GateMode;
+  const runId = options.runId ?? "run";
+  const attempt = options.attempt ?? 1;
+  const projectVersion = gateMode === "main" ? `${runId}-${job.id}-a${attempt}` : undefined;
+
   const token = env.SONAR_TOKEN?.trim();
   const organization = env.SONAR_ORGANIZATION?.trim();
   const projectKey = env.SONAR_PROJECT_KEY_PATIENT?.trim();
@@ -173,6 +193,7 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
       reasons: [`missing SonarQube configuration: ${missing.join(", ")}`],
       previousFailure,
       traceId: null,
+      mode: gateMode,
     });
   }
 
@@ -182,6 +203,7 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     projectKey: projectKey!,
     organization: organization!,
     branch,
+    projectVersion,
     ...(coverageExclusions === undefined ? {} : { coverageExclusions }),
     ...(lcovReportPath === undefined ? {} : { lcovReportPath }),
   });
@@ -212,6 +234,7 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
       traceId: null,
       ceTaskId: null,
       analysisId: null,
+      mode: gateMode,
     });
   }
 
@@ -263,6 +286,7 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
         traceId: null,
         ceTaskId,
         analysisId: null,
+        mode: gateMode,
       });
     }
     // SUCCESS
@@ -270,37 +294,37 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     poll = await tracedCall("gate.sonar-poll", () =>
       pollQualityGate({
         projectKey: projectKey!,
-        branch,
+        ...(analysisId ? {} : gateMode === "main" ? {} : { branch }),
         token: token!,
         fetchImpl: options.fetchImpl ?? globalThis.fetch,
         baseUrl: options.baseUrl,
         pollIntervalMs: options.pollIntervalMs ?? GATE_POLL_INTERVAL_MS,
         timeoutMs: options.timeoutMs ?? GATE_TIMEOUT_MS,
-        now: options.now,
-        sleep: options.sleep,
+        now: options.now ?? (() => Date.now()),
+        sleep: options.sleep ?? defaultSleep,
         analysisId: analysisId ?? undefined,
       }),
     );
     pollResult = poll!.value;
   } else {
-    // No ceTaskId, fall back to branch-based polling
+    // No ceTaskId, fall back to branch-based polling (or no branch in main mode)
     poll = await tracedCall("gate.sonar-poll", () =>
       pollQualityGate({
         projectKey: projectKey!,
-        branch,
+        ...(gateMode === "main" ? {} : { branch }),
         token: token!,
         fetchImpl: options.fetchImpl ?? globalThis.fetch,
         baseUrl: options.baseUrl,
         pollIntervalMs: options.pollIntervalMs ?? GATE_POLL_INTERVAL_MS,
         timeoutMs: options.timeoutMs ?? GATE_TIMEOUT_MS,
-        now: options.now,
-        sleep: options.sleep,
+        now: options.now ?? (() => Date.now()),
+        sleep: options.sleep ?? defaultSleep,
       }),
     );
     pollResult = poll.value;
   }
 
-  return finishGate({
+  const gateResult = await finishGate({
     options,
     jobId: job.id,
     branch,
@@ -314,14 +338,207 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     traceId: poll.traceId,
     ceTaskId,
     analysisId,
+    mode: gateMode,
   });
+
+  // In main mode, if gate failed, run restore scan on target checkout
+  if (gateMode === "main" && !gateResult.passed) {
+    const targetPath = options.targetPath ?? path.join(workspaceDir, "target");
+    const restoreProjectVersion = `${runId}-${job.id}-restore`;
+    await logger?.log({
+      agent: GATE_AGENT,
+      event: "gate.restore.start",
+      job: job.id,
+      detail: { targetPath, projectVersion: restoreProjectVersion },
+    });
+    try {
+      const restoreResult = await runRestoreScan({
+        projectKey: projectKey!,
+        organization: organization!,
+        token: token!,
+        targetPath,
+        coverageExclusions,
+        lcovReportPath,
+        projectVersion: restoreProjectVersion,
+        baseUrl: options.baseUrl,
+        pollIntervalMs: options.pollIntervalMs ?? GATE_POLL_INTERVAL_MS,
+        timeoutMs: options.timeoutMs ?? GATE_TIMEOUT_MS,
+        now: options.now,
+        sleep: options.sleep,
+        fetchImpl: options.fetchImpl ?? globalThis.fetch,
+        runner: options.runner ?? runScannerCommand,
+        logger,
+        checkpoints,
+        env,
+      });
+      await logger?.log({
+        agent: GATE_AGENT,
+        event: "gate.restored",
+        job: job.id,
+        detail: { ok: restoreResult.passed, reason: restoreResult.reasons.join("; ") },
+      });
+    } catch (error) {
+      await logger?.log({
+        agent: GATE_AGENT,
+        event: "gate.restored",
+        job: job.id,
+        detail: { ok: false, reason: `restore scan failed: ${describe(error)}` },
+      });
+    }
+    // A failed restore does not change the job's verdict; return original gateResult
+    return gateResult;
+  }
+
+  return gateResult;
+}
+
+interface RestoreScanOptions {
+  projectKey: string;
+  organization: string;
+  token: string;
+  targetPath: string;
+  coverageExclusions: string | undefined;
+  lcovReportPath: string | undefined;
+  projectVersion: string;
+  baseUrl?: string;
+  pollIntervalMs: number;
+  timeoutMs: number;
+  now?: () => number;
+  sleep?: (milliseconds: number) => Promise<void>;
+  fetchImpl: typeof fetch;
+  runner: ScannerCommandRunner;
+  logger?: JsonlLogger;
+  checkpoints?: CheckpointStore;
+  env: NodeJS.ProcessEnv;
+}
+
+interface RestoreScanResult {
+  passed: boolean;
+  reasons: string[];
+}
+
+/**
+ * Runs a restore scan on the target checkout with a specific projectVersion.
+ * Used in main mode when the quality gate fails, to scan the patient checkout
+ * with the "previous_version" new code period.
+ */
+async function runRestoreScan(options: RestoreScanOptions): Promise<RestoreScanResult> {
+  const {
+    projectKey,
+    organization,
+    token,
+    targetPath,
+    coverageExclusions,
+    lcovReportPath,
+    projectVersion,
+    baseUrl,
+    pollIntervalMs,
+    timeoutMs,
+    now = () => Date.now(),
+    sleep = defaultSleep,
+    fetchImpl,
+    runner,
+    logger,
+    checkpoints,
+    env,
+  } = options;
+
+  const args = buildSonarScannerArgs({
+    projectKey,
+    organization,
+    branch: "", // not used when projectVersion is set
+    projectVersion,
+    coverageExclusions,
+    lcovReportPath,
+  });
+
+  let scanner: CommandOutcome;
+  try {
+    scanner = await runner("sonar-scanner", args, {
+      cwd: targetPath,
+      env: { ...env, SONAR_TOKEN: token },
+      inheritEnv: false,
+      shell: false,
+    });
+  } catch (error) {
+    scanner = { exitCode: null, stdout: "", stderr: describe(error) };
+  }
+
+  if (scanner.exitCode !== 0) {
+    return {
+      passed: false,
+      reasons: [`sonar-scanner exited with code ${scanner.exitCode}: ${redact(scanner.stderr, token)}`.trim()],
+    };
+  }
+
+  // Read ceTaskId from report-task.txt
+  let ceTaskId: string | null = null;
+  try {
+    const reportTaskPath = path.join(targetPath, ".scannerwork", "report-task.txt");
+    const reportTaskContent = await fs.readFile(reportTaskPath, "utf8");
+    for (const line of reportTaskContent.split(/\r?\n/)) {
+      if (line.startsWith("ceTaskId=")) {
+        ceTaskId = line.slice("ceTaskId=".length).trim();
+        break;
+      }
+    }
+  } catch {
+    // report-task.txt not found or unreadable; proceed without ceTaskId
+  }
+
+  let analysisId: string | null = null;
+
+  if (ceTaskId) {
+    // Poll CE task status
+    const ceResult = await pollCeTask({
+      ceTaskId,
+      token,
+      fetchImpl,
+      baseUrl,
+      pollIntervalMs,
+      timeoutMs,
+      now,
+      sleep,
+    });
+    if (ceResult.status === "FAILED" || ceResult.status === "CANCELED") {
+      return {
+        passed: false,
+        reasons: [ceResult.errorMessage ?? `CE task ${ceResult.status}`],
+      };
+    }
+    // SUCCESS
+    analysisId = ceResult.analysisId;
+  }
+
+  // Poll quality gate - in main mode, we query by analysisId or projectKey only (no branch)
+  const poll = await tracedCall("gate.sonar-poll", () =>
+    pollQualityGate({
+      projectKey,
+      ...(analysisId ? {} : {}), // no branch in main mode
+      token,
+      fetchImpl,
+      baseUrl,
+      pollIntervalMs,
+      timeoutMs,
+      now: now ?? (() => Date.now()),
+      sleep: sleep ?? defaultSleep,
+      analysisId: analysisId ?? undefined,
+    }),
+  );
+
+  const pollResult = poll.value;
+  return {
+    passed: pollResult.status === "OK",
+    reasons: pollResult.reasons,
+  };
 }
 
 export const runQualityGate = runGate;
 
 export interface QualityGatePollOptions {
   projectKey: string;
-  branch: string;
+  /** Branch name; required when analysisId is not provided. In main mode without analysisId, omit to query main branch. */
+  branch?: string;
   token: string;
   fetchImpl: typeof fetch;
   baseUrl?: string;
@@ -354,7 +571,9 @@ export async function pollQualityGate(options: QualityGatePollOptions): Promise<
     url.searchParams.set("analysisId", options.analysisId);
   } else {
     url.searchParams.set("projectKey", options.projectKey);
-    url.searchParams.set("branch", options.branch);
+    if (options.branch !== undefined) {
+      url.searchParams.set("branch", options.branch);
+    }
   }
   const started = now();
   let lastError = "quality gate status was not returned";
@@ -579,6 +798,7 @@ async function finishGate(input: {
   traceId: string | null;
   ceTaskId?: string | null;
   analysisId?: string | null;
+  mode: GateMode;
 }): Promise<GateResult> {
   const passed = input.status === "OK";
   const result: GateResult = {
@@ -591,6 +811,7 @@ async function finishGate(input: {
     failingConditions: input.failingConditions,
     analysisUrl: input.analysisUrl,
     reasons: input.reasons,
+    mode: input.mode,
     ...(input.traceId === null ? {} : { traceId: input.traceId }),
     ceTaskId: input.ceTaskId ?? null,
     analysisId: input.analysisId ?? null,

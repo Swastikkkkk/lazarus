@@ -409,6 +409,8 @@ async function runAttempt(job: Job, attempt: number, context: NightContext): Pro
       logger: context.logger,
       checkpoints: context.checkpoints,
       attempt,
+      runId: context.checkpoints.runId,
+      targetPath: context.patientPath,
     });
   } catch (error) {
     return rejectAttempt(context, job, "gate", [describe(error)]);
