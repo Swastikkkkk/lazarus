@@ -1,6 +1,6 @@
 Continue building Lazarus in this repository. Read README.md, docs/PLAN.md, src/ and test/ first. Steps 1 to 4 are done: the scaffold, the Omega checkpoint adapter, Triage, the Planner and the Surgeon.
 
-Build the Gate and the merge in src/agents/gate.ts, on top of src/agents/verifier.ts which exists from the previous step. Do not change the Verifier.
+Build the Gate and the merge in src/agents/gate.ts, on top of src/agents/verifier.ts which exists from the previous step. Do not change the Verifier. The previous step added an exclusion of src/agents/gate.ts in tsconfig.json because the file did not exist yet. Remove that exclusion now so tsc checks the Gate like any other file. Do not exclude any file from tsc, coverage or tests.
 
 Gate contract. Input: the verified job branch.
 1. Run a SonarQube Cloud analysis of the job branch with the sonar-scanner CLI through the injected runner, using project key from env SONAR_PROJECT_KEY_PATIENT and organization from SONAR_ORGANIZATION, with the token only in the SONAR_TOKEN env var and never in arguments. Pass the branch name so the analysis is attributed to lazarus/job-<id>. Set sonar.coverage.exclusions only if the patient's own config needs it, and never change the quality gate.
