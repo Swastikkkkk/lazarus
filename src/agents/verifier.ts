@@ -1,0 +1,357 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import type { JsonlLogger } from "../log/jsonl-logger.js";
+import type { CheckpointStore } from "../state/checkpoint-store.js";
+import type { Job } from "./planner.js";
+import {
+  chooseBuildScript,
+  fetchSonarMetrics,
+  parseAudit,
+  parseOutdated,
+  parseTestOutput,
+  runCommand,
+  type CommandOutcome,
+  type CommandRunner,
+  type FetchSonarOptions,
+} from "./triage.js";
+
+/** The checkpoint namespace for verifier results. */
+export const VERIFIER_AGENT = "verifier";
+
+export interface VerificationBuildResult {
+  command: string | null;
+  exitCode: number | null;
+  ok: boolean;
+  note?: string;
+}
+
+export interface VerificationTestResult {
+  command: string;
+  exitCode: number | null;
+  passed: number | null;
+  failed: number | null;
+  coverage: number | null;
+}
+
+/** The result of checking one job's own done condition. */
+export interface DoneConditionResult {
+  passed: boolean;
+  reasons: string[];
+}
+
+/** Facts about the checked-out branch that a done-condition checker may use. */
+export interface DoneConditionContext {
+  build: VerificationBuildResult;
+  tests: VerificationTestResult;
+  worktreePath: string;
+  runner: CommandRunner;
+  env: NodeJS.ProcessEnv;
+  sonar?: FetchSonarOptions;
+}
+
+export type DoneConditionChecker = (
+  job: Job,
+  context: DoneConditionContext,
+) => Promise<DoneConditionResult>;
+
+export interface VerificationResult {
+  jobId: string;
+  commitSha: string;
+  status: "passed" | "failed";
+  passed: boolean;
+  build: VerificationBuildResult;
+  tests: VerificationTestResult;
+  coverage: number | null;
+  doneCondition: DoneConditionResult;
+  reasons: string[];
+}
+
+export interface VerifierOptions {
+  job: Job;
+  commitSha: string;
+  /** Defaults to workspace/worktrees/<job-id>. */
+  worktreePath?: string;
+  /** Defaults to workspace. */
+  workspaceDir?: string;
+  runner?: CommandRunner;
+  logger?: JsonlLogger;
+  checkpoints?: CheckpointStore;
+  env?: NodeJS.ProcessEnv;
+  sonar?: FetchSonarOptions;
+  doneConditionChecker?: DoneConditionChecker;
+}
+
+export interface LcovCoverage {
+  linesFound: number;
+  linesHit: number;
+  percentage: number;
+}
+
+/**
+ * Verifies the Surgeon's branch: the patient's build and coverage test run
+ * first, then the job's own done condition. Every process goes through the
+ * injected runner, which never uses a shell.
+ */
+export async function verifyJob(options: VerifierOptions): Promise<VerificationResult> {
+  const { job, commitSha, logger, checkpoints } = options;
+  const workspaceDir = options.workspaceDir ?? "workspace";
+  const worktreePath = path.resolve(options.worktreePath ?? path.join(workspaceDir, "worktrees", job.id));
+  const runner = options.runner ?? runCommand;
+  const env = options.env ?? process.env;
+
+  const previous = await findCheckpoint(checkpoints, VERIFIER_AGENT, job.id);
+  if (previous?.status === "done" && isVerificationResult(previous.detail)) {
+    return previous.detail;
+  }
+
+  await checkpoints?.markStep(VERIFIER_AGENT, job.id, "running", commitSha);
+  const chosen = await chooseBuildScript(worktreePath);
+  let build: VerificationBuildResult;
+  if (chosen.name === null) {
+    build = { command: null, exitCode: null, ok: false, note: chosen.note };
+  } else {
+    const outcome = await safeRun(runner, "npm", ["run", chosen.name], worktreePath);
+    build = {
+      command: `npm run ${chosen.name}`,
+      exitCode: outcome.exitCode,
+      ok: outcome.exitCode === 0,
+      ...(chosen.note === undefined ? {} : { note: chosen.note }),
+    };
+  }
+
+  const testCommand = "npm test -- --coverage";
+  const testOutcome = await safeRun(runner, "npm", ["test", "--", "--coverage"], worktreePath);
+  const counts = parseTestOutput(`${testOutcome.stdout}\n${testOutcome.stderr}`);
+  const coverage = await readLcovCoverage(path.join(worktreePath, "coverage", "lcov.info"));
+  const tests: VerificationTestResult = {
+    command: testCommand,
+    exitCode: testOutcome.exitCode,
+    passed: counts?.passed ?? (testOutcome.exitCode === 0 ? 0 : null),
+    failed: counts?.failed ?? (testOutcome.exitCode === 0 ? 0 : null),
+    coverage: coverage?.percentage ?? null,
+  };
+
+  const context: DoneConditionContext = {
+    build,
+    tests,
+    worktreePath,
+    runner,
+    env,
+    ...(options.sonar === undefined ? {} : { sonar: options.sonar }),
+  };
+  const checker = options.doneConditionChecker ?? checkDoneCondition;
+  const doneCondition = await checker(job, context);
+  const reasons: string[] = [];
+  if (!build.ok) {
+    reasons.push(build.command === null ? `patient build could not run: ${build.note ?? "no build script"}` : `${build.command} exited with code ${build.exitCode}`);
+  }
+  if (testOutcome.exitCode !== 0) {
+    reasons.push(`${testCommand} exited with code ${testOutcome.exitCode}`);
+  }
+  if (coverage === null) {
+    reasons.push("coverage report was not found at coverage/lcov.info");
+  }
+  reasons.push(...doneCondition.reasons);
+
+  const passed = reasons.length === 0;
+  const result: VerificationResult = {
+    jobId: job.id,
+    commitSha,
+    status: passed ? "passed" : "failed",
+    passed,
+    build,
+    tests,
+    coverage: tests.coverage,
+    doneCondition,
+    reasons,
+  };
+  await logger?.log({ agent: VERIFIER_AGENT, event: "tests.result", job: job.id, detail: result });
+  if (!passed) {
+    await logger?.log({
+      agent: VERIFIER_AGENT,
+      event: "job.rejected",
+      job: job.id,
+      detail: { stage: "verification", reasons },
+    });
+  }
+  await checkpoints?.markStep(
+    VERIFIER_AGENT,
+    job.id,
+    passed ? "done" : "failed",
+    commitSha,
+    result,
+  );
+  return result;
+}
+
+/**
+ * Checks the concrete done conditions emitted by the Planner. Text that has no
+ * deterministic checker is rejected rather than treated as satisfied.
+ */
+export async function checkDoneCondition(
+  job: Job,
+  context: DoneConditionContext,
+): Promise<DoneConditionResult> {
+  const condition = job.doneCondition.trim();
+  const testCounts = /^npm test exits 0 and reports (\d+) passing and (\d+) failing$/.exec(condition);
+  if (testCounts !== null) {
+    const expectedPassed = Number(testCounts[1]);
+    const expectedFailed = Number(testCounts[2]);
+    if (context.tests.exitCode !== 0) {
+      return failed(`npm test exited with code ${context.tests.exitCode}`);
+    }
+    if (context.tests.passed !== expectedPassed || context.tests.failed !== expectedFailed) {
+      return failed(
+        `npm test reported ${context.tests.passed ?? "unknown"} passing and ${context.tests.failed ?? "unknown"} failing; expected ${expectedPassed} passing and ${expectedFailed} failing`,
+      );
+    }
+    return passedCondition();
+  }
+
+  const audit = /^npm audit reports no advisories for (\S+)$/.exec(condition);
+  if (audit !== null) {
+    const outcome = await safeRun(context.runner, "npm", ["audit", "--json"], context.worktreePath);
+    const result = parseAudit(`${outcome.stdout}\n${outcome.stderr}`);
+    return result.packages.includes(audit[1])
+      ? failed(`npm audit still reports an advisory for ${audit[1]}`)
+      : passedCondition();
+  }
+
+  const outdated = /^npm outdated no longer lists (\S+)$/.exec(condition);
+  if (outdated !== null) {
+    const outcome = await safeRun(context.runner, "npm", ["outdated", "--json"], context.worktreePath);
+    const result = parseOutdated(`${outcome.stdout}\n${outcome.stderr}`);
+    return result.names.includes(outdated[1])
+      ? failed(`npm outdated still lists ${outdated[1]}`)
+      : passedCondition();
+  }
+
+  const sonarMetric = /^SonarQube reports 0 (.+) for the patient project$/.exec(condition);
+  if (sonarMetric !== null) {
+    const metrics = await fetchSonarMetrics(context.env, context.sonar ?? {});
+    if (metrics.status !== "ok") {
+      return failed(metrics.status === "error" ? metrics.error : "SonarQube configuration is incomplete");
+    }
+    const key = sonarMetricKey(sonarMetric[1]);
+    const value = key === null ? null : metrics.metrics[key];
+    if (value === null) {
+      return failed(`SonarQube did not report ${sonarMetric[1]}`);
+    }
+    return value === 0
+      ? passedCondition()
+      : failed(`SonarQube reports ${value} ${sonarMetric[1]}`);
+  }
+
+  if (condition === "npm test exits 0") {
+    return context.tests.exitCode === 0
+      ? passedCondition()
+      : failed(`npm test exited with code ${context.tests.exitCode}`);
+  }
+
+  if (condition === "npm ci exits 0") {
+    const outcome = await safeRun(context.runner, "npm", ["ci"], context.worktreePath);
+    return outcome.exitCode === 0
+      ? passedCondition()
+      : failed(`npm ci exited with code ${outcome.exitCode}`);
+  }
+
+  const command = /^(.+?) exits 0$/.exec(condition);
+  if (command !== null) {
+    const name = command[1].trim();
+    if (name === context.build.command) {
+      return context.build.ok ? passedCondition() : failed(`${name} did not exit 0`);
+    }
+    if (name.startsWith("npm run ")) {
+      const script = name.slice("npm run ".length).trim();
+      const outcome = await safeRun(context.runner, "npm", ["run", script], context.worktreePath);
+      return outcome.exitCode === 0 ? passedCondition() : failed(`${name} exited with code ${outcome.exitCode}`);
+    }
+  }
+
+  return failed(`no deterministic checker for done condition: ${condition}`);
+}
+
+/** Parses the line and branch coverage totals from an LCOV report. */
+export function parseLcovCoverage(report: string): LcovCoverage {
+  const linesFound = sumLcovValues(report, "LF");
+  const linesHit = sumLcovValues(report, "LH");
+  const percentage = linesFound === 0 ? 0 : Math.round((linesHit / linesFound) * 10000) / 100;
+  return { linesFound, linesHit, percentage };
+}
+
+async function readLcovCoverage(reportPath: string): Promise<LcovCoverage | null> {
+  try {
+    return parseLcovCoverage(await fs.readFile(reportPath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function sumLcovValues(report: string, key: "LF" | "LH"): number {
+  let total = 0;
+  for (const match of report.matchAll(new RegExp(`^${key}:(\\d+)$`, "gm"))) {
+    total += Number(match[1]);
+  }
+  return total;
+}
+
+async function safeRun(
+  runner: CommandRunner,
+  file: string,
+  args: readonly string[],
+  cwd: string,
+): Promise<CommandOutcome> {
+  try {
+    return await runner(file, args, cwd);
+  } catch (error) {
+    return { exitCode: null, stdout: "", stderr: describe(error) };
+  }
+}
+
+async function findCheckpoint(
+  checkpoints: CheckpointStore | undefined,
+  jobId: string,
+  step: string,
+): Promise<{ status: string; detail?: unknown } | undefined> {
+  if (checkpoints === undefined) {
+    return undefined;
+  }
+  const records = await checkpoints.load();
+  return records.find((record) => record.jobId === jobId && record.step === step);
+}
+
+function isVerificationResult(value: unknown): value is VerificationResult {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { status?: unknown }).status === "passed" &&
+    typeof (value as { jobId?: unknown }).jobId === "string"
+  );
+}
+
+function passedCondition(): DoneConditionResult {
+  return { passed: true, reasons: [] };
+}
+
+function failed(reason: string): DoneConditionResult {
+  return { passed: false, reasons: [reason] };
+}
+
+function sonarMetricKey(label: string): "bugs" | "vulnerabilities" | "codeSmells" | "securityHotspots" | null {
+  switch (label.trim()) {
+    case "bugs":
+      return "bugs";
+    case "vulnerabilities":
+      return "vulnerabilities";
+    case "code smells":
+      return "codeSmells";
+    case "security hotspots":
+      return "securityHotspots";
+    default:
+      return null;
+  }
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
