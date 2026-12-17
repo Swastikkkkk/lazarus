@@ -107,6 +107,13 @@ function fakeSteps(jobPlan: Plan): NightSteps & {
   };
 }
 
+function fakeTriageRunner() {
+  return vi.fn(async () => ({
+    content: JSON.stringify({ summary: "install failed.", risks: ["npm ci exits 1"], focus: ["build"] }),
+    traceId: "triage-trace",
+  }));
+}
+
 async function execute(steps: Partial<NightSteps>, extra: Partial<NightOptions> = {}) {
   const runsDir = path.join(tmpDir, "runs");
   const logger = new JsonlLogger({ runsDir, now: fixedNow });
@@ -158,6 +165,8 @@ describe("planner mode", () => {
     });
     expect(plannerRunner).not.toHaveBeenCalled();
     expect(await plannerPathEvent(logger)).toMatchObject({ mode: "deterministic", path: "fallback", reason: "PLANNER_MODE=deterministic" });
+    const diagnosisEvent = (await events(logger)).find((event) => event.event === "triage.diagnosis");
+    expect(diagnosisEvent?.detail?.reason).toBe("agents disabled by PLANNER_MODE=deterministic");
     expect(result.reason).toBe("plan_complete");
   });
 
@@ -181,6 +190,7 @@ describe("planner mode", () => {
     const { result, logger } = await execute(steps, {
       env: { ...env, PLANNER_MODE: "agent", NVIDIA_API_KEY: "nvapi-test" },
       plannerRunner,
+      triageRunner: async () => fakeTriageRunner(),
     });
     expect(plannerRunner).toHaveBeenCalledOnce();
     expect(await plannerPathEvent(logger)).toMatchObject({ mode: "agent", path: "agent", reason: "model plan accepted" });
@@ -197,6 +207,7 @@ describe("planner mode", () => {
     const { result, logger } = await execute(steps, {
       env: { ...env, PLANNER_MODE: "agent", NVIDIA_API_KEY: "nvapi-test" },
       plannerRunner,
+      triageRunner: async () => fakeTriageRunner(),
     });
     expect(await plannerPathEvent(logger)).toMatchObject({
       mode: "agent",

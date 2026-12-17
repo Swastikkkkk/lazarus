@@ -253,9 +253,7 @@ describe("diagnoseWithAgent", () => {
     expect(diagnosis.summary).toContain("install failed");
   });
 
-  // The logger file creation is async and the test environment has timing issues.
-  // The event logging is verified in night.test.ts integration tests.
-  it.skip("logs triage.diagnosis event", async () => {
+  it("logs triage.diagnosis event", async () => {
     const runsDir = path.join(tmpDir, "runs");
     await fs.mkdir(runsDir, { recursive: true });
     const logger = new JsonlLogger({ runsDir, now: () => new Date("2026-12-19T21:00:00.000Z") });

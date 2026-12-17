@@ -272,11 +272,33 @@ export interface TriageAgentOptions {
   logger?: JsonlLogger;
 }
 
-/** Runs the Triage Omega agent, falling back to deterministic diagnosis on any failure. Returns the diagnosis and records which path ran and why. */
+/** Runs the Triage Omega agent, falling back to deterministic diagnosis on any failure. Returns the diagnosis and records which path ran and why; logs the triage.diagnosis event when a logger is given. */
 export async function diagnoseWithAgent(
   input: TriageAgentInput,
   options: TriageAgentOptions = {},
 ): Promise<{ diagnosis: TriageDiagnosis; path: "agent" | "fallback"; reason: string; traceId: string | null }> {
+  const result = await runTriageDiagnosis(input, options);
+  await options.logger?.log({
+    agent: TRIAGE_AGENT_ID,
+    event: "triage.diagnosis",
+    detail: {
+      path: result.path,
+      reason: result.reason,
+      summary: result.diagnosis.summary,
+      risks: result.diagnosis.risks,
+      focus: result.diagnosis.focus,
+      traceId: result.traceId,
+    },
+  });
+  return result;
+}
+
+/** The diagnosis itself: the deterministic guards first, then the model with a fallback on any failure. */
+async function runTriageDiagnosis(
+  input: TriageAgentInput,
+  options: TriageAgentOptions = {},
+): Promise<{ diagnosis: TriageDiagnosis; path: "agent" | "fallback"; reason: string; traceId: string | null }> {
+  const env = options.env ?? {};
   const fallback = (reason: string, traceId: string | null = null) => ({
     diagnosis: deterministicDiagnosis(input.vitals),
     path: "fallback" as const,
@@ -284,9 +306,18 @@ export async function diagnoseWithAgent(
     traceId,
   });
 
+  // PLANNER_MODE=deterministic disables every agent: the diagnosis skips the model entirely.
+  if ((env.PLANNER_MODE ?? "").trim().toLowerCase() === "deterministic") {
+    return fallback("agents disabled by PLANNER_MODE=deterministic");
+  }
+  // Without NVIDIA_API_KEY there is no model provider: fall back before building a runner.
+  if ((env.NVIDIA_API_KEY ?? "").trim() === "") {
+    return fallback("no NVIDIA_API_KEY; using deterministic diagnosis");
+  }
+
   let runner: OmegaAgentRunner;
   try {
-    runner = options.runAgent ?? (await omegaRunner(options.env ?? {}));
+    runner = options.runAgent ?? (await omegaRunner(env));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (message.includes("NVIDIA_API_KEY is not set")) {

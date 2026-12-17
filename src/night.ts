@@ -263,13 +263,9 @@ async function triageOnce(context: NightContext): Promise<PatientVitals> {
     if (context.triageRunner !== undefined) {
       triageOptions.runAgent = await context.triageRunner(context.env);
     }
-    const { diagnosis, path, reason, traceId } = await diagnoseWithAgent({ vitals }, triageOptions);
+    // diagnoseWithAgent logs the triage.diagnosis event itself when given the logger.
+    const { diagnosis } = await diagnoseWithAgent({ vitals }, triageOptions);
     await context.checkpoints.markStep(TRIAGE_JOB, TRIAGE_DIAGNOSIS_STEP, "done", undefined, diagnosis);
-    await context.logger.log({
-      agent: NIGHT_AGENT,
-      event: "triage.diagnosis",
-      detail: { path, reason, summary: diagnosis.summary, risks: diagnosis.risks, focus: diagnosis.focus, traceId },
-    });
   }
   return vitals;
 }
