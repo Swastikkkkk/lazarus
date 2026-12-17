@@ -124,6 +124,8 @@ jobs:
           export LAZARUS_PATIENT_TEST_COMMAND="${{ inputs.test_command }}"
           export LAZARUS_PATIENT_INSTALL_COMMAND="${{ inputs.install_command }}"
           export LAZARUS_PLAN_CONCERNS="${{ inputs.plan_concerns }}"
+          # The free SonarQube Cloud plan only returns gate data for the main branch.
+          export LAZARUS_SONAR_GATE_MODE=main
           echo "budget: $NIGHT_MAX_HOURS hours, $NIGHT_MAX_JOBS jobs, $LAZARUS_SURGEON_TIMEOUT_MINUTES minutes per Surgeon try"
           npm run night
 
