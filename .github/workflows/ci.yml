@@ -4,7 +4,14 @@ name: ci
 on:
   push:
     branches: [main]
+    # Tirion's own output and docs do not change the code, so they do not need a CI run.
+    paths-ignore: ["tirion/**", "docs/**", "**.md"]
   pull_request:
+
+# A newer push cancels the older run, so one change sends one result, not a stack of them.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
