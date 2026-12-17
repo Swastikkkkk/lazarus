@@ -35,6 +35,10 @@ on:
       test_command:
         description: "Patient test command that writes coverage/lcov.info"
         default: "npm run test-cov"
+      fresh:
+        description: "Start a fresh night: set aside saved state and the old patient checkout"
+        type: boolean
+        default: false
       install_command:
         description: "Patient install command (empty keeps npm ci or npm install)"
         default: "npm install --legacy-peer-deps --no-audit --no-fund"
@@ -95,6 +99,14 @@ jobs:
         run: |
           git config --global user.name "Lazarus night crew"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Start a fresh night
+        if: inputs.fresh
+        run: |
+          mkdir -p runs/state
+          if [ -f runs/state/night.json ]; then mv runs/state/night.json "runs/state/night.before-${{ github.run_id }}.json"; fi
+          rm -rf -- ./workspace
+          echo "fresh night: old state set aside, lessons kept"
 
       - name: Run the night
         env:
