@@ -68,6 +68,7 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 60 | Surgeon coverage tests (input prompts, resume from checkpoints, session reuse) | built by Nemotron (a35ace0), 634 tests, surgeon.ts lines 80% to 90% |
 | 61 | Fix gate findings: fixed git PATH, Number.NaN | built by Nemotron (0c79e53), 634 tests |
 | 62 | Write the fixed PATH at the git call so Sonar can see it | built by Nemotron (a099e34), 634 tests, gate green again |
+| 63 | Triage agent coverage tests (reply shapes, JSON extraction, every validation failure) | built by GLM (78fcbfb), 661 tests, triage-agent.ts lines 83% to 99% |
 
 ## Standing rules
 
