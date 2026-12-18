@@ -2423,4 +2423,210 @@ describe("verifyJob flaky test handling", () => {
   });
 });
 
+describe("verifyJob silent-pass guard for empty baseline with unreadable failures", () => {
+  const FLAKY_TEST_NAME = "redirected request is timed out";
+
+  function createFlakyGitRunner() {
+    return async (args: readonly string[]) => {
+      if (args[0] === "merge-base" && args[1] === "HEAD" && args[2] === "main") {
+        return { exitCode: 0, stdout: "base-commit-sha\n", stderr: "" };
+      }
+      if (args[0] === "worktree" && args[1] === "add" && args[2] === "--detach") {
+        const targetPath = args[3];
+        await fs.mkdir(path.join(targetPath, "coverage"), { recursive: true });
+        await fs.writeFile(path.join(targetPath, "package.json"), JSON.stringify({ name: "patient", scripts: { test: "vitest run" } }), "utf8");
+        await fs.writeFile(path.join(targetPath, "coverage", "lcov.info"), LCOV_REPORT, "utf8");
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      if (args[0] === "worktree" && args[1] === "remove") {
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      return fakeGitRunner()(args);
+    };
+  }
+
+  it("rejects when empty baseline, tests fail but names unreadable (no parseable names in output)", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    // Baseline has zero failures (empty array)
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 0,
+      passed: 5,
+      failed: 0,
+      parsed: true,
+      failedNames: [],
+    });
+    
+    const runsDir = path.join(tmpDir, "runs");
+    const runId = "night-test";
+    
+    // Runner where tests fail (exitCode 1) but output has no parseable failure names
+    // (e.g., unfamiliar reporter, crash before summary)
+    const runner = async (file: string, args: readonly string[], cwd: string) => {
+      const key = [file, ...args].join(" ");
+      if (key === "npm test -- --coverage") {
+        return {
+          exitCode: 1,
+          stdout: "Error: test runner crashed\nSome unknown output format\n",
+          stderr: "",
+        };
+      }
+      if (key === "npm install") {
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      if (key === "npm run build") {
+        return { exitCode: 0, stdout: "built\n", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner: createFlakyGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+      runsDir,
+      runId,
+      targetBranch: "main",
+    });
+    
+    // Should be rejected because tests failed but no test counts could be parsed
+    // (counts are missing, so use existing reason per spec)
+    expect(result.status).toBe("failed");
+    expect(result.reasons.some((r) => r.includes("exited with code 1 and reported no test counts"))).toBe(true);
+    expect(result.newFailures).toBeNull(); // No names parsed
+    expect(result.baselineFailedNames).toEqual([]);
+  });
+
+  it("passes when empty baseline, readable flaky name fails on base (flaky check drops it)", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    // Baseline has zero failures (empty array)
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 0,
+      passed: 5,
+      failed: 0,
+      parsed: true,
+      failedNames: [],
+    });
+    
+    const runsDir = path.join(tmpDir, "runs");
+    const runId = "night-test";
+    
+    let jobBranchRun = 0;
+    let baseWorktreeRun = 0;
+    const runner = async (file: string, args: readonly string[], cwd: string) => {
+      const key = [file, ...args].join(" ");
+      const isBaseWorktree = cwd.includes(".base-flaky-check-");
+      
+      if (key === "npm test -- --coverage") {
+        if (isBaseWorktree) {
+          baseWorktreeRun++;
+          // Base worktree: flaky test fails (confirms flakiness)
+          return {
+            exitCode: 1,
+            stdout: `not ok 1 ${FLAKY_TEST_NAME}\nok 2 passes\n`,
+            stderr: "",
+          };
+        } else {
+          jobBranchRun++;
+          // Job branch: flaky test fails (persistent flaky)
+          return {
+            exitCode: 1,
+            stdout: `not ok 1 ${FLAKY_TEST_NAME}\nok 2 passes\n`,
+            stderr: "",
+          };
+        }
+      }
+      if (key === "npm install") {
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      if (key === "npm run build") {
+        return { exitCode: 0, stdout: "built\n", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner: createFlakyGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+      runsDir,
+      runId,
+      targetBranch: "main",
+    });
+    
+    // Flaky test should be dropped, verification passes
+    expect(result.status).toBe("passed");
+    expect(result.newFailures).toBeNull();
+    expect(result.retried).toBe(true);
+  });
+
+  it("passes when empty baseline and clean run (no failures)", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    // Baseline has zero failures (empty array)
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 0,
+      passed: 5,
+      failed: 0,
+      parsed: true,
+      failedNames: [],
+    });
+    
+    const runsDir = path.join(tmpDir, "runs");
+    const runId = "night-test";
+    
+    const runner = async (file: string, args: readonly string[], cwd: string) => {
+      const key = [file, ...args].join(" ");
+      if (key === "npm test -- --coverage") {
+        return {
+          exitCode: 0,
+          stdout: "Tests  5 passed (5)\n",
+          stderr: "",
+        };
+      }
+      if (key === "npm install") {
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      if (key === "npm run build") {
+        return { exitCode: 0, stdout: "built\n", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+      runsDir,
+      runId,
+      targetBranch: "main",
+    });
+    
+    // Clean run should pass
+    expect(result.status).toBe("passed");
+    expect(result.newFailures).toBeNull();
+    expect(result.retried).toBe(false);
+    expect(result.tests.failed).toBe(0);
+  });
+});
+
 
