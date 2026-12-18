@@ -1,0 +1,46 @@
+name: email-test
+# Sends the newest saved morning report by email, the same way the night does, to check the Gmail setup.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  email:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick the newest saved report
+        run: |
+          f=$(ls -t reports/*/morning-*.txt | head -1)
+          echo "Using $f"
+          cp "$f" reports/morning-test.txt
+      - name: Email the morning report
+        env:
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          LAZARUS_EMAIL: swastikdutt@gmail.com
+          RUN_MINUTES: "0"
+        run: |
+          if [ -z "$GMAIL_APP_PASSWORD" ]; then echo "No GMAIL_APP_PASSWORD secret, so no email."; exit 0; fi
+          f=$(ls -t reports/morning-*.txt 2>/dev/null | head -1)
+          if [ -z "$f" ]; then echo "::warning::no morning report to email"; exit 0; fi
+          python3 - "$f" <<'EOF' || echo "::warning::morning email failed"
+          import os, smtplib, ssl, sys
+          from email.message import EmailMessage
+          body = open(sys.argv[1], encoding="utf-8").read().strip()
+          headline = body.splitlines()[0].strip() if body else "no summary"
+          minutes = int(os.environ.get("RUN_MINUTES") or "0")
+          kind = "6-hour run" if minutes >= 300 else "test run"
+          msg = EmailMessage()
+          msg["Subject"] = f"Lazarus {kind}: {headline}"[:150]
+          msg["From"] = os.environ["LAZARUS_EMAIL"]
+          msg["To"] = os.environ["LAZARUS_EMAIL"]
+          msg.set_content(body + "\n")
+          password = "".join(os.environ["GMAIL_APP_PASSWORD"].split())
+          with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=30) as smtp:
+              smtp.login(os.environ["LAZARUS_EMAIL"], password)
+              smtp.send_message(msg)
+          print("Morning report emailed.")
+          EOF
