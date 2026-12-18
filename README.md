@@ -20,9 +20,41 @@ Lazarus is a night crew of AI agents. You point it at an abandoned repo before y
 
 The agents run on [Omega](https://github.com/future-agi/omega). The code in this repo is written with [Tirion](https://www.tirioncode.com/).
 
+Triage, Planner and Nurse each think with a model through Omega (NVIDIA's free endpoint, `LAZARUS_AGENT_MODEL`), and every answer is checked against the real data before it's used. If the model is down or wrong, the agent falls back to plain rules and says so in the log. The Surgeon runs Tirion on Nemotron.
+
+## How one job gets merged
+
+1. The Planner writes a job with a done condition a machine can check, like `npm audit reports no advisories for braces`. Jobs that share one fix (several advisories cleared by the same upgrade) become one job.
+2. Before the Surgeon starts, the night checks whether the condition already holds on the patient. If an earlier job already fixed it, the job is marked done and no Tirion time is spent.
+3. Tirion makes the change on the job's branch. Nothing else touches the patient's code.
+4. The Verifier reruns the build and tests and compares failing tests by name with the baseline, so a test that was already broken doesn't block a fix and a newly broken one always does.
+5. The Sonar gate scans the job. On SonarQube Cloud's free plan only the main branch has a quality gate, so Lazarus scans each job as the main branch with its own version (`<run>-<job>-a<attempt>`) and reads the gate for that exact analysis. If the gate fails, it scans the untouched branch again so main's state is restored.
+6. A green gate merges. A fail goes back to the Surgeon with the reasons, at most twice, then the job is marked for a human.
+
+## Run it
+
+The night runs as a GitHub Actions workflow (`.github/workflows/night.yml`), on a GitHub runner or a self-hosted one.
+
+Secrets: `NVIDIA_API_KEY` (free, for Tirion and the agents) and `SONAR_TOKEN`. The SonarQube organization is set in the workflow (`SONAR_ORGANIZATION`).
+
+Inputs worth knowing:
+
+| Input | What it does |
+|---|---|
+| `target_repo_url`, `target_branch` | The patient. Lazarus never hardcodes it. |
+| `sonar_project_key` | The patient's SonarQube Cloud project. |
+| `max_jobs`, `minutes`, `surgeon_minutes` | The night's budget. |
+| `plan_concerns` | Which kinds of job to plan, like `security,deps`. |
+| `push_patient` | `false` for a dry run that merges only in the night's checkout. |
+| `fresh` | Set aside saved state and start a new night. Otherwise a rerun resumes where it stopped. |
+
+The night writes its log to `runs/` and the morning report to `reports/<run id>/`, and commits both back to this repo.
+
+Code changes in this repo go through `.github/workflows/tirion.yml`: one prompt from `tirion/prompts/`, run by Tirion on the first free model that answers (Nemotron, GLM, Qwen, Kimi, MiniMax), with its full session log committed to `tirion/logs/`. Every prompt and its outcome is listed in [docs/TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md).
+
 ## Night budgets
 
-Four environment variables shape a night:
+These environment variables shape a night:
 
 - `NIGHT_MAX_HOURS`: stop starting new jobs once the night has run this many hours (default 6).
 - `NIGHT_MAX_JOBS`: stop starting new jobs once this many jobs have been attempted (default 60).
@@ -30,7 +62,7 @@ Four environment variables shape a night:
 - `LAZARUS_ALLOWED_PATHS`: comma-separated path prefixes the codegen policy allows on the patient; unset means "tracked at the job's base commit, or new files in directories that already held tracked files".
 - `LAZARUS_PATIENT_INSTALL_COMMAND`: shell-free install command line for the patient checkout (for example `npm install --legacy-peer-deps --no-audit --no-fund`); unset runs `npm ci` with a lockfile, `npm install` without.
 - `LAZARUS_PLAN_CONCERNS`: comma list of concerns the planner keeps (build, tests, security, deps, smells, bugs); unset plans every concern the vitals call for.
-- `LAZARUS_SONAR_GATE_MODE`: SonarQube quality gate mode: `branch` (default, analyzes the job branch) or `main` (analyzes with projectVersion, reads main branch quality gate, restores on failure).
+- `LAZARUS_SONAR_GATE_MODE`: `branch` (default, for paid plans with branch analysis) or `main` (for the free plan, as described above). The night workflow uses `main`.
 
 ## Crash safe
 
