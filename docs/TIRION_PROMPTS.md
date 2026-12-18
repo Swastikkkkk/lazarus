@@ -79,9 +79,9 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 71 | Whole sample video in one prompt | too big: every model hit the 15 minute limit; split into 73 to 77 |
 | 72 | Fix Sonar S3923 in the Discord module | built by Nemotron (f39c163), 742 tests |
 | 73 | Remotion project skeleton for the handover video, Piper voice script | built by Nemotron (4694e7c), typecheck passes |
-| 74 | Avatar portraits for Dr. Triage, Dr. Scalpel and Nurse Night | built by Tirion (a7549cf), typecheck passes |
+| 74 | Avatar portraits for Dr. Triage, Dr. Scalpel and Nurse Night | built by Nemotron (a7549cf), typecheck passes |
 | 75 | Register the Remotion root | built by Nemotron (c1a884a) |
-| 76 | Play each line's audio at its own time | built by Tirion (698b89b) |
+| 76 | Play each line's audio at its own time | built by Nemotron (698b89b) |
 | 77 | Card text size, Poppins, under 45 seconds | built by Nemotron (0105dd7); sample renders at 44.6 s |
 
 ## Standing rules
