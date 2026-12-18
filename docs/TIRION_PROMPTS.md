@@ -85,6 +85,7 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 77 | Card text size, Poppins, under 45 seconds | built by Nemotron (0105dd7); sample renders at 44.6 s |
 | 78 | Plain-language morning summary for Discord and email | built by Nemotron (0797814); 758 tests, Sonar gate green |
 | 79 | Keep finished work when Tirion ends incomplete; shorter Surgeon steps | built by Nemotron (0c040f9); 765 tests |
+| 80 | Read the real run_outcome reason from Tirion logs | built by Qwen (7f5bf46); 766 tests |
 
 ## Standing rules
 
