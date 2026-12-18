@@ -69,7 +69,7 @@ describe("writeMorningReport", () => {
     expect(result.date).toBe("2026-12-19");
     expect(result.markdownPath).toBe(path.join(tmpDir, "reports", "morning-2026-12-19.md"));
     expect(result.htmlPath).toBe(path.join(tmpDir, "reports", "morning-2026-12-19.html"));
-    await expect(fs.readFile(result.markdownPath, "utf8")).resolves.toContain("# Morning report — request");
+    await expect(fs.readFile(result.markdownPath, "utf8")).resolves.toContain("# Morning report: request");
     await expect(fs.readFile(result.htmlPath, "utf8")).resolves.toContain("<!doctype html>");
   });
 
@@ -117,7 +117,8 @@ describe("writeMorningReport", () => {
     expect(position("## Complications")).toBeLessThan(position("## What failed"));
     expect(position("## Complications")).toBeLessThan(position("## Needs a doctor"));
     // jsonlPath is an absolute path outside the repo, so toRelativeLink returns null (no link)
-    expect(report).toContain("- Chart source: `");
+    // Only the filename is printed
+    expect(report).toContain("- Chart source: 2026-12-19T21-04-11Z.jsonl");
   });
 
   it("logs the shift: admitted, discharged, hours on shift, restarts survived", async () => {
@@ -167,7 +168,7 @@ describe("writeMorningReport", () => {
     const report = await fs.readFile(result.markdownPath, "utf8");
     expect(report).toContain("rejected fix: J02 was rejected at verification: tests failed: 3 failed");
     expect(report).toContain("needs a human: J02 needs a human after 2 attempts");
-    expect(report).toContain("crash: J03 — Tirion timed out after 5400s");
+    expect(report).toContain("crash: J03: Tirion timed out after 5400s");
     expect(report).toContain(
       "J02 (Update form-data to the latest version) failed: J02 was rejected at verification",
     );
@@ -368,5 +369,38 @@ describe("toRelativeLink", () => {
 
   it("returns null unchanged", () => {
     expect(toRelativeLink(null)).toBeNull();
+  });
+});
+
+describe("report content rules", () => {
+  it("contains no U+2014 em dash character", async () => {
+    const { runsDir } = await seedNight();
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    expect(report).not.toContain("—");
+  });
+
+  it("Chart source line holds no absolute path", async () => {
+    const { runsDir } = await seedNight();
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    // Find the Chart source line
+    const chartSourceLine = report
+      .split("\n")
+      .find((line) => line.startsWith("- Chart source:"));
+    expect(chartSourceLine).toBeDefined();
+    // Should not contain an absolute path (starting with / or drive letter)
+    expect(chartSourceLine).not.toMatch(/^\s*-\s*Chart source:\s*\//);
+    expect(chartSourceLine).not.toMatch(/^\s*-\s*Chart source:\s*[A-Za-z]:\\/);
+    // Should contain just the filename (or a relative link with the filename)
+    expect(chartSourceLine).toContain("2026-12-19T21-04-11Z.jsonl");
   });
 });

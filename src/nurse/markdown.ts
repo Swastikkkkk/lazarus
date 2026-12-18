@@ -21,7 +21,7 @@ export function renderMorningMarkdown(
   nurseReason?: string,
 ): string {
   const parts: string[] = [];
-  parts.push(`# Morning report — ${escapeMarkdown(model.patientName)}`);
+  parts.push(`# Morning report: ${escapeMarkdown(model.patientName)}`);
   if (nurseNote) {
     const attribution = nursePath === "agent" ? "(written by the model)" : `(written without the model: ${nurseReason ?? "unknown reason"})`;
     parts.push(renderNurseSection(nurseNote, attribution));
@@ -74,7 +74,10 @@ function renderShiftSection(model: MorningModel): string {
     `- Planner: trace ${model.planner.traceId ?? "none"}, path ${model.planner.path ?? "unknown"}`,
   );
   if (model.logProofPath !== null) {
-    lines.push(`- Chart source: \`${model.logProofPath}\``);
+    const relative = toRelativeLink(model.logProofPath);
+    const fileName = path.basename(model.logProofPath);
+    const sourceText = relative !== null ? `[${fileName}](${relative})` : fileName;
+    lines.push(`- Chart source: ${sourceText}`);
   }
   return lines.join("\n");
 }
@@ -124,7 +127,7 @@ function renderTreatmentSection(treatments: readonly TreatmentEntry[]): string {
   }
   for (const treatment of treatments) {
     const title = treatment.title === "" ? treatment.jobId : `${treatment.jobId} ${treatment.title}`;
-    const parts = [`- ${escapeMarkdown(title)} —`];
+    const parts = [`- ${escapeMarkdown(title)}:`];
     parts.push(
       treatment.commitSha === null
         ? "no commit recorded"

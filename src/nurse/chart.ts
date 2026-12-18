@@ -338,7 +338,7 @@ export function collectComplications(ordered: readonly NightEvent[], unclosed: b
     if (event.event !== "tirion.finished") {
       continue;
     }
-    const job = event.job === undefined ? "" : `${event.job} — `;
+    const job = event.job === undefined ? "" : `${event.job}: `;
     if (detailBoolean(event, "timedOut") === true) {
       const seconds = Math.round((detailNumber(event, "duration") ?? 0) / 1000);
       complications.push({ kind: "crash", job: event.job, text: `${job}Tirion timed out after ${seconds}s` });

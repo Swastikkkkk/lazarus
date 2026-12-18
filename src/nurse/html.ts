@@ -29,7 +29,7 @@ export function renderChartHtml(
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<title>Lazarus chart — ${escapeHtml(model.patientName)}</title>`,
+    `<title>Lazarus chart: ${escapeHtml(model.patientName)}</title>`,
     `<style>${chartCss()}</style>`,
     "</head>",
     "<body>",
@@ -64,7 +64,12 @@ function renderHeader(model: MorningModel): string {
     ["Planner", `trace ${escapeHtml(model.planner.traceId ?? "none")}, path ${escapeHtml(model.planner.path ?? "unknown")}`],
   ];
   if (model.logProofPath !== null) {
-    rows.push(["Chart source", `<code>${escapeHtml(model.logProofPath)}</code>`]);
+    const relative = toRelativeLink(model.logProofPath);
+    const fileName = model.logProofPath.split(/[\\/]/).pop() ?? model.logProofPath;
+    const sourceHtml = relative !== null
+      ? `<a href="${escapeAttribute(relative)}">${escapeHtml(fileName)}</a>`
+      : escapeHtml(fileName);
+    rows.push(["Chart source", sourceHtml]);
   }
   const detail = rows
     .map(([label, value]) => `<div class="fact"><dt>${escapeHtml(label)}</dt><dd>${value}</dd></div>`)
