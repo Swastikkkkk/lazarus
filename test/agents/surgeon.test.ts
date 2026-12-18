@@ -578,6 +578,7 @@ describe("runSurgeon", () => {
 
   it("recovers a successful Omega session after a lost Tirion checkpoint", async () => {
     const logger = openLogger();
+    const checkpoints = await openCheckpoints();
     const first = fakeCommand();
     await runSurgeon({
       job: JOB,
@@ -585,6 +586,7 @@ describe("runSurgeon", () => {
       workspaceDir: workspaceDir(),
       env: ENV,
       logger,
+      checkpoints,
       commandRunner: first.runner,
       gitRunner: fakeGit({ status: "" }).runner,
     });
@@ -598,12 +600,138 @@ describe("runSurgeon", () => {
       workspaceDir: workspaceDir(),
       env: ENV,
       logger,
+      checkpoints,
       commandRunner: forbidden,
       gitRunner: fakeGit({ registered: true, status: "" }).runner,
     });
 
     expect(resumed).toMatchObject({ status: "no_change", exitCode: 0 });
     expect(resumed.duration).toEqual(expect.any(Number));
+    expect(first.calls).toHaveLength(1);
+  });
+
+  it("reuses a session only when runId matches", async () => {
+    const logger = openLogger();
+    const checkpoints = await CheckpointStore.open({
+      statePath: path.join(tmpDir, "state", "night.json"),
+      runId: "night-a",
+      now: FIXED_NOW,
+      onRecoveryIssue: () => {},
+    });
+    const first = fakeCommand();
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: first.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+
+    const forbidden: CommandRunner = async () => {
+      throw new Error("a session with matching runId must not be relaunched");
+    };
+
+    const reused = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: forbidden,
+      gitRunner: fakeGit({ registered: true, status: "" }).runner,
+    });
+
+    expect(reused).toMatchObject({ status: "no_change", exitCode: 0 });
+    expect(first.calls).toHaveLength(1);
+  });
+
+  it("does not reuse a session when runId differs", async () => {
+    const logger = openLogger();
+    const checkpointsA = await CheckpointStore.open({
+      statePath: path.join(tmpDir, "state", "night-a.json"),
+      runId: "night-a",
+      now: FIXED_NOW,
+      onRecoveryIssue: () => {},
+    });
+    const first = fakeCommand();
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints: checkpointsA,
+      commandRunner: first.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+
+    const checkpointsB = await CheckpointStore.open({
+      statePath: path.join(tmpDir, "state", "night-b.json"),
+      runId: "night-b",
+      now: FIXED_NOW,
+      onRecoveryIssue: () => {},
+    });
+    const second = fakeCommand();
+    const fresh = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger: openLogger(),
+      checkpoints: checkpointsB,
+      commandRunner: second.runner,
+      gitRunner: fakeGit({ registered: true, status: "" }).runner,
+    });
+
+    expect(fresh).toMatchObject({ status: "no_change", exitCode: 0 });
+    expect(second.calls).toHaveLength(1);
+    expect(first.calls).toHaveLength(1);
+  });
+
+  it("does not reuse a session that has no lazarusRunId", async () => {
+    const logger = openLogger();
+    const checkpointsNoRunId = await CheckpointStore.open({
+      statePath: path.join(tmpDir, "state", "night-no-runid.json"),
+      now: FIXED_NOW,
+      onRecoveryIssue: () => {},
+    });
+    const first = fakeCommand();
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints: checkpointsNoRunId,
+      commandRunner: first.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+      // No runId provided
+    });
+
+    const checkpointsWithRunId = await CheckpointStore.open({
+      statePath: path.join(tmpDir, "state", "night-with-runid.json"),
+      runId: "night-a",
+      now: FIXED_NOW,
+      onRecoveryIssue: () => {},
+    });
+    const second = fakeCommand();
+    const notReused = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger: openLogger(),
+      checkpoints: checkpointsWithRunId,
+      commandRunner: second.runner,
+      gitRunner: fakeGit({ registered: true, status: "" }).runner,
+    });
+
+    expect(notReused).toMatchObject({ status: "no_change", exitCode: 0 });
+    expect(second.calls).toHaveLength(1);
     expect(first.calls).toHaveLength(1);
   });
 

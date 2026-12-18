@@ -162,11 +162,13 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   const runsDir = options.runsDir ?? "runs";
   const workspaceDir = path.resolve(options.workspaceDir ?? "workspace");
   const logger = options.logger ?? new JsonlLogger({ runsDir, now });
+  const envRunId = env.LAZARUS_RUN_ID?.trim();
+  const defaultRunId = envRunId !== undefined && envRunId !== "" ? envRunId : `night-${firstNow.toISOString().slice(0, 10)}`;
   const checkpoints =
     options.checkpoints ??
     (await CheckpointStore.open({
       statePath: options.statePath ?? path.join(runsDir, "state", "night.json"),
-      runId: options.runId ?? `night-${firstNow.toISOString().slice(0, 10)}`,
+      runId: options.runId ?? defaultRunId,
       now,
     }));
   const initialRecords = await checkpoints.load();

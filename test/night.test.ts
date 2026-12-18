@@ -117,17 +117,22 @@ function fakeTriageRunner() {
 async function execute(steps: Partial<NightSteps>, extra: Partial<NightOptions> = {}) {
   const runsDir = path.join(tmpDir, "runs");
   const logger = new JsonlLogger({ runsDir, now: fixedNow });
+  const extraRunId = extra.runId;
+  const extraEnv = { ...env, ...extra.env };
+  const envRunId = extraEnv.LAZARUS_RUN_ID?.trim();
+  const defaultRunId = envRunId !== undefined && envRunId !== "" ? envRunId : `night-${fixedNow().toISOString().slice(0, 10)}`;
+  const runId = extraRunId ?? defaultRunId;
   const checkpoints = await CheckpointStore.open({
     statePath: path.join(runsDir, "state", "night.json"),
-    runId: "night-test",
+    runId,
     now: fixedNow,
     onRecoveryIssue: () => {},
   });
   const result = await runNight({
-    env,
+    env: extraEnv,
     workspaceDir: path.join(tmpDir, "workspace"),
     runsDir,
-    runId: "night-test",
+    runId: extraRunId,
     now: fixedNow,
     logger,
     checkpoints,
@@ -350,6 +355,22 @@ describe("CLI", () => {
 // -- runNight additional branches --------------------------------------------
 
 describe("runNight additional branches", () => {
+  it("uses LAZARUS_RUN_ID env var as default runId", async () => {
+    const steps = fakeSteps(plan(0));
+    const { logger } = await execute(steps, { env: { ...env, LAZARUS_RUN_ID: "night-42" } });
+    const logged = await events(logger);
+    const started = logged.find((e) => e.event === "night.started");
+    expect(started?.detail?.runId).toBe("night-42");
+  });
+
+  it("explicit options.runId overrides LAZARUS_RUN_ID", async () => {
+    const steps = fakeSteps(plan(0));
+    const { logger } = await execute(steps, { env: { ...env, LAZARUS_RUN_ID: "night-42" }, runId: "night-explicit" });
+    const logged = await events(logger);
+    const started = logged.find((e) => e.event === "night.started");
+    expect(started?.detail?.runId).toBe("night-explicit");
+  });
+
   it("stops at NIGHT_MAX_HOURS using injected clock", async () => {
     const steps = fakeSteps(plan(3));
     let current = new Date(NOW).getTime();

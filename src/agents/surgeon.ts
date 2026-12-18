@@ -538,6 +538,7 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
           sessionStorePath:
             options.sessionStorePath ?? path.join(path.resolve(logger.runsDir), "state", "tirion-sessions.json"),
           workflowRunId: options.checkpoints?.runId,
+          runId: options.checkpoints?.runId,
           attempt: options.attempt,
         }),
       );
@@ -615,6 +616,7 @@ interface ExecuteTirionOptions {
   sessionStorePath: string;
   workflowRunId?: string;
   attempt?: number;
+  runId?: string;
 }
 
 interface TirionExecution {
@@ -625,7 +627,7 @@ interface TirionExecution {
 /** Executes through Omega's supervisor and durable session store, with execFile as the process primitive. */
 async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecution> {
   const store = options.sessionStore ?? new FileSubagentSessionStore(options.sessionStorePath);
-  const previous = await reusableSuccessfulSession(store, options.job.id, options.attempt);
+  const previous = await reusableSuccessfulSession(store, options.job.id, options.attempt, options.runId);
   if (previous?.result !== undefined) {
     const answerPath =
       metadataString(previous, "answerPath") ?? argumentValue(previous.result.args, "-o") ?? options.answerPath;
@@ -691,6 +693,7 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
         answerPath: options.answerPath,
         jsonlPath: options.jsonlPath,
         ...(options.attempt === undefined ? {} : { lazarusAttempt: options.attempt }),
+        ...(options.runId === undefined ? {} : { lazarusRunId: options.runId }),
       },
       ...(options.workflowRunId !== undefined
         ? { parent: { runId: options.workflowRunId, workflowRunId: options.workflowRunId } }
@@ -748,13 +751,18 @@ async function reusableSuccessfulSession(
   store: SubagentSessionStore,
   jobId: string,
   attempt?: number,
+  runId?: string,
 ): Promise<SubagentSessionRecord | undefined> {
+  if (runId === undefined) {
+    return undefined;
+  }
   const sessions = await store.list();
   for (let index = sessions.length - 1; index >= 0; index -= 1) {
     const session = sessions[index];
     if (
       session.metadata?.lazarusJobId === jobId &&
       (session.metadata?.lazarusAttempt ?? 1) === (attempt ?? 1) &&
+      session.metadata?.lazarusRunId === runId &&
       session.status === "succeeded" &&
       session.result?.status === "succeeded" &&
       session.result.exitCode === 0 &&
