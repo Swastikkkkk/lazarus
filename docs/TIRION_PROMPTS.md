@@ -83,6 +83,7 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 75 | Register the Remotion root | built by Nemotron (c1a884a) |
 | 76 | Play each line's audio at its own time | built by Nemotron (698b89b) |
 | 77 | Card text size, Poppins, under 45 seconds | built by Nemotron (0105dd7); sample renders at 44.6 s |
+| 78 | Plain-language morning summary for Discord and email | built by Nemotron (0797814); 758 tests, Sonar gate green |
 
 ## Standing rules
 
