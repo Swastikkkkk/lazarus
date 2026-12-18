@@ -231,19 +231,13 @@ export async function postDiscordMessage(
   } else {
     body = JSON.stringify(message);
     headers["Content-Type"] = "application/json";
-    // If video was too large and we have a videoUrl, append it to content
-    if (videoPath && videoData && videoData.length > MAX_VIDEO_SIZE && message.embeds[0]) {
-      const videoUrl = (message as any).videoUrl; // not in type, but we can check options
-      // The videoUrl would come from the original options passed to buildDiscordMessage
-      // We can't access it here, so we rely on the caller to have included it in content
-    }
   }
 
   // Send with 429 retry
   let attempt = 0;
   while (true) {
     attempt++;
-    const requestHeaders = isMultipart ? { ...headers } : { ...headers };
+    const requestHeaders = { ...headers };
     // Don't set Content-Type for multipart — fetch sets it with boundary
     if (isMultipart) {
       delete requestHeaders["Content-Type"];
