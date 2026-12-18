@@ -161,6 +161,14 @@ jobs:
           # Two runners can write the same day's report, so each run keeps its own copy.
           mkdir -p "reports/${{ github.run_id }}"
           for f in reports/morning-*; do [ -f "$f" ] && mv "$f" "reports/${{ github.run_id }}/"; done
+          # The night's merges as a git bundle, so they can be pushed to the patient later
+          # even when this runner has no push credentials for it.
+          T=workspace/target; B="${{ inputs.target_branch }}"
+          if [ -d "$T/.git" ] && git -C "$T" rev-parse -q --verify "origin/$B" >/dev/null \
+             && [ "$(git -C "$T" rev-list --count "origin/$B..$B" 2>/dev/null || echo 0)" -gt 0 ]; then
+            git -C "$T" bundle create "$PWD/reports/${{ github.run_id }}/patient-$B.bundle" "origin/$B..$B" \
+              && git -C "$T" log --format='%h %s' "origin/$B..$B" > "reports/${{ github.run_id }}/patient-$B-commits.txt"
+          fi
           git add -A runs reports
           for s in "$NVIDIA_API_KEY" "$SONAR_TOKEN"; do
             s=$(printf '%s' "$s" | tr -d '[:space:]')
