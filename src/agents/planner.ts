@@ -132,10 +132,27 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
       ? `Upgrade ${fixName} in package.json to the newest version that clears ${listed}${more} (npm audit suggests ${fixVersion}, an older major, so do not downgrade)`
       : `Upgrade ${fixName} to ${fixVersion} in package.json, which clears ${listed}${more}`;
     const doneCondition = `npm audit reports no advisories for ${firstPkg}`;
-    const promptNote = packages.length > 1
-      ? `This job also clears advisories for: ${packages.slice(1).join(", ")}`
-      : undefined;
-    seeds.push({ concern: "security", title, doneCondition, promptNote });
+    // For a non-downgrade fix npm audit already names the exact upgrade: hand
+    // the Surgeon that one step so it does not research other versions. A
+    // downgrade group has to find a version itself, so it gets the lookup
+    // budget instead.
+    const promptLines: string[] = [];
+    if (isDowngrade) {
+      if (packages.length > 1) {
+        promptLines.push(`This job also clears advisories for: ${packages.slice(1).join(", ")}`);
+      }
+      promptLines.push(VERSION_LOOKUP_BUDGET);
+    } else {
+      promptLines.push(
+        `Set ${fixName} to ${fixVersion} in package.json exactly as npm audit suggests, install once, then check the done condition. Do not look up other versions with npm view unless that install fails.`,
+      );
+      if (packages.length > 1) {
+        promptLines.push(
+          "npm audit expects the other listed packages to clear with this upgrade. Do not chase them one by one; the job is done when the done condition holds.",
+        );
+      }
+    }
+    seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
   }
 
   // Emit solo packages (direct deps, no fixAvailable, or fixAvailable not an object)
@@ -162,6 +179,7 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
       concern: "security",
       title,
       doneCondition: `npm audit reports no advisories for ${name}`,
+      promptNote: VERSION_LOOKUP_BUDGET,
     });
   }
 
@@ -236,7 +254,7 @@ interface JobSeed {
   concern: Concern;
   title: string;
   doneCondition: string;
-  /** Extra line for the Surgeon's prompt (e.g. what an open issue says). */
+  /** Extra lines for the Surgeon's prompt (e.g. what an open issue says); several lines are joined with newlines. */
   promptNote?: string;
 }
 
@@ -262,14 +280,18 @@ function testsSeed(tests: VitalsTestResult): JobSeed {
  */
 export const PLAN_CONCERNS_ENV = "LAZARUS_PLAN_CONCERNS";
 
+/** The fast-path budget line for security jobs that must find a version themselves. */
+const VERSION_LOOKUP_BUDGET =
+  "Look up versions at most three times with npm view, then pick the newest version in the current major that clears the advisory.";
+
 /** Per-concern how-to for the Surgeon's prompt, written for an npm library. */
 const CONCERN_GUIDANCE: Record<Concern, string> = {
   build: "Keep the change minimal and covered by the existing tests.",
   tests:
     "Run the test command in LAZARUS_PATIENT_TEST_COMMAND when set (else npm test), fix the code or the test that is wrong, and do not delete or skip tests.",
   security:
-    "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test. If the package is not listed in package.json, upgrade its parent or add an npm overrides entry; never edit node_modules.",
-  deps: "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test.",
+    "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test. If the package is not listed in package.json, upgrade its parent or add an npm overrides entry; never edit node_modules. Install at most twice. Run npm audit once at the end to confirm, not after every step.",
+  deps: "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test. Install at most twice. Run npm audit once at the end to confirm, not after every step.",
   smells: "Keep the change minimal and covered by the existing tests.",
   bugs: "Keep the change minimal and covered by the existing tests.",
 };
@@ -289,6 +311,7 @@ function toJob(seed: JobSeed, index: number): Job {
   }
   lines.push(CONCERN_GUIDANCE[seed.concern]);
   lines.push("Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.");
+  lines.push("Aim to finish in under 10 minutes. Prefer the change the job title names over research.");
   lines.push("Change only what this job needs; leave the work on the branch for the Verifier.");
   lines.push(
     "Do not create files in the repository root, do not commit node_modules, coverage or .nyc_output, and stop as soon as the done condition holds.",

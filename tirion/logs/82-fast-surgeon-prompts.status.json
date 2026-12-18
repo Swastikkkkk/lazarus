@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/82-fast-surgeon-prompts.md",
+  "model": "qwen/qwen4-35b-a3b",
+  "started": "2026-12-18T15:43:51Z",
+  "finished": "2026-12-18T15:50:08Z",
+  "exit": 0,
+  "run_id": "50329060789"
+}

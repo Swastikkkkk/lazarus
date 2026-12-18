@@ -212,6 +212,9 @@ describe("planJobs", () => {
     const security = plan.jobs.find((j) => j.concern === "security");
     expect(security?.title).toBe("Upgrade lodash to clear its npm audit advisories");
     expect(security?.doneCondition).toBe("npm audit reports no advisories for lodash");
+    expect(security?.tirionPrompt).toContain(
+      "Look up versions at most three times with npm view, then pick the newest version in the current major that clears the advisory.",
+    );
   });
 
   it("security seed for transitive with fixAvailable object names parent upgrade", () => {
@@ -232,6 +235,9 @@ describe("planJobs", () => {
     const security = plan.jobs.find((j) => j.concern === "security");
     expect(security?.title).toBe("Add an npm overrides entry in package.json that pins browserify to the lowest version that clears the advisories, then install");
     expect(security?.doneCondition).toBe("npm audit reports no advisories for browserify");
+    expect(security?.tirionPrompt).toContain(
+      "Look up versions at most three times with npm view, then pick the newest version in the current major that clears the advisory.",
+    );
   });
 
   it("security seed for transitive with fixAvailable true suggests overrides", () => {
@@ -254,7 +260,14 @@ describe("planJobs", () => {
     expect(security).toHaveLength(1);
     expect(security[0].title).toBe("Upgrade karma to 6.4.4 in package.json, which clears pkg-a, pkg-b");
     expect(security[0].doneCondition).toBe("npm audit reports no advisories for pkg-a");
-    expect(security[0].tirionPrompt).toContain("This job also clears advisories for: pkg-b");
+    expect(security[0].tirionPrompt).toContain(
+      "Set karma to 6.4.4 in package.json exactly as npm audit suggests, install once, then check the done condition. " +
+        "Do not look up other versions with npm view unless that install fails.",
+    );
+    expect(security[0].tirionPrompt).toContain(
+      "npm audit expects the other listed packages to clear with this upgrade. Do not chase them one by one; the job is done when the done condition holds.",
+    );
+    expect(security[0].tirionPrompt).not.toContain("This job also clears advisories for");
   });
 
   it("six packages sharing one fix: title ends with 'and N more'", () => {
@@ -269,7 +282,14 @@ describe("planJobs", () => {
     expect(security).toHaveLength(1);
     expect(security[0].title).toBe("Upgrade lodash to 4.17.21 in package.json, which clears pkg-1, pkg-2, pkg-3, pkg-4, pkg-5 and 1 more");
     expect(security[0].doneCondition).toBe("npm audit reports no advisories for pkg-1");
-    expect(security[0].tirionPrompt).toContain("This job also clears advisories for: pkg-2, pkg-3, pkg-4, pkg-5, pkg-6");
+    expect(security[0].tirionPrompt).toContain(
+      "Set lodash to 4.17.21 in package.json exactly as npm audit suggests, install once, then check the done condition. " +
+        "Do not look up other versions with npm view unless that install fails.",
+    );
+    expect(security[0].tirionPrompt).toContain(
+      "npm audit expects the other listed packages to clear with this upgrade. Do not chase them one by one; the job is done when the done condition holds.",
+    );
+    expect(security[0].tirionPrompt).not.toContain("This job also clears advisories for");
   });
 
   it("transitive packages with different fixAvailable values stay separate jobs", () => {
@@ -287,6 +307,25 @@ describe("planJobs", () => {
     expect(security.map((j) => j.doneCondition)).toEqual([
       "npm audit reports no advisories for pkg-a",
       "npm audit reports no advisories for pkg-b",
+    ]);
+  });
+
+  it("keeps ids, titles and done conditions unchanged for the same vitals", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b", "left-pad"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false } },
+      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false } },
+      'left-pad': { isDirect: false, via: [], fixAvailable: false },
+    });
+    const plan = planJobs(vitals);
+
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J01", "J02"]);
+    expect(plan.jobs.map((job) => job.title)).toEqual([
+      "Upgrade karma to 6.4.4 in package.json, which clears pkg-a, pkg-b",
+      "Add an npm overrides entry in package.json that pins left-pad to the lowest version that clears the advisories, then install",
+    ]);
+    expect(plan.jobs.map((job) => job.doneCondition)).toEqual([
+      "npm audit reports no advisories for pkg-a",
+      "npm audit reports no advisories for left-pad",
     ]);
   });
 
@@ -341,6 +380,28 @@ describe("planJobs", () => {
       expect(job.tirionPrompt).toContain(
         "Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.",
       );
+    }
+  });
+
+  it("includes the time-budget line in every job prompt", () => {
+    const plan = planJobs(sickVitals(), ISSUES);
+    for (const job of plan.jobs) {
+      expect(job.tirionPrompt).toContain(
+        "Aim to finish in under 10 minutes. Prefer the change the job title names over research.",
+      );
+    }
+  });
+
+  it("caps installs and the final npm audit in the security and deps guidance", () => {
+    const plan = planJobs(sickVitals(), ISSUES);
+    const installLine = "Install at most twice. Run npm audit once at the end to confirm, not after every step.";
+
+    const security = plan.jobs.filter((job) => job.concern === "security");
+    const deps = plan.jobs.filter((job) => job.concern === "deps");
+    expect(security.length).toBeGreaterThan(0);
+    expect(deps.length).toBeGreaterThan(0);
+    for (const job of [...security, ...deps]) {
+      expect(job.tirionPrompt).toContain(installLine);
     }
   });
 
@@ -447,6 +508,9 @@ describe("downgrade fixAvailable handling", () => {
     expect(security[0].title).not.toContain("to 3.1.0 in package.json");
     expect(security[0].doneCondition).toBe("npm audit reports no advisories for pkg-a");
     expect(security[0].tirionPrompt).toContain("This job also clears advisories for: pkg-b");
+    expect(security[0].tirionPrompt).toContain(
+      "Look up versions at most three times with npm view, then pick the newest version in the current major that clears the advisory.",
+    );
   });
 
   it("solo transitive package with downgrade fix gets the 'do not downgrade' title", () => {
@@ -457,6 +521,9 @@ describe("downgrade fixAvailable handling", () => {
     const security = plan.jobs.find((j) => j.concern === "security");
     expect(security?.title).toBe("Upgrade browserify in package.json to the newest version that clears elliptic (npm audit suggests 16.0.0, an older major, so do not downgrade)");
     expect(security?.title).not.toContain("to 16.0.0 in package.json");
+    expect(security?.tirionPrompt).toContain(
+      "Look up versions at most three times with npm view, then pick the newest version in the current major that clears the advisory.",
+    );
   });
 
   it("normal fixAvailable (not a downgrade) keeps today's title", () => {
