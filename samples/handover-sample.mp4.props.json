@@ -88,31 +88,31 @@
       "sceneId": "title",
       "lineIndex": 0,
       "file": "title-0.wav",
-      "durationMs": 7616
+      "durationMs": 7686
     },
     {
       "sceneId": "vitals",
       "lineIndex": 0,
       "file": "vitals-0.wav",
-      "durationMs": 8754
+      "durationMs": 8766
     },
     {
       "sceneId": "merged",
       "lineIndex": 0,
       "file": "merged-0.wav",
-      "durationMs": 12446
+      "durationMs": 12423
     },
     {
       "sceneId": "attention",
       "lineIndex": 0,
       "file": "attention-0.wav",
-      "durationMs": 4342
+      "durationMs": 4307
     },
     {
       "sceneId": "attention",
       "lineIndex": 1,
       "file": "attention-1.wav",
-      "durationMs": 5503
+      "durationMs": 5538
     }
   ]
 }
