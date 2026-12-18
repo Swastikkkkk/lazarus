@@ -244,6 +244,52 @@ describe("planJobs", () => {
     expect(security?.doneCondition).toBe("npm audit reports no advisories for deep-package");
   });
 
+  it("groups transitive packages with the same fixAvailable into one job naming both packages", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false } },
+      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false } },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toBe("Upgrade karma to 6.4.4 in package.json, which clears pkg-a, pkg-b");
+    expect(security[0].doneCondition).toBe("npm audit reports no advisories for pkg-a");
+    expect(security[0].tirionPrompt).toContain("This job also clears advisories for: pkg-b");
+  });
+
+  it("six packages sharing one fix: title ends with 'and N more'", () => {
+    const packages = ["pkg-1", "pkg-2", "pkg-3", "pkg-4", "pkg-5", "pkg-6"];
+    const details: Record<string, { isDirect: boolean; via: string[]; fixAvailable: { name: string; version: string; isSemVerMajor: boolean } }> = {};
+    for (const pkg of packages) {
+      details[pkg] = { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false } };
+    }
+    const vitals = vitalsWithAuditDetails(packages, details);
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toBe("Upgrade lodash to 4.17.21 in package.json, which clears pkg-1, pkg-2, pkg-3, pkg-4, pkg-5 and 1 more");
+    expect(security[0].doneCondition).toBe("npm audit reports no advisories for pkg-1");
+    expect(security[0].tirionPrompt).toContain("This job also clears advisories for: pkg-2, pkg-3, pkg-4, pkg-5, pkg-6");
+  });
+
+  it("transitive packages with different fixAvailable values stay separate jobs", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b"], {
+      'pkg-a': { isDirect: false, via: ["parent-a"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false } },
+      'pkg-b': { isDirect: false, via: ["parent-b"], fixAvailable: { name: "karma", version: "6.4.5", isSemVerMajor: false } },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(2);
+    expect(security.map((j) => j.title)).toEqual([
+      "Upgrade karma to 6.4.4 in package.json, which clears pkg-a",
+      "Upgrade karma to 6.4.5 in package.json, which clears pkg-b",
+    ]);
+    expect(security.map((j) => j.doneCondition)).toEqual([
+      "npm audit reports no advisories for pkg-a",
+      "npm audit reports no advisories for pkg-b",
+    ]);
+  });
+
   it("writes a tirionPrompt that names the worktree, the done condition and per-concern guidance", () => {
     const plan = planJobs(sickVitals(), ISSUES);
 
