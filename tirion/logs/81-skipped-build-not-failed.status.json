@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/81-skipped-build-not-failed.md",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "started": "2026-12-18T15:37:29Z",
+  "finished": "2026-12-18T15:47:59Z",
+  "exit": 0,
+  "run_id": "50319663445"
+}

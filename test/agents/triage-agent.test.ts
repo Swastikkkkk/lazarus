@@ -118,12 +118,48 @@ describe("deterministicDiagnosis", () => {
     expect(diag.focus).toContain("build");
   });
 
+  it("does not report an install with a null exit code as failed when it is ok", () => {
+    const vitals = healthyVitals();
+    vitals.install = { command: "npm ci", exitCode: null, ok: true };
+    const diag = deterministicDiagnosis(vitals);
+    expect(diag.summary).toBe("All vitals are healthy.");
+    expect(diag.risks).toEqual([]);
+    expect(diag.focus).not.toContain("build");
+  });
+
+  it("reports the install failure exit code", () => {
+    const vitals = healthyVitals();
+    vitals.install = { command: "npm ci", exitCode: 2, ok: false };
+    const diag = deterministicDiagnosis(vitals);
+    expect(diag.summary).toContain("install failed");
+    expect(diag.risks).toContain("install failed: exit 2");
+    expect(diag.focus).toContain("build");
+  });
+
   it("reports build failure", () => {
     const vitals = healthyVitals();
     vitals.build = { command: "npm run build", exitCode: 1, ok: false };
     const diag = deterministicDiagnosis(vitals);
     expect(diag.summary).toContain("build failed");
     expect(diag.risks.some((r) => r.includes("build failed"))).toBe(true);
+    expect(diag.focus).toContain("build");
+  });
+
+  it("does not report a skipped build as failed", () => {
+    const vitals = healthyVitals();
+    vitals.build = { command: null, exitCode: null, ok: true, note: "no build script; build skipped" };
+    const diag = deterministicDiagnosis(vitals);
+    expect(diag.summary).toBe("All vitals are healthy.");
+    expect(diag.risks).toEqual([]);
+    expect(diag.focus).not.toContain("build");
+  });
+
+  it("reports the build failure exit code", () => {
+    const vitals = healthyVitals();
+    vitals.build = { command: "npm run build", exitCode: 2, ok: false };
+    const diag = deterministicDiagnosis(vitals);
+    expect(diag.summary).toContain("build failed");
+    expect(diag.risks).toContain("build failed: exit 2");
     expect(diag.focus).toContain("build");
   });
 

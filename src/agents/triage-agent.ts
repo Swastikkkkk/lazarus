@@ -206,14 +206,14 @@ export function deterministicDiagnosis(vitals: PatientVitals): TriageDiagnosis {
   const risks: string[] = [];
   const focus: Concern[] = [];
 
-  if (vitals.install.exitCode !== 0) {
+  if (vitals.install.ok === false) {
     const install = vitals.install as InstallResult;
-    risks.push(`install failed: ${install.ok === false ? `exit ${install.exitCode}` : "unknown"}`);
+    risks.push(`install failed: exit ${install.exitCode}`);
     focus.push("build");
   }
-  if (vitals.build.exitCode !== 0) {
+  if (vitals.build.ok === false) {
     const build = vitals.build as VitalsBuildResult;
-    risks.push(`build failed: ${build.ok === false ? `exit ${build.exitCode}` : "unknown"}`);
+    risks.push(`build failed: exit ${build.exitCode}`);
     focus.push("build");
   }
   if ((vitals.tests.failed ?? 0) > 0) {
@@ -244,8 +244,8 @@ export function deterministicDiagnosis(vitals: PatientVitals): TriageDiagnosis {
   const uniqueFocus = Array.from(new Set(focus));
 
   const parts: string[] = [];
-  if (vitals.install.exitCode !== 0) parts.push("install failed");
-  if (vitals.build.exitCode !== 0) parts.push("build failed");
+  if (vitals.install.ok === false) parts.push("install failed");
+  if (vitals.build.ok === false) parts.push("build failed");
   if ((vitals.tests.failed ?? 0) > 0) parts.push(`${vitals.tests.failed} tests failed`);
   if (critical > 0 || high > 0) parts.push("audit advisories");
   if (vitals.outdated.count > 0) parts.push(`${vitals.outdated.count} outdated`);
