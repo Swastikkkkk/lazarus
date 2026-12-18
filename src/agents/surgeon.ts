@@ -238,7 +238,7 @@ export function gitCommandEnv(home: string | undefined): NodeJS.ProcessEnv {
 
 /** Default git runner. Non-zero exits are returned for the caller to handle. */
 export function runGitCommand(args: readonly string[], cwd: string): Promise<GitOutcome> {
-  const env = gitCommandEnv(process.env.HOME);
+  const env: NodeJS.ProcessEnv = { ...gitCommandEnv(process.env.HOME), PATH: "/usr/bin:/bin" };
   return new Promise((resolve) => {
     const child = execFile(
       "git",
