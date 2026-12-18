@@ -52,6 +52,8 @@ export const Handover: React.FC<Props> = ({ script, audio }) => {
     attention: "ATTENTION",
   };
 
+  const isTitleCard = currentScene?.card.kind === "title" && lineIndex === null;
+
   return (
     <div
       style={{
@@ -156,7 +158,11 @@ export const Handover: React.FC<Props> = ({ script, audio }) => {
       )}
 
       {/* Portraits */}
-      <Portraits currentSpeaker={currentLine?.speaker || "triage"} />
+      <Portraits
+        currentSpeaker={currentLine?.speaker || "triage"}
+        isTitleCard={isTitleCard}
+        isEndCard={isEndCard}
+      />
 
       {/* Captions */}
       {currentLine && (
