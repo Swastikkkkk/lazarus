@@ -1,5 +1,5 @@
 import React from "react";
-import { Audio, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Audio, Sequence, staticFile, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { Props } from "./types";
 import { computeTimeline, getCurrentSceneAndLine } from "./timeline";
 import { Portraits } from "./Portraits";
@@ -201,12 +201,27 @@ export const Handover: React.FC<Props> = ({ script, audio }) => {
       )}
 
       {/* Audio */}
-      {audioEntry && lineIndex !== null && (
-        <Audio
-          src={`audio/${audioEntry.file}`}
-          startFrom={sceneTimelines[sceneIndex]?.lineEntries[lineIndex]?.startFrame ?? 0}
-          endAt={sceneTimelines[sceneIndex]?.lineEntries[lineIndex]?.endFrame ?? 0}
-        />
+      {sceneTimelines.flatMap((scene, sceneIndex) =>
+        scene.lineEntries
+          .filter((entry) =>
+            audio.some(
+              (a) => a.sceneId === script.scenes[sceneIndex].id && a.lineIndex === entry.lineIndex
+            )
+          )
+          .map((entry) => {
+            const audioEntry = audio.find(
+              (a) => a.sceneId === script.scenes[sceneIndex].id && a.lineIndex === entry.lineIndex
+            );
+            return (
+              <Sequence
+                key={`${sceneIndex}-${entry.lineIndex}`}
+                from={entry.startFrame}
+                durationInFrames={entry.endFrame - entry.startFrame}
+              >
+                <Audio src={staticFile(`audio/${audioEntry!.file}`)} />
+              </Sequence>
+            );
+          })
       )}
 
       {/* End Card */}

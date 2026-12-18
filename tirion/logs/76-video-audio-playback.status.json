@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/76-video-audio-playback.md",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-18T12:16:14Z",
+  "finished": "2026-12-18T12:21:27Z",
+  "exit": 0,
+  "run_id": "50293071718"
+}
