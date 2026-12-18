@@ -68,6 +68,8 @@ jobs:
       TIRION_PROVIDER_PROFILE: nvidia
       TIRION_BASE_MODEL: nvidia/nemotron-3-ultra-550b-a55b
       LAZARUS_WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # One id per workflow run: a rerun resumes the same night, a new run never reuses an old night's work.
+      LAZARUS_RUN_ID: night-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -108,6 +110,7 @@ jobs:
         run: |
           mkdir -p runs/state
           if [ -f runs/state/night.json ]; then mv runs/state/night.json "runs/state/night.before-${{ github.run_id }}.json"; fi
+          if [ -f runs/state/tirion-sessions.json ]; then mv runs/state/tirion-sessions.json "runs/state/tirion-sessions.before-${{ github.run_id }}.json"; fi
           rm -rf -- ./workspace
           echo "fresh night: old state set aside, lessons kept"
 
