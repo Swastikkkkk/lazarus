@@ -12,9 +12,12 @@ import {
   DEFAULT_SURGEON_FIRST_ANSWER_SECONDS,
   DEFAULT_SURGEON_QUICK_FAIL_SECONDS,
   DEFAULT_SURGEON_TIMEOUT_MINUTES,
+  ensureAnswerFile,
+  ensureTirionArtifacts,
   gitCommandEnv,
   looksLikeInputPrompt,
   prepareWorktree,
+  readRunOutcomeReason,
   readSurgeonFirstAnswerSeconds,
   readSurgeonModels,
   readSurgeonQuickFailSeconds,
@@ -22,6 +25,9 @@ import {
   runGitCommand,
   runSurgeon,
   runTirionCommand,
+  ranOutOfTime,
+  sanitizeReason,
+  tirionFailure,
   SURGEON_AUTHOR,
   TirionAnswerWatch,
   withStallGuard,
@@ -310,6 +316,113 @@ describe("surgeon timeout budget", () => {
         /LAZARUS_SURGEON_TIMEOUT_MINUTES must be a positive number/,
       );
     }
+  });
+});
+
+describe("sanitizeReason", () => {
+  it("replaces newlines with spaces", () => {
+    expect(sanitizeReason("line1\nline2\nline3")).toBe("line1 line2 line3");
+    expect(sanitizeReason("line1\r\nline2")).toBe("line1 line2");
+  });
+
+  it("replaces URLs with [link]", () => {
+    expect(sanitizeReason("See https://example.com for details")).toBe("See [link] for details");
+    expect(sanitizeReason("http://test.org and https://api.github.com")).toBe("[link] and [link]");
+  });
+
+  it("replaces keys and tokens with [hidden]", () => {
+    expect(sanitizeReason("nvapi-abc123")).toBe("[hidden]");
+    expect(sanitizeReason("ghp_abcdefghijklmnopqrstuvwxyz123456")).toBe("[hidden]");
+    expect(sanitizeReason("github_pat_abcdefghijklmnopqrstuvwxyz123456")).toBe("[hidden]");
+    expect(sanitizeReason("sk-abcdefghijklmnopqrstuvwxyz1234567890")).toBe("[hidden]");
+    expect(sanitizeReason("AKIAIOSFODNN7EXAMPLE")).toBe("[hidden]");
+    expect(sanitizeReason("a".repeat(32))).toBe("[hidden]");
+    expect(sanitizeReason("A".repeat(32))).toBe("[hidden]");
+    expect(sanitizeReason("0".repeat(32))).toBe("[hidden]");
+  });
+
+  it("truncates to 200 characters", () => {
+    const long = "_".repeat(250);
+    expect(sanitizeReason(long).length).toBe(200);
+  });
+
+  it("handles combined transformations", () => {
+    const input = "Error: nvapi-key123 at https://site.com\nSee details";
+    expect(sanitizeReason(input)).toBe("Error: [hidden] at [link] See details");
+  });
+});
+
+describe("ranOutOfTime", () => {
+  const BUDGET_MS = 1200 * 1000; // 1200 seconds = 20 minutes
+
+  it("returns true when timedOut flag is true", () => {
+    expect(ranOutOfTime(1, true, false, false, 1000, BUDGET_MS)).toBe(true);
+  });
+
+  it("returns false when exit code is 0", () => {
+    expect(ranOutOfTime(0, false, false, false, BUDGET_MS, BUDGET_MS)).toBe(false);
+  });
+
+  it("returns false when exit code is null", () => {
+    expect(ranOutOfTime(null, false, false, false, BUDGET_MS, BUDGET_MS)).toBe(false);
+  });
+
+  it("returns false when stalled is true", () => {
+    expect(ranOutOfTime(1, false, true, false, BUDGET_MS, BUDGET_MS)).toBe(false);
+  });
+
+  it("returns false when promptedForInput is true", () => {
+    expect(ranOutOfTime(1, false, false, true, BUDGET_MS, BUDGET_MS)).toBe(false);
+  });
+
+  it("returns true when duration >= 90% of budget (J03 case: 1201s of 1200s)", () => {
+    const duration = 1201 * 1000; // 1201 seconds
+    expect(ranOutOfTime(1, false, false, false, duration, BUDGET_MS)).toBe(true);
+  });
+
+  it("returns false when duration < 90% of budget (J01 case: 37s of 1200s)", () => {
+    const duration = 37 * 1000; // 37 seconds
+    expect(ranOutOfTime(1, false, false, false, duration, BUDGET_MS)).toBe(false);
+  });
+
+  it("returns true at exactly 90% of budget", () => {
+    const duration = Math.floor(BUDGET_MS * 0.9);
+    expect(ranOutOfTime(1, false, false, false, duration, BUDGET_MS)).toBe(true);
+  });
+
+  it("returns false just below 90% of budget", () => {
+    const duration = Math.floor(BUDGET_MS * 0.9) - 1;
+    expect(ranOutOfTime(1, false, false, false, duration, BUDGET_MS)).toBe(false);
+  });
+});
+
+describe("tirionFailure", () => {
+  it("returns timeout message when timedOut is true", () => {
+    expect(tirionFailure(1, true, false)).toBe("Tirion timed out");
+  });
+
+  it("returns interactive input message when prompted is true", () => {
+    expect(tirionFailure(1, false, true)).toBe("Tirion requested interactive input");
+  });
+
+  it("returns exit code message without reason when reason is undefined", () => {
+    expect(tirionFailure(2, false, false, undefined, undefined)).toBe("Tirion exited with code 2");
+  });
+
+  it("returns exit code message without reason when reason is null", () => {
+    expect(tirionFailure(2, false, false, undefined, null)).toBe("Tirion exited with code 2");
+  });
+
+  it("returns exit code message without reason when reason is empty string", () => {
+    expect(tirionFailure(2, false, false, undefined, "")).toBe("Tirion exited with code 2");
+  });
+
+  it("includes sanitized reason in error message", () => {
+    expect(tirionFailure(1, false, false, undefined, "api_error")).toBe("Tirion exited with code 1: api_error");
+  });
+
+  it("uses fallback when exit code is 0", () => {
+    expect(tirionFailure(0, false, false, "custom fallback")).toBe("custom fallback");
   });
 });
 
@@ -2172,5 +2285,69 @@ describe("execFile runners", () => {
     const failure = await runGitCommand(["not-a-real-git-subcommand"], tmpDir);
     expect(failure.exitCode).not.toBe(0);
     expect(failure.stderr).not.toBe("");
+  });
+});
+
+describe("utility functions", () => {
+  it("ensureTirionArtifacts creates directories and files", async () => {
+    const answerPath = path.join(tmpDir, "artifacts", "answer.md");
+    const jsonlPath = path.join(tmpDir, "artifacts", "output.jsonl");
+    await ensureTirionArtifacts(answerPath, jsonlPath);
+    const answerExists = await fs.access(answerPath).then(() => true).catch(() => false);
+    const jsonlExists = await fs.access(jsonlPath).then(() => true).catch(() => false);
+    expect(answerExists).toBe(true);
+    expect(jsonlExists).toBe(true);
+    const jsonlContent = await fs.readFile(jsonlPath, "utf8");
+    expect(jsonlContent).toBe("");
+  });
+
+  it("ensureAnswerFile writes content when file does not exist", async () => {
+    const answerPath = path.join(tmpDir, "artifacts", "answer2.md");
+    await ensureAnswerFile(answerPath, "custom answer");
+    const content = await fs.readFile(answerPath, "utf8");
+    expect(content).toBe("custom answer");
+  });
+
+  it("ensureAnswerFile does not overwrite existing file", async () => {
+    const answerPath = path.join(tmpDir, "artifacts", "answer3.md");
+    await fs.mkdir(path.dirname(answerPath), { recursive: true });
+    await fs.writeFile(answerPath, "existing", "utf8");
+    await ensureAnswerFile(answerPath, "new content");
+    const content = await fs.readFile(answerPath, "utf8");
+    expect(content).toBe("existing");
+  });
+
+  it("readRunOutcomeReason returns reason from jsonl", async () => {
+    const jsonlPath = path.join(tmpDir, "test.jsonl");
+    await fs.writeFile(jsonlPath, '{"type":"run_outcome","data":{"outcome":{"status":"incomplete","reason":"done_condition_met"}}}\n', "utf8");
+    const reason = await readRunOutcomeReason(jsonlPath);
+    expect(reason).toBe("done_condition_met");
+  });
+
+  it("readRunOutcomeReason returns last reason when multiple", async () => {
+    const jsonlPath = path.join(tmpDir, "test2.jsonl");
+    await fs.writeFile(jsonlPath, '{"type":"run_outcome","data":{"outcome":{"status":"incomplete","reason":"first"}}}\n{"type":"run_outcome","data":{"outcome":{"status":"incomplete","reason":"last"}}}\n', "utf8");
+    const reason = await readRunOutcomeReason(jsonlPath);
+    expect(reason).toBe("last");
+  });
+
+  it("readRunOutcomeReason returns null for missing file", async () => {
+    const jsonlPath = path.join(tmpDir, "nonexistent.jsonl");
+    const reason = await readRunOutcomeReason(jsonlPath);
+    expect(reason).toBeNull();
+  });
+
+  it("readRunOutcomeReason returns null for file without run_outcome", async () => {
+    const jsonlPath = path.join(tmpDir, "test3.jsonl");
+    await fs.writeFile(jsonlPath, '{"type":"summary","text":"working"}\n', "utf8");
+    const reason = await readRunOutcomeReason(jsonlPath);
+    expect(reason).toBeNull();
+  });
+
+  it("readRunOutcomeReason returns null for malformed jsonl", async () => {
+    const jsonlPath = path.join(tmpDir, "test4.jsonl");
+    await fs.writeFile(jsonlPath, "not valid json\n", "utf8");
+    const reason = await readRunOutcomeReason(jsonlPath);
+    expect(reason).toBeNull();
   });
 });

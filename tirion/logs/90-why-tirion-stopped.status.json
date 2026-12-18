@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/90-why-tirion-stopped.md",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-18T20:19:28Z",
+  "finished": "2026-12-18T20:29:47Z",
+  "exit": 0,
+  "run_id": "50380261157"
+}
