@@ -575,6 +575,9 @@ async function runAttempt(job: Job, attempt: number, context: NightContext): Pro
       checkpoints: context.checkpoints,
       gitRunner: context.gitRunner,
       attempt,
+      runsDir: context.logger.runsDir,
+      runId: context.checkpoints.runId,
+      targetBranch: context.config.targetBranch,
     });
   } catch (error) {
     return rejectAttempt(context, job, "verification", [describe(error)]);

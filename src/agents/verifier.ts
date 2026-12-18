@@ -26,6 +26,7 @@ import {
   checkFlakyOnBase,
   loadFlakyTests,
   saveFlakyTests,
+  shouldSkipBaseCheck,
 } from "./flaky-tests.js";
 
 /** The checkpoint namespace for verifier results. */
@@ -112,6 +113,8 @@ export interface VerifierOptions {
   runsDir?: string;
   /** Night run id (e.g., night-2026-12-19), used to scope flaky test memory. */
   runId?: string;
+  /** Target branch the job worktree was created from (for merge-base). */
+  targetBranch?: string;
 }
 
 export interface LcovCoverage {
@@ -280,14 +283,17 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   // After retry, if there are still new failures, check them against the base commit
   // to identify flaky tests (tests that fail on the untouched base code).
   let checkedOnBase = false;
-  if (newFailures.length > 0 && options.runsDir && options.runId) {
+  if (newFailures.length > 0 && options.runsDir && options.runId && options.targetBranch) {
     // Load previously remembered flaky test names for this night
     const rememberedFlaky = await loadFlakyTests(options.runsDir, options.runId);
     
     // Filter out names already known to be flaky
     const namesToCheck = newFailures.filter((name) => !rememberedFlaky.has(name));
     
-    if (namesToCheck.length > 0) {
+    // Skip base check if there are too many new failures (real breakage, not flakiness)
+    const skipBaseCheck = shouldSkipBaseCheck(namesToCheck.length);
+    
+    if (namesToCheck.length > 0 && !skipBaseCheck) {
       // Check the remaining names on the base commit
       const flakyMap = await checkFlakyOnBase(
         worktreePath,
@@ -296,6 +302,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
         runner,
         options.gitRunner ?? runGitCommand,
         env,
+        options.targetBranch,
         2, // maxRuns = 2
       );
       
@@ -329,11 +336,19 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
       }
       
       checkedOnBase = true;
+    } else if (skipBaseCheck) {
+      // Too many new failures - skip base check, keep today's verdict
+      await logger?.log({
+        agent: VERIFIER_AGENT,
+        event: "verifier.flaky_tests",
+        job: job.id,
+        detail: { names: namesToCheck, checkedOnBase: false, skipped: true, reason: "too_many_new_failures" },
+      });
     }
     
     // If all remaining new failures were already known flaky, log that too
     // Only clear newFailures if they were all known flaky (not just skipped)
-    if (!checkedOnBase && namesToCheck.length === 0 && newFailures.length > 0) {
+    if (!checkedOnBase && !skipBaseCheck && namesToCheck.length === 0 && newFailures.length > 0) {
       await logger?.log({
         agent: VERIFIER_AGENT,
         event: "verifier.flaky_tests",
