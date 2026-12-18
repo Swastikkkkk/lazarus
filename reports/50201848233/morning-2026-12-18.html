@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazarus chart — request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", Poppins, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-18T01:32:06.782Z</dd></div><div class="fact"><dt>Discharged</dt><dd>2026-12-18T01:53:34.823Z</dd></div><div class="fact"><dt>Hours on shift</dt><dd><a href="../../runs/2026-12-18T01-32-04Z.jsonl">0.4</a></dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="../../runs/2026-12-18T01-32-04Z.jsonl">0</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace trace_bb0cdf6e-fe0f-4d3f-9919-a48418f03524, path agent</dd></div><div class="fact"><dt>Chart source</dt><dd><code>/home/swast/actions-runner/_work/lazarus/lazarus/runs/2026-12-18T01-32-04Z.jsonl</code></dd></div></dl>
+</header>
+<section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
+<p class="attribution">(written by the model)</p>
+<p><strong>Headline:</strong> Quiet shift: 2 dependency upgrades merged (J03, J04), all quality gates green; J01 escalated to human after 2 failed surgeon attempts.</p>
+<strong>Notes:</strong>
+<ul>
+<li>J03 merged: karma-phantomjs-launcher -&gt; 0.2.3; clears extract-zip, form-data, qs, request, tough-cookie +1 more.</li>
+<li>J04 merged: taper -&gt; 0.4.0; clears minimist and uglify-js.</li>
+<li>J01: surgeon ended no_change twice; flagged needs_human at surgeon stage. No fix applied.</li>
+<li>Totals: 2 merged, 0 rejected, 1 needs_human; 0 restarts, ~0.4h on shift.</li>
+</ul>
+<strong>Next night:</strong>
+<ul>
+<li>Route J01 to a human reviewer in the morning for manual diagnosis.</li>
+<li>Watch follow-up PRs from J03/J04 upgrades for regressions at next gate run.</li>
+</ul></section>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="../../runs/2026-12-18T01-32-04Z.jsonl">passing</a></td><td><a href="../../runs/2026-12-18T01-32-04Z.jsonl">passing</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="../../runs/2026-12-18T01-32-04Z.jsonl">1476</a></td><td><a href="../../runs/2026-12-18T01-32-04Z.jsonl">1477</a></td><td><span class="arrow">↑</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">93.7%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">93.7%</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">3</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">3</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">30</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">30</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">22</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">22</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="../../runs/2026-12-18T01-32-04Z.jsonl">72</a></td><td><a href="../../runs/2026-12-18T01-32-04Z.jsonl">63</a></td><td><span class="arrow">↓</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="../../runs/2026-12-18T01-32-04Z.jsonl">17</a></td><td><a href="../../runs/2026-12-18T01-32-04Z.jsonl">19</a></td><td><span class="arrow">↑</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">01:32:06 night    night.started night opened for master
+01:32:06 triage   triage.step.started [triage] admission step install started
+01:32:41 triage   triage.step.finished [triage] admission step install done
+01:32:41 triage   triage.step.started [triage] admission step build started
+01:32:41 triage   triage.step.finished [triage] admission step build done
+01:32:41 triage   triage.step.started [triage] admission step tests started
+01:32:48 triage   triage.step.finished [triage] admission step tests done
+01:32:48 triage   triage.step.started [triage] admission step audit started
+01:32:57 triage   triage.step.finished [triage] admission step audit done
+01:32:57 triage   triage.step.started [triage] admission step outdated started
+01:32:58 triage   triage.step.finished [triage] admission step outdated done
+01:32:58 triage   triage.step.started [triage] admission step sonar started
+01:32:58 triage   triage.step.finished [triage] admission step sonar done
+01:32:58 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 35 failed, audit 72 findings, 17 outdated deps
+01:35:59 triage   triage.diagnosis {&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model diagnosis accepted&quot;,&quot;summary&quot;:&quot;Install passes but 35 of 1511 tests fail (https tunnel...
+01:39:31 planner  planner.lessons {&quot;count&quot;:2,&quot;demoted&quot;:[]}
+01:39:31 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;z-ai/glm-5.3-flash&quot;,&quot;droppedJobs&quot;:[],&quot;traceId&quot;...
+01:39:41 night    job.started [J01] started: Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more
+01:39:41 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+01:39:41 surgeon  surgeon.no_change [J01] {&quot;commitSha&quot;:null}
+01:39:41 night    job.rejected [J01] REJECTED at surgeon: Surgeon ended with status no_change
+01:39:41 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+01:39:41 surgeon  surgeon.no_change [J01] {&quot;commitSha&quot;:null}
+01:39:41 night    job.rejected [J01] REJECTED at surgeon: Surgeon ended with status no_change
+01:39:41 night    job.needs_human [J01] NEEDS HUMAN after 2 attempts: Surgeon ended with status no_change
+01:39:43 night    job.started [J03] started: Upgrade karma-phantomjs-launcher to 0.2.3 in package.json, which clears extract-zip, form-data, qs, request, tough-cookie and 1 more
+01:39:43 surgeon  surgeon.started [J03] worktree on branch lazarus/job-J03
+01:39:43 surgeon  surgeon.no_change [J03] {&quot;commitSha&quot;:null}
+01:39:43 night    job.rejected [J03] REJECTED at surgeon: Surgeon ended with status no_change
+01:39:43 surgeon  surgeon.started [J03] worktree on branch lazarus/job-J03
+01:45:42 surgeon  tirion.finished [J03] Tirion finished in 365s
+01:45:42 surgeon  surgeon.committed [J03] {&quot;commitSha&quot;:&quot;fec3eeba0638c5ea04ff614faf244c73a6358b3b&quot;}
+01:45:51 verifier verifier.tests.retry [J03] {&quot;firstRunFailed&quot;:36,&quot;newFailures&quot;:1}
+01:45:57 verifier verifier.tests.retry [J03] {&quot;secondRunFailed&quot;:34,&quot;newFailures&quot;:0}
+01:45:58 verifier tests.result [J03] tests passed: 1477 passed, 34 failed, coverage 96.91%
+01:46:45 gate     gate.result [J03] quality gate OK
+01:46:45 merge    job.merged [J03] merged as fec3eeba06
+01:46:47 night    job.started [J04] started: Upgrade taper to 0.4.0 in package.json, which clears minimist, uglify-js
+01:46:47 surgeon  surgeon.started [J04] worktree on branch lazarus/job-J04
+01:52:20 surgeon  tirion.finished [J04] Tirion finished in 338s
+01:52:20 surgeon  surgeon.committed [J04] {&quot;commitSha&quot;:&quot;6f918758d5121f226508eba35ce8850ff5492bd4&quot;}
+01:52:34 verifier tests.result [J04] tests passed: 1477 passed, 34 failed, coverage 96.91%
+01:53:20 gate     gate.result [J04] quality gate OK
+01:53:20 merge    job.merged [J04] merged as 6f918758d5
+01:53:20 triage   triage.step.started [triage] admission step install started
+01:53:21 triage   triage.step.finished [triage] admission step install done
+01:53:21 triage   triage.step.started [triage] admission step build started
+01:53:21 triage   triage.step.finished [triage] admission step build done
+01:53:21 triage   triage.step.started [triage] admission step tests started
+01:53:32 triage   triage.step.finished [triage] admission step tests done
+01:53:32 triage   triage.step.started [triage] admission step audit started
+01:53:33 triage   triage.step.finished [triage] admission step audit done
+01:53:33 triage   triage.step.started [triage] admission step outdated started
+01:53:34 triage   triage.step.finished [triage] admission step outdated done
+01:53:34 triage   triage.step.started [triage] admission step sonar started
+01:53:34 triage   triage.step.finished [triage] admission step sonar done
+01:53:34 triage   triage.vitals [triage] vitals recorded: build passing, tests 1477 passed / 34 failed, audit 63 findings, 19 outdated deps
+01:53:34 triage   triage.vitals [triage-after] vitals recorded: build passing, tests 1477 passed / 34 failed, audit 63 findings, 19 outdated deps
+01:53:34 night    night.finished night closed: NIGHT_MAX_JOBS, 2 merged, 1 needs-human</pre></section>
+<section class="block"><h2>Treatment log</h2><ul><li><span class="treatment-title">J03 Upgrade karma-phantomjs-launcher to 0.2.3 in package.json, which clears extract-zip, form-data, qs, request, tough-cookie and 1 more</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/fec3eeba0638c5ea04ff614faf244c73a6358b3b">fec3eeba06</a> <span class="commit-message">merge job J03: Upgrade karma-phantomjs-launcher to 0.2.3 in package.json, which clears extract-zip, form-data, qs, request, tough-cookie and 1 more (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_9b086151-a3c2-4e1c-b138-c4f7ffe1a6e2, trace_24322495-7d04-412e-bd74-5870059bcdf0
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J04 Upgrade taper to 0.4.0 in package.json, which clears minimist, uglify-js</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/6f918758d5121f226508eba35ce8850ff5492bd4">6f918758d5</a> <span class="commit-message">merge job J04: Upgrade taper to 0.4.0 in package.json, which clears minimist, uglify-js (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_6218925e-fa9f-4d38-97ef-d4ef3d148d10, trace_76b07089-dbc8-4db0-9679-4d4cb3303f67
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li></ul></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">rejected fix</span> J01 was rejected at surgeon (after 2 attempts): Surgeon ended with status no_change</li>
+<li><span class="kind">rejected fix</span> J03 was rejected at surgeon: Surgeon ended with status no_change</li>
+<li><span class="kind">needs a human</span> J01 needs a human after 2 attempts: Surgeon ended with status no_change</li></ul></section>
+</main>
+</body>
+</html>
