@@ -64,6 +64,7 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 56 | Sonar sources and tests scope from LAZARUS_SONAR_SOURCES and LAZARUS_SONAR_TESTS, job and restore scans | built by Nemotron (93b7eb7), 597 tests |
 | 57 | Planner ignores npm audit fixes that would downgrade a package | built by Nemotron (35020b9), 619 tests |
 | 58 | Omega Planner retries once on LAZARUS_AGENT_FALLBACK_MODEL when its model stalls | built by Nemotron (2778003), 603 tests |
+| 59 | Git never waits for input (GIT_TERMINAL_PROMPT=0, 10 min timeout) | built by Nemotron (a63273a), 621 tests |
 
 ## Standing rules
 
