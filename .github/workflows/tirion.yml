@@ -51,11 +51,12 @@ jobs:
           name=$(basename "$f" .md)
           echo "file=$f" >> "$GITHUB_OUTPUT"
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          # A queued run checks out the commit that queued it. Start from the latest main
-          # instead, so this prompt builds on every run that finished while it waited.
-          git fetch -q origin main
-          git checkout -q -B main origin/main
-          test -f "$f" || { echo "prompt file missing on latest main"; exit 1; }
+          # A queued run checks out the commit that queued it. Start from the latest commit of
+          # this branch instead, so this prompt builds on every run that finished while it waited.
+          REF="${{ github.ref_name }}"
+          git fetch -q origin "$REF"
+          git checkout -q -B "$REF" "origin/$REF"
+          test -f "$f" || { echo "prompt file missing on latest $REF"; exit 1; }
           mkdir -p tirion/logs
 
       - name: Pick a model that answers
@@ -144,14 +145,16 @@ jobs:
           fi
           git -c user.name="Tirion (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "tirion: $NAME" || { echo "nothing to commit"; exit 0; }
-          if git pull -q --rebase origin main; then
-            git push -q origin HEAD:main
-            gh workflow run ci.yml --ref main || echo "::warning::could not start CI"
+          # Commit back to the branch this run was started on (main unless dispatched on another branch).
+          REF="${{ github.ref_name }}"
+          if git pull -q --rebase origin "$REF"; then
+            git push -q origin "HEAD:$REF"
+            gh workflow run ci.yml --ref "$REF" || echo "::warning::could not start CI"
           else
             # Keep Tirion's work on a branch rather than losing it to a conflict.
             git rebase --abort || true
             branch="tirion/$NAME-${{ github.run_id }}"
             git push -q origin "HEAD:refs/heads/$branch"
-            echo "::error::rebase onto main failed; Tirion's work is on branch $branch"
+            echo "::error::rebase onto $REF failed; Tirion's work is on branch $branch"
             exit 1
           fi
