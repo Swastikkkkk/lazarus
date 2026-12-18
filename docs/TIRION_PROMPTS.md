@@ -86,6 +86,11 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 78 | Plain-language morning summary for Discord and email | built by Nemotron (0797814); 758 tests, Sonar gate green |
 | 79 | Keep finished work when Tirion ends incomplete; shorter Surgeon steps | built by Nemotron (0c040f9); 765 tests |
 | 80 | Read the real run_outcome reason from Tirion logs | built by Qwen (7f5bf46); 766 tests |
+| 81 | A skipped install or build is not a failure in triage | built by MiniMax (f847a80) |
+| 82 | Short Surgeon prompts: set the version npm audit suggests, install once | built by Qwen (3956779); 779 tests |
+| 83 | The night stops starting jobs when the time left is too short | built by Nemotron (be1e869); 772 tests |
+| 84 | Honest plain morning summary with no repeats | built by Qwen (25e7ba0); 798 tests |
+| 85 | Switch the Surgeon's model the moment it goes silent | built by Qwen (32dd82b); 827 tests, lines 96.05% |
 
 ## Standing rules
 
