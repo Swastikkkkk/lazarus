@@ -1701,3 +1701,412 @@ describe("verifyJob name-based baseline comparison", () => {
     expect(result.newFailures).toEqual(["Module B > should work"]);
   });
 });
+
+// -- Additional verifyJob branches for coverage -----------------------------------
+
+describe("verifyJob additional coverage branches", () => {
+  it("handles build command failing to start (exitCode null) with stderr", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const runner = vi.fn(async (file, args) => {
+      const key = [file, ...args].join(" ");
+      if (key === "npm run build") {
+        throw new Error("ENOENT: command not found");
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner: fakeGitRunner(),
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.build.exitCode).toBeNull();
+    expect(result.reasons.some((r) => r.includes("failed to start") && r.includes("ENOENT"))).toBe(true);
+  });
+
+  it("handles build command failing to start (exitCode null) with empty stderr -> unknown error", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const runner = vi.fn(async (file, args) => {
+      const key = [file, ...args].join(" ");
+      if (key === "npm run build") {
+        throw new Error("");
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner: fakeGitRunner(),
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.build.exitCode).toBeNull();
+    expect(result.reasons.some((r) => r.includes("failed to start") && r.includes("unknown error"))).toBe(true);
+  });
+
+  it("handles test command exiting non-zero with no test counts", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const runner = fakeRunner({
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 1, stdout: "some error output", stderr: "" },
+    });
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner: fakeGitRunner(),
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.reasons.some((r) => r.includes("reported no test counts"))).toBe(true);
+  });
+
+  it("handles policy check when git ls-tree fails", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "diff" && args[1] === "HEAD~1" && args[2] === "HEAD") {
+        return { exitCode: 0, stdout: "+export function foo(): number { return 1; }", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "HEAD~1" && args[3] === "HEAD") {
+        return { exitCode: 0, stdout: "M\tsrc/example.ts", stderr: "" };
+      }
+      if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only") {
+        return { exitCode: 1, stdout: "", stderr: "fatal: not a git repository" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.policy.every((p) => !p.ok && p.detail === "git ls-tree failed")).toBe(true);
+    expect(result.reasons).toEqual(["git ls-tree failed"]);
+  });
+
+  it("handles policy check when git diff fails", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "diff" && args[1] === "HEAD~1" && args[2] === "HEAD") {
+        return { exitCode: 1, stdout: "", stderr: "fatal: bad revision" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.policy.every((p) => !p.ok && p.detail === "git diff failed")).toBe(true);
+    expect(result.reasons).toEqual(["git diff failed"]);
+  });
+
+  it("handles policy rule failures with policy:<rule>: <detail> format", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    // Create a diff that triggers a policy failure (e.g., adding a suppression)
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "diff" && args[1] === "HEAD~1" && args[2] === "HEAD") {
+        return { exitCode: 0, stdout: "+// @ts-ignore\n+export function foo(): number { return 1; }", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "HEAD~1" && args[3] === "HEAD") {
+        return { exitCode: 0, stdout: "M\tsrc/example.ts", stderr: "" };
+      }
+      if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only") {
+        return { exitCode: 0, stdout: "src/example.ts\npackage.json\n", stderr: "" };
+      }
+      if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
+        return { exitCode: 0, stdout: "feat: add foo function", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("failed");
+    const failedRules = result.policy.filter((p) => !p.ok);
+    expect(failedRules.length).toBeGreaterThan(0);
+    for (const rule of failedRules) {
+      expect(result.reasons.some((r) => r === `policy:${rule.rule}: ${rule.detail}`)).toBe(true);
+    }
+  });
+});
+
+// -- parseNameStatus coverage (tested via verifyJob with different git diff outputs) ----
+
+describe("verifyJob changed-file parsing", () => {
+  it("parses added files (status A) in git diff", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "diff" && args[1] === "HEAD~1" && args[2] === "HEAD") {
+        return { exitCode: 0, stdout: "+export function foo(): number { return 1; }", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "HEAD~1" && args[3] === "HEAD") {
+        return { exitCode: 0, stdout: "A\tsrc/new-file.ts", stderr: "" };
+      }
+      if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only") {
+        return { exitCode: 0, stdout: "src/example.ts\npackage.json\nsrc/new-file.ts\n", stderr: "" };
+      }
+      if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
+        return { exitCode: 0, stdout: "feat: add foo function", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: { ...NIGHT_ENV, LAZARUS_ALLOWED_PATHS: "src/" },
+    });
+
+    expect(result.status).toBe("passed");
+    // The changed files are used in policy check - if they were parsed wrong, policy might fail
+  });
+
+  it("parses deleted files (status D) in git diff", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "diff" && args[1] === "HEAD~1" && args[2] === "HEAD") {
+        return { exitCode: 0, stdout: "-export function old(): number { return 1; }", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "HEAD~1" && args[3] === "HEAD") {
+        return { exitCode: 0, stdout: "D\tsrc/old-file.ts", stderr: "" };
+      }
+      if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only") {
+        return { exitCode: 0, stdout: "src/example.ts\npackage.json\nsrc/old-file.ts\n", stderr: "" };
+      }
+      if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
+        return { exitCode: 0, stdout: "feat: remove old function", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: { ...NIGHT_ENV, LAZARUS_ALLOWED_PATHS: "src/" },
+    });
+
+    expect(result.status).toBe("passed");
+  });
+
+  it("handles unknown status codes in git diff (default case)", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "diff" && args[1] === "HEAD~1" && args[2] === "HEAD") {
+        return { exitCode: 0, stdout: "+export function foo(): number { return 1; }", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "HEAD~1" && args[3] === "HEAD") {
+        return { exitCode: 0, stdout: "X\tsrc/unknown-status.ts", stderr: "" };
+      }
+      if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only") {
+        return { exitCode: 0, stdout: "src/example.ts\npackage.json\n", stderr: "" };
+      }
+      if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
+        return { exitCode: 0, stdout: "feat: add foo function", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: { ...NIGHT_ENV, LAZARUS_ALLOWED_PATHS: "src/" },
+    });
+
+    expect(result.status).toBe("passed");
+  });
+});
+
+// -- parseLcovCoverage and helpers additional coverage --------------------------
+
+describe("parseLcovCoverage additional helpers coverage", () => {
+  it("handles report with no LF lines found", () => {
+    const report = `TN:
+SF:src/file.ts
+LH:50
+end_of_record
+`;
+    const result = parseLcovCoverage(report);
+    expect(result.linesFound).toBe(0);
+    expect(result.linesHit).toBe(50);
+    expect(result.percentage).toBe(0);
+  });
+
+  it("handles report with malformed LF/LH numbers (non-numeric)", () => {
+    const report = `TN:
+SF:src/file.ts
+LF:abc
+LH:xyz
+end_of_record
+`;
+    const result = parseLcovCoverage(report);
+    expect(result.linesFound).toBe(0); // NaN becomes 0
+    expect(result.linesHit).toBe(0);
+    expect(result.percentage).toBe(0);
+  });
+
+  it("handles empty report string", () => {
+    const result = parseLcovCoverage("");
+    expect(result.linesFound).toBe(0);
+    expect(result.linesHit).toBe(0);
+    expect(result.percentage).toBe(0);
+  });
+
+  it("handles report with only whitespace", () => {
+    const result = parseLcovCoverage("   \n\t\n");
+    expect(result.linesFound).toBe(0);
+    expect(result.linesHit).toBe(0);
+    expect(result.percentage).toBe(0);
+  });
+});
+
+// -- SonarQube done condition coverage (tests sonarMetricKey mapping) ------------
+
+describe("checkDoneCondition SonarQube metric mapping", () => {
+  let baseContext: DoneConditionContext;
+
+  beforeEach(() => {
+    baseContext = {
+      build: { command: "npm run build", exitCode: 0, ok: true },
+      tests: { command: "npm test -- --coverage", exitCode: 0, passed: 5, failed: 0, coverage: 80 },
+      worktreePath: "/fake/worktree",
+      runner: fakeRunner({}),
+      env: NIGHT_ENV,
+    };
+  });
+
+  it("handles SonarQube condition with 'vulnerabilities' metric", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "SonarQube reports 0 vulnerabilities for the patient project" };
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ component: { measures: [{ metric: "vulnerabilities", value: "0" }] } }), { status: 200 }));
+    const context: DoneConditionContext = { ...baseContext, sonar: { fetchImpl } };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(true);
+  });
+
+  it("handles SonarQube condition with 'code smells' metric", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "SonarQube reports 0 code smells for the patient project" };
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ component: { measures: [{ metric: "code_smells", value: "0" }] } }), { status: 200 }));
+    const context: DoneConditionContext = { ...baseContext, sonar: { fetchImpl } };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(true);
+  });
+
+  it("handles SonarQube condition with 'security hotspots' metric", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "SonarQube reports 0 security hotspots for the patient project" };
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ component: { measures: [{ metric: "security_hotspots", value: "0" }] } }), { status: 200 }));
+    const context: DoneConditionContext = { ...baseContext, sonar: { fetchImpl } };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(true);
+  });
+
+  it("fails SonarQube condition with unknown metric label", async () => {
+    const job: Job = { ...SAMPLE_JOB, doneCondition: "SonarQube reports 0 unknown for the patient project" };
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ component: { measures: [] } }), { status: 200 }));
+    const context: DoneConditionContext = { ...baseContext, sonar: { fetchImpl } };
+    const result = await checkDoneCondition(job, context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("SonarQube did not report unknown");
+  });
+});
+
+// -- readBaselineFailedNames and findCheckpoint with undefined checkpoints ------
+
+describe("verifyJob with undefined checkpoints", () => {
+  it("handles undefined checkpoints gracefully", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const runner = fakeRunner(PASSING_RESPONSES);
+    const gitRunner = fakeGitRunner();
+
+    const result = await verifyJob({
+      job: { ...SAMPLE_JOB, doneCondition: "npm test exits 0 and reports 5 passing and 0 failing" },
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner,
+      logger: undefined,
+      checkpoints: undefined,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("passed");
+    expect(result.baselineFailed).toBeNull();
+    expect(result.baselineFailedNames).toBeNull();
+  });
+});
