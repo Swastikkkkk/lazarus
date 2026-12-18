@@ -76,6 +76,8 @@ jobs:
       LAZARUS_WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       # One id per workflow run: a rerun resumes the same night, a new run never reuses an old night's work.
       LAZARUS_RUN_ID: night-${{ github.run_id }}
+      # The Omega Planner tries this model once when its first model stalls or fails.
+      LAZARUS_AGENT_FALLBACK_MODEL: nvidia/nemotron-3-ultra-550b-a55b
     steps:
       - uses: actions/checkout@v4
         with:

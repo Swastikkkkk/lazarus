@@ -62,6 +62,8 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 54 | Dependency version lines pass the policy's config block check | built by Nemotron (83f28af), 587 tests |
 | 55 | No dashes in the Nurse's model note | built by Nemotron (b34ed6f), 590 tests |
 | 56 | Sonar sources and tests scope from LAZARUS_SONAR_SOURCES and LAZARUS_SONAR_TESTS, job and restore scans | built by Nemotron (93b7eb7), 597 tests |
+| 57 | Planner ignores npm audit fixes that would downgrade a package | pending |
+| 58 | Omega Planner retries once on LAZARUS_AGENT_FALLBACK_MODEL when its model stalls | built by Nemotron (2778003), 603 tests |
 
 ## Standing rules
 
