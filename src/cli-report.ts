@@ -8,7 +8,10 @@
 
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { promises as fs } from "node:fs";
 import { writeMorningReport, type MorningOptions, type MorningResult } from "./nurse/morning.js";
+import { buildPlainSummary, summaryDiscordMessage } from "./handover/summary.js";
+import { postDiscordMessage } from "./handover/discord.js";
 
 interface Output {
   write(text: string): unknown;
@@ -39,9 +42,37 @@ export async function runReportCli(options: ReportCliOptions = {}, args: readonl
         ? { runStamp: options.runStamp ?? positional }
         : {}),
     });
+
+    // Build plain summary
+    const env = options.env ?? process.env;
+    const nurseHeadline = morning.nurse.note.headline ?? undefined;
+    const reportUrl = env.LAZARUS_REPORT_URL?.trim() || undefined;
+    const runUrl = env.LAZARUS_WORKFLOW_RUN_URL?.trim() || undefined;
+    const repoUrl = env.TARGET_REPO_URL?.trim() || undefined;
+
+    const summary = buildPlainSummary(morning.model, { nurseHeadline, reportUrl, repoUrl, runUrl });
+
+    // Write summary text file next to markdown report
+    const summaryPath = morning.markdownPath.replace(/\.md$/, ".txt");
+    await fs.writeFile(summaryPath, summary.text, "utf8");
+
     stdout.write(`Morning report for run ${morning.runStamp} written:\n`);
     stdout.write(`  ${morning.markdownPath}\n`);
     stdout.write(`  ${morning.htmlPath}\n`);
+    stdout.write(`  ${summaryPath}\n`);
+
+    // Post to Discord if configured
+    const discordResult = await postDiscordMessage({
+      message: summaryDiscordMessage(summary),
+      env,
+    });
+
+    if (discordResult.posted) {
+      stdout.write(`Discord: posted\n`);
+    } else {
+      stdout.write(`Discord: not posted (${discordResult.reason})\n`);
+    }
+
     return 0;
   } catch (error) {
     stderr.write(`Lazarus report failed: ${error instanceof Error ? error.message : String(error)}\n`);
