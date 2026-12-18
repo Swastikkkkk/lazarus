@@ -66,7 +66,7 @@ jobs:
       SONAR_PROJECT_KEY_PATIENT: ${{ inputs.sonar_project_key }}
       TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
       TIRION_PROVIDER_PROFILE: nvidia
-      TIRION_BASE_MODEL: z-ai/glm-5.3-flash
+      TIRION_BASE_MODEL: nvidia/nemotron-3-ultra-550b-a55b
       LAZARUS_WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
@@ -131,7 +131,13 @@ jobs:
 
       - name: Morning report
         if: always()
-        run: npm run report || echo "::warning::morning report failed"
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          # The Nurse writes its note with the model; without the key it falls back to a plain note.
+          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
+          npm run report || echo "::warning::morning report failed"
 
       - name: Commit the night's logs
         if: always()
