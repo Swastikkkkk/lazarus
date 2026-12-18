@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/91-unreadable-failures.md",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-18T20:40:06Z",
+  "finished": "2026-12-18T20:57:44Z",
+  "exit": 0,
+  "run_id": "50383342165"
+}
