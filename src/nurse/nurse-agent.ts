@@ -93,6 +93,7 @@ const NURSE_SYSTEM_PROMPT = [
   "Return only JSON with fields: headline (≤140 chars), notes (≤5 items, each ≤200 chars), nextNight (≤3 items, each ≤160 chars).",
   "Every job id you mention must exist in the night's jobs; otherwise the note is rejected.",
   "No prose outside the JSON. Wrap the JSON in a markdown code fence if you like.",
+  "Write plain sentences. Never use em dashes or en dashes.",
 ].join("\n");
 
 /** The read-only tool's name. */
@@ -402,7 +403,7 @@ async function runWithRunner(
     return fallback(model, validation.reason ?? "note validation failed");
   }
 
-  const note = parsed as NurseNote;
+  const note = cleanNurseNote(parsed as NurseNote);
   await logger?.log({
     agent: NURSE_AGENT_ID,
     event: "nurse.path",
@@ -410,6 +411,20 @@ async function runWithRunner(
   });
 
   return { note, path: "agent", reason: "model note accepted", traceId };
+
+/** Cleans dash characters from a nurse note after validation. */
+function cleanNurseNote(note: NurseNote): NurseNote {
+  const clean = (s: string): string =>
+    s
+      .replace(/ — /g, ", ")
+      .replace(/ – /g, ", ")
+      .replace(/[—–]/g, "-");
+  return {
+    headline: clean(note.headline),
+    notes: note.notes.map(clean),
+    nextNight: note.nextNight.map(clean),
+  };
+}
 }
 
 export function buildFallbackNote(model: MorningModel): NurseNote {

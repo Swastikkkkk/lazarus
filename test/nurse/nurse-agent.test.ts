@@ -202,6 +202,32 @@ describe("runNurseAgent", () => {
     const result = await runNurseAgent(MODEL, { runAgent: mockRunner, fetch: customFetch as typeof fetch });
     expect(result.path).toBe("agent");
   });
+
+  it("cleans em dashes with spaces to commas in headline, notes, and nextNight", async () => {
+    const noteWithEmDash: NurseNote = {
+      headline: "J02: needs_human — no change",
+      notes: ["J02 failed — tests broken"],
+      nextNight: ["Investigate — fix it"],
+    };
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner(noteWithEmDash) });
+    expect(result.path).toBe("agent");
+    expect(result.note.headline).toBe("J02: needs_human, no change");
+    expect(result.note.notes[0]).toBe("J02 failed, tests broken");
+    expect(result.note.nextNight[0]).toBe("Investigate, fix it");
+  });
+
+  it("cleans bare em dashes and en dashes to hyphens", async () => {
+    const noteWithBareDash: NurseNote = {
+      headline: "a—b",
+      notes: ["x–y"],
+      nextNight: ["p—q–r"],
+    };
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner(noteWithBareDash) });
+    expect(result.path).toBe("agent");
+    expect(result.note.headline).toBe("a-b");
+    expect(result.note.notes[0]).toBe("x-y");
+    expect(result.note.nextNight[0]).toBe("p-q-r");
+  });
 });
 
 describe("buildFallbackNote", () => {
@@ -212,6 +238,12 @@ describe("buildFallbackNote", () => {
     expect(note.headline).toContain("need a human");
     expect(note.notes.length).toBeLessThanOrEqual(5);
     expect(note.nextNight.length).toBeLessThanOrEqual(3);
+  });
+
+  it("fallback note contains no em dash or en dash characters", () => {
+    const note = buildFallbackNote(MODEL);
+    const allText = [note.headline, ...note.notes, ...note.nextNight].join(" ");
+    expect(allText).not.toMatch(/[—–]/);
   });
 
   it("counts a job with two rejected attempts then needs_human once as needs_human, not rejected", async () => {
