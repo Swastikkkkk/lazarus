@@ -8,6 +8,7 @@ import { latestRunStamp, reportDate, writeMorningReport } from "../../src/nurse/
 import { runReportCli } from "../../src/cli-report.js";
 import { parseNightEvents } from "../../src/nurse/events.js";
 import { line, NIGHT_START, nightJsonl, nurseEnv, sessionStoreJson } from "./fixtures.js";
+import { toRelativeLink } from "../../src/nurse/markdown.js";
 
 let tmpDir: string;
 let oldOmegaHome: string | undefined;
@@ -343,5 +344,29 @@ describe("the report command", () => {
     expect(report).toContain("| Metric | Status | Actual Value | Error Threshold |");
     expect(report).toContain("| Coverage on New Code | OK | 83.3 | 80.0 |");
     expect(report).toContain("| Bugs on New Code | OK | 0 | 0 |");
+  });
+});
+
+describe("toRelativeLink", () => {
+  it("converts absolute path under cwd to ../../ relative link", () => {
+    const abs = path.join(process.cwd(), "runs", "x.jsonl");
+    expect(toRelativeLink(abs)).toBe("../../runs/x.jsonl");
+  });
+
+  it("returns null for path outside cwd (temp dir)", () => {
+    const abs = path.join(os.tmpdir(), "x.jsonl");
+    expect(toRelativeLink(abs)).toBeNull();
+  });
+
+  it("adds ../../ prefix to relative path", () => {
+    expect(toRelativeLink("runs/x.jsonl")).toBe("../../runs/x.jsonl");
+  });
+
+  it("returns https URL unchanged", () => {
+    expect(toRelativeLink("https://example.com/file.jsonl")).toBe("https://example.com/file.jsonl");
+  });
+
+  it("returns null unchanged", () => {
+    expect(toRelativeLink(null)).toBeNull();
   });
 });

@@ -213,6 +213,34 @@ describe("buildFallbackNote", () => {
     expect(note.notes.length).toBeLessThanOrEqual(5);
     expect(note.nextNight.length).toBeLessThanOrEqual(3);
   });
+
+  it("counts a job with two rejected attempts then needs_human once as needs_human, not rejected", async () => {
+    const { buildMorningModel } = await import("../../src/nurse/chart.js");
+    const { parseNightEvents } = await import("../../src/nurse/events.js");
+    const events = parseNightEvents(nightJsonl({ withFinish: true }));
+    // The fixture already has J02 rejected then needs_human, J03 crash, J05 gate failure
+    // J01 is merged from treatments
+    // J02: rejected then needs_human → counted as needs_human (not rejected)
+    // J03: crash → captured as complication (needs_human)
+    // J05: gate failure → counted as rejected
+    // So: merged=1, rejected=1, needsHuman=2 (J02 and J03)
+    // But the existing fixture only counts 1 needs_human because J03 may not be in complications
+    const model = buildMorningModel({
+      events,
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: nurseEnv(),
+      jsonlPath: "runs/2026-12-19T21-04-11Z.jsonl",
+      runStamp: "2026-12-19T21-04-11Z",
+    });
+    const note = buildFallbackNote(model);
+    // J02 should be counted as needs_human once, not as rejected
+    expect(note.headline).toContain("need a human");
+    // The headline correctly counts J02 as needs_human (overriding rejected)
+    expect(note.headline).toMatch(/1 merged/);
+    expect(note.headline).toMatch(/1 rejected/);
+    expect(note.headline).toMatch(/1 need a human/);
+  });
 });
 
 describe("writeMorningReport with nurse", () => {

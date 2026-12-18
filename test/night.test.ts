@@ -583,3 +583,45 @@ describe("already-done pre-check", () => {
     expect(result.jobsMerged).toBe(1);
   });
 });
+
+describe("after vitals", () => {
+  it("plan(1), all fakes pass: steps.triage called twice, second call has checkpoints undefined, events include triage.vitals with phase after", async () => {
+    const steps = fakeSteps(plan(1));
+    const { logger } = await execute(steps);
+    expect(steps.triage).toHaveBeenCalledTimes(2);
+    expect(steps.triage.mock.calls[1][0].checkpoints).toBeUndefined();
+    const logged = await events(logger);
+    const afterVitals = logged.find((e) => e.event === "triage.vitals" && e.detail?.phase === "after");
+    expect(afterVitals).toBeDefined();
+  });
+
+  it("plan(3) with NIGHT_MAX_JOBS=1: reason is NIGHT_MAX_JOBS and steps.triage still called twice", async () => {
+    const steps = fakeSteps(plan(3));
+    const { result } = await execute(steps, { env: { ...env, NIGHT_MAX_JOBS: "1" } });
+    expect(result.reason).toBe("NIGHT_MAX_JOBS");
+    expect(steps.triage).toHaveBeenCalledTimes(2);
+  });
+
+  it("steps.verifier fails every time so nothing merges: steps.triage called once", async () => {
+    const steps = fakeSteps(plan(2));
+    steps.verifier = vi.fn(async () => ({ ...passingVerification(steps.planner.mock.results[0]?.value?.jobs?.[0] || jobs(1)[0]), passed: false, reasons: ["verification failed"] }));
+    const { result } = await execute(steps);
+    expect(steps.triage).toHaveBeenCalledTimes(1);
+    expect(result.jobsMerged).toBe(0);
+  });
+
+  it("plan(1), steps.triage resolves vitals on first call and rejects with Error on second: events include night.vitals.after_failed and last event is night.finished", async () => {
+    const steps = fakeSteps(plan(1));
+    let triageCall = 0;
+    steps.triage = vi.fn(async () => {
+      triageCall += 1;
+      if (triageCall === 1) return vitals();
+      throw new Error("npm ci failed");
+    });
+    const { logger } = await execute(steps);
+    const logged = await events(logger);
+    const afterFailed = logged.find((e) => e.event === "night.vitals.after_failed" && e.detail?.reason === "npm ci failed");
+    expect(afterFailed).toBeDefined();
+    expect(logged.at(-1)?.event).toBe("night.finished");
+  });
+});
