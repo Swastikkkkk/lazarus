@@ -1,0 +1,10 @@
+Performance and accuracy bug from a dry night: the Omega Planner's model (GLM via NVIDIA) sent no first byte for 180 s twice, so planner.path fell back to the rule planner after 6 lost minutes and the night lost the agent's plan. Give the Planner one second model before it gives up. Touch only src/agents/planner-agent.ts and test/agents/planner-agent.test.ts. Under 90 lines.
+
+1. Add a second optional parameter to planJobsWithMode: `deps: { runnerFor?: (env: NodeJS.ProcessEnv) => Promise<OmegaAgentRunner> } = {}`. Default runnerFor is omegaRunner. The first try keeps today's behavior: options.plannerRunner when set, otherwise `await runnerFor(env)`.
+2. After the first try, if result.path is "fallback" and its reason starts with "model runner failed" or "omega runner unavailable", read env.LAZARUS_AGENT_FALLBACK_MODEL (trimmed). When it is set and differs from the first model (modelConfig?.model), log one event `planner.retry` with detail `{ from: <first model>, to: <fallback model>, reason: <first reason> }`, then run planJobsWithAgent once more with `await runnerFor({ ...env, LAZARUS_AGENT_MODEL: fallbackModel })`. If that throws, keep the first result. Use the second result only when its path is not "fallback"; otherwise keep the first.
+3. The planner.path event reports the model that produced the plan it returns (the fallback model when the retry won).
+4. Nothing changes when LAZARUS_AGENT_FALLBACK_MODEL is unset or blank, or when the first try succeeded, or in deterministic mode.
+
+Tests with mocked runners only (no network, no SDK load): first runner fails with a "Model stream stalled" error and runnerFor returns a runner that yields a valid plan, so the agent plan is returned, planner.retry is logged and planner.path names the fallback model; with the env var unset there is no retry and the rule plan is returned; when both fail the rule plan is returned; when the first try succeeds runnerFor is never called. Reuse the existing helpers in test/agents/planner-agent.test.ts for a valid agent answer.
+
+Run test/agents/planner-agent.test.ts first, then the whole suite and npx tsc --noEmit. Everything must pass, no skipped tests.
