@@ -1,0 +1,12 @@
+Accuracy bug found in a dry night: npm audit's fixAvailable can name an older version than the one the patient declares. For request it said `{ name: "nyc", version: "3.1.0" }` while package.json has `"nyc": "^14.1.1"`, and the rule planner made the job "Upgrade nyc to 3.1.0 in package.json, which clears cross-spawn", so Tirion downgraded nyc. The right fix there was a newer nyc. Touch only src/agents/triage.ts, src/agents/planner.ts, test/agents/triage.test.ts and test/agents/planner.test.ts. Under 100 lines.
+
+1. In src/agents/triage.ts add an optional `isDowngrade?: boolean` to the object form of AuditDetail.fixAvailable.
+2. Export a small pure helper `markAuditDowngrades(audit: AuditResult, packageJson: unknown): AuditResult`. For every detail whose fixAvailable is an object, look up fixAvailable.name in the packageJson's dependencies, devDependencies, peerDependencies and optionalDependencies (first match wins). Take the declared range's first number after removing leading spaces, ^, ~, >, =, v (for example "^14.1.1" gives 14). Take the fix version's first number the same way. When both are numbers and the declared one is greater, set isDowngrade: true. Leave everything else unchanged. Return a new object, do not mutate the input. Anything unparsable means not a downgrade.
+3. In the triage audit step (around `const audit = await step("audit", ...)`), after parseAudit, read package.json from repoPath with fs.readFile and JSON.parse inside try/catch, and pass it through markAuditDowngrades. If the read or parse fails, keep the parsed audit as it is.
+4. In src/agents/planner.ts, where security packages are grouped by fixAvailable, a downgrade fix still groups by name@version, but the title becomes `Upgrade ${fixName} in package.json to the newest version that clears ${listed}${more} (npm audit suggests ${fixVersion}, an older major, so do not downgrade)` and the promptNote, if any, keeps the extra package list. Do the same in the solo fallback branch. Non-downgrade titles stay exactly as today.
+
+Tests (pure, no npm, no network):
+- markAuditDowngrades: nyc "^14.1.1" with fix 3.1.0 is a downgrade; karma "^3.0.0" with fix 6.4.4 is not; a package missing from package.json is not; garbage packageJson (null, a string) changes nothing; the input object is not mutated.
+- planner: a grouped downgrade fix gives the new title with "do not downgrade" and never the words "to 3.1.0 in package.json"; a normal fix keeps today's title.
+
+Run test/agents first, then the whole suite and npx tsc --noEmit. Everything must pass, no skipped tests.
