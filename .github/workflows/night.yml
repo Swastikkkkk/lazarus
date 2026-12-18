@@ -45,6 +45,12 @@ on:
       install_command:
         description: "Patient install command (empty keeps npm ci or npm install)"
         default: "npm install --legacy-peer-deps --no-audit --no-fund"
+      sonar_sources:
+        description: "Comma list of patient source paths for Sonar (empty keeps the scanner default)"
+        default: ""
+      sonar_tests:
+        description: "Comma list of patient test paths for Sonar, counted as test code (empty keeps the scanner default)"
+        default: ""
 
 permissions:
   contents: write
@@ -127,6 +133,8 @@ jobs:
           export LAZARUS_PATIENT_TEST_COMMAND="${{ inputs.test_command }}"
           export LAZARUS_PATIENT_INSTALL_COMMAND="${{ inputs.install_command }}"
           export LAZARUS_PLAN_CONCERNS="${{ inputs.plan_concerns }}"
+          export LAZARUS_SONAR_SOURCES="${{ inputs.sonar_sources }}"
+          export LAZARUS_SONAR_TESTS="${{ inputs.sonar_tests }}"
           # The free SonarQube Cloud plan only returns gate data for the main branch.
           export LAZARUS_SONAR_GATE_MODE=main
           echo "budget: $NIGHT_MAX_HOURS hours, $NIGHT_MAX_JOBS jobs, $LAZARUS_SURGEON_TIMEOUT_MINUTES minutes per Surgeon try"
