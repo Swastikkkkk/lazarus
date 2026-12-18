@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/47-skip-done-tests.md",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "started": "2026-12-18T00:50:34Z",
+  "finished": "2026-12-18T00:54:18Z",
+  "exit": 1,
+  "run_id": "50192991238"
+}
