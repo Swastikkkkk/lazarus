@@ -1,0 +1,1 @@
+The correct form for a plain text file is path + line range only — no `pages`, no `requests`. My calls kept including them. Clean call now:

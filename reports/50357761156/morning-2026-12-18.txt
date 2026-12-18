@@ -1,0 +1,28 @@
+Night closed: 22 merged, 0 rejected, 5 need a human, 1 skipped for time
+Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request for 5.3 hours.
+
+What changed:
+No measurable change.
+
+Fixed:
+22 fixes were merged after passing the tests and the SonarQube quality gate:
+- Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more
+- Upgrade nyc in package.json to the newest version that clears cross-spawn (npm audit suggests 3.1.0, an older major, so do not downgrade)
+and 20 more
+
+What went wrong:
+- J01 (Upgrade karma to 6.4.4 in package.json, which clears brac...): rejected at surgeon: Tirion stopped before finishing the change
+- J02 (Upgrade nyc in package.json to the newest version that cl...): rejected at verification: npm run test-cov has 1 new failing test(s) not in baseline: redirected request is timed with rollup > should be equal
+and 10 more
+
+Not started for lack of time:
+- Not started for lack of time: J37
+
+Needs you:
+- J05 needs a human after 2 attempts: Tirion exited with code 1
+- J10 needs a human after 2 attempts: Surgeon ended with status no_change
+and 3 more
+
+Full report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50357761156
+Run log: https://github.com/Swastikkkkk/lazarus/actions/runs/50357761156
+Repo: https://github.com/Swastikkkkk/request.git

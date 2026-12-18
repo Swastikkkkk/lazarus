@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazarus chart: request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", Poppins, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-18T18:14:50.805Z</dd></div><div class="fact"><dt>Discharged</dt><dd>2026-12-18T23:31:20.283Z</dd></div><div class="fact"><dt>Hours on shift</dt><dd><a href="../../runs/2026-12-18T18-14-50Z.jsonl">5.3</a></dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="../../runs/2026-12-18T18-14-50Z.jsonl">0</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace trace_e0643849-0b97-43b4-ba8e-8205e74a816f, path agent</dd></div><div class="fact"><dt>Chart source</dt><dd><a href="../../runs/2026-12-18T18-14-50Z.jsonl">2026-12-18T18-14-50Z.jsonl</a></dd></div></dl>
+</header>
+<section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
+<p class="attribution">(written without the model: model runner failed: Model provider nvidia-planner failed: 429 {&quot;status&quot;:429,&quot;title&quot;:&quot;Too Many Requests&quot;})</p>
+<p><strong>Headline:</strong> Night closed: 22 merged, 0 rejected, 5 need a human, 1 skipped for time</p>
+<strong>Notes:</strong>
+<ul>
+<li>Tirion exited with code 1</li>
+<li>npm run test-cov has 1 new failing test(s) not in baseline: redirected request is timed with rollup &gt; should be equal</li>
+<li>Tirion exited with code 1</li>
+<li>Tirion exited with code 1</li>
+<li>Tirion exited with code 1</li>
+</ul>
+<strong>Next night:</strong>
+<ul>
+<li>Investigate surgeon failures</li>
+<li>Investigate unknown failures</li>
+<li>Investigate verification failures</li>
+</ul></section>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="../../runs/2026-12-18T18-14-50Z.jsonl">passing</a></td><td><a href="../../runs/2026-12-18T18-14-50Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="../../runs/2026-12-18T18-14-50Z.jsonl">1477</a></td><td><a href="../../runs/2026-12-18T18-14-50Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.6%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">7</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="../../runs/2026-12-18T18-14-50Z.jsonl">72</a></td><td><a href="../../runs/2026-12-18T18-14-50Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="../../runs/2026-12-18T18-14-50Z.jsonl">17</a></td><td><a href="../../runs/2026-12-18T18-14-50Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">18:14:50 night    night.started night opened for master
+18:14:50 triage   triage.step.started [triage] admission step install started
+18:15:10 triage   triage.step.finished [triage] admission step install done
+18:15:10 triage   triage.step.started [triage] admission step build started
+18:15:10 triage   triage.step.finished [triage] admission step build done
+18:15:10 triage   triage.step.started [triage] admission step tests started
+18:15:15 triage   triage.step.finished [triage] admission step tests done
+18:15:15 triage   triage.step.started [triage] admission step audit started
+18:15:18 triage   triage.step.finished [triage] admission step audit done
+18:15:18 triage   triage.step.started [triage] admission step outdated started
+18:15:19 triage   triage.step.finished [triage] admission step outdated done
+18:15:19 triage   triage.step.started [triage] admission step sonar started
+18:15:19 triage   triage.step.finished [triage] admission step sonar done
+18:15:19 triage   triage.vitals [triage] vitals recorded: build passing, tests 1477 passed / 34 failed, audit 72 findings, 17 outdated deps
+18:18:24 triage   triage.diagnosis {&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model diagnosis accepted&quot;,&quot;summary&quot;:&quot;Install succeeds but the test suite fails (34 of 1511 ...
+18:18:59 planner  planner.lessons {&quot;count&quot;:0,&quot;demoted&quot;:[]}
+18:18:59 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;droppedJobs&quot;:[],&quot;traceId&quot;...
+18:19:00 night    job.started [J01] started: Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more
+18:19:00 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+18:19:37 surgeon  tirion.finished [J01] CRASH: Tirion exited with code 1
+18:19:37 night    job.rejected [J01] REJECTED at surgeon: Tirion exited with code 1
+18:19:37 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+18:23:10 surgeon  tirion.finished [J01] Tirion finished in 212s
+18:23:10 surgeon  surgeon.committed [J01] {&quot;commitSha&quot;:&quot;2986792eacbc64f85790831904f4476bf6fe998b&quot;}
+18:23:17 verifier tests.result [J01] tests passed: 1477 passed, 34 failed, coverage 96.91%
+18:23:53 gate     gate.result [J01] quality gate OK
+18:23:53 merge    job.merged [J01] merged as 2986792eac
+18:23:55 night    job.started [J02] started: Upgrade nyc in package.json to the newest version that clears cross-spawn (npm audit suggests 3.1.0, an older major, so do not downgrade)
+18:23:55 surgeon  surgeon.started [J02] worktree on branch lazarus/job-J02
+18:35:27 surgeon  tirion.finished [J02] Tirion finished in 692s
+18:35:27 surgeon  surgeon.committed [J02] {&quot;commitSha&quot;:&quot;75eaa8d86998d9e1331b521f1bb104157a12aea4&quot;}
+18:35:34 verifier verifier.tests.retry [J02] {&quot;firstRunFailed&quot;:35,&quot;newFailures&quot;:1}
+18:35:38 verifier verifier.tests.retry [J02] {&quot;secondRunFailed&quot;:35,&quot;newFailures&quot;:1}
+18:35:39 verifier tests.result [J02] tests FAILED: npm run test-cov has 1 new failing test(s) not in baseline: redirected request is timed with rollup &gt; should be equal
+18:35:39 verifier job.rejected [J02] REJECTED at verification: npm run test-cov has 1 new failing test(s) not in baseline: redirected request is timed with rollup &gt; should be equal
+18:35:39 surgeon  surgeon.started [J02] worktree on branch lazarus/job-J02
+18:47:09 surgeon  tirion.finished [J02] Tirion finished in 690s
+18:47:09 surgeon  surgeon.committed [J02] {&quot;commitSha&quot;:&quot;4a9e2ea0de8c762e889653821c64b85d1bd3a35e&quot;}
+18:47:16 verifier tests.result [J02] tests passed: 1477 passed, 34 failed, coverage 96.91%
+18:47:42 gate     gate.result [J02] quality gate OK
+18:47:42 merge    job.merged [J02] merged as 4a9e2ea0de
+18:47:44 night    job.started [J03] started: Upgrade karma-phantomjs-launcher in package.json to the newest version that clears extract-zip, form-data, qs, request, tough-cookie and 1 more (npm audit suggests 0.2.3, an older major, so do not downgrade)
+18:47:44 surgeon  surgeon.started [J03] worktree on branch lazarus/job-J03
+19:07:45 surgeon  tirion.finished [J03] CRASH: Tirion exited with code 1
+19:07:45 night    job.rejected [J03] REJECTED at surgeon: Tirion exited with code 1
+19:07:45 surgeon  surgeon.started [J03] worktree on branch lazarus/job-J03
+19:23:26 surgeon  tirion.finished [J03] Tirion finished in 940s
+19:23:26 surgeon  surgeon.committed [J03] {&quot;commitSha&quot;:&quot;88cbbc23c6660a3ef74594862aaa84a549ccdb31&quot;}
+19:23:33 verifier tests.result [J03] tests passed: 1477 passed, 34 failed, coverage 96.91%
+19:24:00 gate     gate.result [J03] quality gate OK
+19:24:00 merge    job.merged [J03] merged as 88cbbc23c6
+19:24:02 night    job.started [J04] started: Upgrade taper to 0.4.0 in package.json, which clears minimist, uglify-js
+19:24:02 surgeon  surgeon.started [J04] worktree on branch lazarus/job-J04
+19:34:55 surgeon  tirion.finished [J04] Tirion finished in 653s
+19:34:55 surgeon  surgeon.committed [J04] {&quot;commitSha&quot;:&quot;77d91ce9c13f783b22543fa79d103e41f31ca2fb&quot;}
+19:35:02 verifier tests.result [J04] tests passed: 1477 passed, 34 failed, coverage 96.91%
+19:35:29 gate     gate.result [J04] quality gate OK
+19:35:29 merge    job.merged [J04] merged as 77d91ce9c1
+19:35:30 night    job.started [J05] started: Upgrade standard to 17.1.2 in package.json, which clears shelljs
+19:35:30 surgeon  surgeon.started [J05] worktree on branch lazarus/job-J05
+19:39:19 surgeon  tirion.finished [J05] CRASH: Tirion exited with code 1
+19:39:19 night    job.rejected [J05] REJECTED at surgeon: Tirion exited with code 1
+19:39:19 surgeon  surgeon.started [J05] worktree on branch lazarus/job-J05
+19:42:19 surgeon  tirion.finished [J05] CRASH: Tirion exited with code 1
+19:42:19 night    job.rejected [J05] REJECTED at surgeon: Tirion exited with code 1
+19:42:19 night    job.needs_human [J05] NEEDS HUMAN after 2 attempts: Tirion exited with code 1
+19:42:21 night    job.started [J06] started: Add an npm overrides entry in package.json that pins @tootallnate/once to the lowest version that clears the advisories, then install
+19:42:21 surgeon  surgeon.started [J06] worktree on branch lazarus/job-J06
+19:46:24 surgeon  tirion.finished [J06] CRASH: Tirion exited with code 1
+19:46:24 night    job.rejected [J06] REJECTED at surgeon: Tirion exited with code 1
+19:46:24 surgeon  surgeon.started [J06] worktree on branch lazarus/job-J06
+19:49:14 surgeon  tirion.finished [J06] Tirion finished in 170s
+19:49:14 surgeon  surgeon.committed [J06] {&quot;commitSha&quot;:&quot;d56f0bd9d1aad3b4f76a48366ed17914245609ba&quot;}
+19:49:21 verifier tests.result [J06] tests passed: 1477 passed, 34 failed, coverage 96.91%
+19:49:49 gate     gate.result [J06] quality gate OK
+19:49:49 merge    job.merged [J06] merged as d56f0bd9d1
+19:49:50 night    job.started [J07] started: Add an npm overrides entry in package.json that pins ajv to the lowest version that clears the advisories, then install
+19:49:50 surgeon  surgeon.started [J07] worktree on branch lazarus/job-J07
+19:55:34 surgeon  tirion.finished [J07] Tirion finished in 343s
+19:55:34 surgeon  surgeon.committed [J07] {&quot;commitSha&quot;:&quot;4b9f07b6c116162ad2c799d8d28d46d87413c2a5&quot;}
+19:55:40 verifier tests.result [J07] tests passed: 1477 passed, 34 failed, coverage 96.91%
+19:56:10 gate     gate.result [J07] quality gate OK
+19:56:10 merge    job.merged [J07] merged as 4b9f07b6c1
+19:56:11 night    job.already_done [J08] {&quot;condition&quot;:&quot;npm audit reports no advisories for cookie&quot;}
+19:56:12 night    job.already_done [J09] {&quot;condition&quot;:&quot;npm audit reports no advisories for decode-uri-component&quot;}
+19:56:14 night    job.started [J10] started: Add an npm overrides entry in package.json that pins elliptic to the lowest version that clears the advisories, then install
+19:56:14 surgeon  surgeon.started [J10] worktree on branch lazarus/job-J10
+20:16:06 surgeon  tirion.finished [J10] Tirion finished in 1192s
+20:16:06 surgeon  surgeon.no_change [J10] {&quot;commitSha&quot;:null}
+20:16:06 night    job.rejected [J10] REJECTED at surgeon: Surgeon ended with status no_change
+20:16:06 surgeon  surgeon.started [J10] worktree on branch lazarus/job-J10
+20:28:40 surgeon  tirion.finished [J10] Tirion finished in 752s
+20:28:40 surgeon  surgeon.no_change [J10] {&quot;commitSha&quot;:null}
+20:28:40 night    job.rejected [J10] REJECTED at surgeon: Surgeon ended with status no_change
+20:28:40 night    job.needs_human [J10] NEEDS HUMAN after 2 attempts: Surgeon ended with status no_change
+20:28:42 night    job.already_done [J11] {&quot;condition&quot;:&quot;npm audit reports no advisories for engine.io&quot;}
+20:28:43 night    job.started [J12] started: Add an npm overrides entry in package.json that pins js-yaml to the lowest version that clears the advisories, then install
+20:28:43 surgeon  surgeon.started [J12] worktree on branch lazarus/job-J12
+20:40:37 surgeon  tirion.finished [J12] Tirion finished in 713s
+20:40:38 surgeon  surgeon.committed [J12] {&quot;commitSha&quot;:&quot;aa993cef8247040d23db64c8b61683b3aaac3ea5&quot;}
+20:40:44 verifier tests.result [J12] tests passed: 1477 passed, 34 failed, coverage 96.91%
+20:41:12 gate     gate.result [J12] quality gate OK
+20:41:12 merge    job.merged [J12] merged as aa993cef82
+20:41:14 night    job.already_done [J13] {&quot;condition&quot;:&quot;npm audit reports no advisories for parseuri&quot;}
+20:41:15 night    job.already_done [J14] {&quot;condition&quot;:&quot;npm audit reports no advisories for socket.io&quot;}
+20:41:16 night    job.already_done [J15] {&quot;condition&quot;:&quot;npm audit reports no advisories for socket.io-parser&quot;}
+20:41:17 night    job.started [J16] started: Add an npm overrides entry in package.json that pins trim-newlines to the lowest version that clears the advisories, then install
+20:41:17 surgeon  surgeon.started [J16] worktree on branch lazarus/job-J16
+20:47:51 surgeon  tirion.finished [J16] Tirion finished in 393s
+20:47:51 surgeon  surgeon.committed [J16] {&quot;commitSha&quot;:&quot;35535784f7d3753d8b92d05669e382f639392c04&quot;}
+20:47:58 verifier tests.result [J16] tests passed: 1477 passed, 34 failed, coverage 96.91%
+20:48:28 gate     gate.result [J16] quality gate OK
+20:48:28 merge    job.merged [J16] merged as 35535784f7
+20:48:29 night    job.already_done [J17] {&quot;condition&quot;:&quot;npm audit reports no advisories for ws&quot;}
+20:48:30 night    job.already_done [J18] {&quot;condition&quot;:&quot;npm audit reports no advisories for xmlhttprequest-ssl&quot;}
+20:48:31 night    job.started [J19] started: Update browserify to the latest version
+20:48:31 surgeon  surgeon.started [J19] worktree on branch lazarus/job-J19
+20:56:46 surgeon  tirion.finished [J19] Tirion finished in 493s
+20:56:46 surgeon  surgeon.committed [J19] {&quot;commitSha&quot;:&quot;d6b790d3dc4bf16847b8a48b9f9d36a394096578&quot;}
+20:56:53 verifier tests.result [J19] tests passed: 1477 passed, 34 failed, coverage 96.91%
+20:57:20 gate     gate.result [J19] quality gate OK
+20:57:20 merge    job.merged [J19] merged as d6b790d3dc
+20:57:21 night    job.started [J20] started: Update browserify-istanbul to the latest version
+20:57:21 surgeon  surgeon.started [J20] worktree on branch lazarus/job-J20
+21:00:08 surgeon  tirion.finished [J20] Tirion finished in 165s
+21:00:08 surgeon  surgeon.committed [J20] {&quot;commitSha&quot;:&quot;38e968ac514cc29b66834e491971e1f1e66501e1&quot;}
+21:00:15 verifier tests.result [J20] tests passed: 1477 passed, 34 failed, coverage 96.91%
+21:00:43 gate     gate.result [J20] quality gate OK
+21:00:43 merge    job.merged [J20] merged as 38e968ac51
+21:00:45 night    job.started [J21] started: Update form-data to the latest version
+21:00:45 surgeon  surgeon.started [J21] worktree on branch lazarus/job-J21
+21:12:28 surgeon  tirion.finished [J21] Tirion finished in 702s
+21:12:28 surgeon  surgeon.committed [J21] {&quot;commitSha&quot;:&quot;7d25bd4353c1a1fb2b53c7cd5406d5139bb1668c&quot;}
+21:12:35 verifier tests.result [J21] tests passed: 1476 passed, 34 failed, coverage 96.91%
+21:13:03 gate     gate.result [J21] quality gate OK
+21:13:03 merge    job.merged [J21] merged as 7d25bd4353
+21:13:04 night    job.started [J22] started: Update http-signature to the latest version
+21:13:04 surgeon  surgeon.started [J22] worktree on branch lazarus/job-J22
+21:15:32 surgeon  tirion.finished [J22] Tirion finished in 146s
+21:15:32 surgeon  surgeon.committed [J22] {&quot;commitSha&quot;:&quot;a03fb89c96864f58519211eeea4ba82b191903bc&quot;}
+21:15:40 verifier tests.result [J22] tests passed: 1476 passed, 34 failed, coverage 96.91%
+21:16:08 gate     gate.result [J22] quality gate OK
+21:16:08 merge    job.merged [J22] merged as a03fb89c96
+21:16:09 night    job.already_done [J23] {&quot;condition&quot;:&quot;npm outdated no longer lists karma&quot;}
+21:16:10 night    job.started [J24] started: Update karma-browserify to the latest version
+21:16:10 surgeon  surgeon.started [J24] worktree on branch lazarus/job-J24
+21:21:14 surgeon  tirion.finished [J24] Tirion finished in 302s
+21:21:14 surgeon  surgeon.committed [J24] {&quot;commitSha&quot;:&quot;58e7ddda59c0a8497f8202e16a468a8ac1dbb921&quot;}
+21:21:21 verifier tests.result [J24] tests passed: 1476 passed, 34 failed, coverage 96.91%
+21:21:49 gate     gate.result [J24] quality gate OK
+21:21:49 merge    job.merged [J24] merged as 58e7ddda59
+21:21:50 night    job.started [J25] started: Update karma-cli to the latest version
+21:21:50 surgeon  surgeon.started [J25] worktree on branch lazarus/job-J25
+21:25:50 surgeon  tirion.finished [J25] Tirion finished in 238s
+21:25:50 surgeon  surgeon.committed [J25] {&quot;commitSha&quot;:&quot;10f47f04aef890e2e9e2c323500f36088c0b77d3&quot;}
+21:25:57 verifier tests.result [J25] tests passed: 1476 passed, 34 failed, coverage 96.91%
+21:26:27 gate     gate.result [J25] quality gate OK
+21:26:27 merge    job.merged [J25] merged as 10f47f04ae
+21:26:28 night    job.started [J26] started: Update karma-coverage to the latest version
+21:26:28 surgeon  surgeon.started [J26] worktree on branch lazarus/job-J26
+21:30:32 surgeon  tirion.finished [J26] Tirion finished in 242s
+21:30:32 surgeon  surgeon.committed [J26] {&quot;commitSha&quot;:&quot;678334f11b834dee6ad77e2ea544dcf73dbd9e98&quot;}
+21:30:39 verifier tests.result [J26] tests passed: 1476 passed, 34 failed, coverage 96.91%
+21:31:07 gate     gate.result [J26] quality gate OK
+21:31:07 merge    job.merged [J26] merged as 678334f11b
+21:31:09 night    job.started [J27] started: Update karma-tap to the latest version
+21:31:09 surgeon  surgeon.started [J27] worktree on branch lazarus/job-J27
+21:36:48 surgeon  tirion.finished [J27] Tirion finished in 337s
+21:36:48 surgeon  surgeon.committed [J27] {&quot;commitSha&quot;:&quot;a1a0f9d6b9dae6ab91a374bcc8e94cea557900b8&quot;}
+21:36:55 verifier verifier.tests.retry [J27] {&quot;firstRunFailed&quot;:35,&quot;newFailures&quot;:1}
+21:36:59 verifier verifier.tests.retry [J27] {&quot;secondRunFailed&quot;:35,&quot;newFailures&quot;:1}
+21:37:00 verifier tests.result [J27] tests FAILED: npm run test-cov has 1 new failing test(s) not in baseline: non-redirected request is timed &gt; should be equal
+21:37:00 verifier job.rejected [J27] REJECTED at verification: npm run test-cov has 1 new failing test(s) not in baseline: non-redirected request is timed &gt; should be equal
+21:37:00 surgeon  surgeon.started [J27] worktree on branch lazarus/job-J27
+21:50:42 surgeon  tirion.finished [J27] Tirion finished in 820s
+21:50:42 surgeon  surgeon.committed [J27] {&quot;commitSha&quot;:&quot;4c927b012011dc3f64762ecb03d5363ee1df74d6&quot;}
+21:50:48 verifier tests.result [J27] tests passed: 1476 passed, 34 failed, coverage 96.91%
+21:51:16 gate     gate.result [J27] quality gate OK
+21:51:16 merge    job.merged [J27] merged as 4c927b0120
+21:51:18 night    job.started [J28] started: Update mime-types to the latest version
+21:51:18 surgeon  surgeon.started [J28] worktree on branch lazarus/job-J28
+21:54:37 surgeon  tirion.finished [J28] Tirion finished in 197s
+21:54:37 surgeon  surgeon.committed [J28] {&quot;commitSha&quot;:&quot;e673ffb3e39e29ea994c47f5ccc9368b36aac4cb&quot;}
+21:54:44 verifier verifier.tests.retry [J28] {&quot;firstRunFailed&quot;:36,&quot;newFailures&quot;:2}
+21:54:49 verifier verifier.tests.retry [J28] {&quot;secondRunFailed&quot;:36,&quot;newFailures&quot;:2}
+21:54:49 verifier tests.result [J28] tests FAILED: npm run test-cov has 2 new failing test(s) not in baseline: piping from a file &gt; should be equal, piping from a file with content-length &gt; should be equal
+21:54:49 verifier job.rejected [J28] REJECTED at verification: npm run test-cov has 2 new failing test(s) not in baseline: piping from a file &gt; should be equal, piping from a file with content-length &gt; should be equal
+21:54:49 surgeon  surgeon.started [J28] worktree on branch lazarus/job-J28
+21:59:28 surgeon  tirion.finished [J28] Tirion finished in 277s
+21:59:29 surgeon  surgeon.committed [J28] {&quot;commitSha&quot;:&quot;677974751e70f23055037f0e195aff8e1ae83fb3&quot;}
+21:59:35 verifier tests.result [J28] tests passed: 1476 passed, 34 failed, coverage 96.91%
+22:00:03 gate     gate.result [J28] quality gate OK
+22:00:03 merge    job.merged [J28] merged as 677974751e
+22:00:04 night    job.started [J29] started: Update nyc to the latest version
+22:00:04 surgeon  surgeon.started [J29] worktree on branch lazarus/job-J29
+22:07:46 surgeon  tirion.finished [J29] Tirion finished in 460s
+22:07:46 surgeon  surgeon.committed [J29] {&quot;commitSha&quot;:&quot;07f2e40d8bff1663c605752d72e60254215cad8c&quot;}
+22:07:53 verifier tests.result [J29] tests passed: 1476 passed, 34 failed, coverage 92.95%
+22:08:21 gate     gate.result [J29] quality gate OK
+22:08:21 merge    job.merged [J29] merged as 07f2e40d8b
+22:08:24 night    job.started [J30] started: Update qs to the latest version
+22:08:24 surgeon  surgeon.started [J30] worktree on branch lazarus/job-J30
+22:10:38 surgeon  tirion.finished [J30] Tirion finished in 131s
+22:10:38 surgeon  surgeon.committed [J30] {&quot;commitSha&quot;:&quot;648b12e702512a0ecb832c99f47d99800b58395a&quot;}
+22:10:45 verifier tests.result [J30] tests passed: 1476 passed, 34 failed, coverage 92.95%
+22:11:13 gate     gate.result [J30] quality gate OK
+22:11:13 merge    job.merged [J30] merged as 648b12e702
+22:11:14 night    job.started [J31] started: Update rimraf to the latest version
+22:11:14 surgeon  surgeon.started [J31] worktree on branch lazarus/job-J31
+22:14:09 surgeon  tirion.finished [J31] Tirion finished in 173s
+22:14:09 surgeon  surgeon.committed [J31] {&quot;commitSha&quot;:&quot;5bd092be25578f21223d0e46cdeb3be9b7dff651&quot;}
+22:14:16 verifier tests.result [J31] tests passed: 1476 passed, 34 failed, coverage 92.95%
+22:14:44 gate     gate.result [J31] quality gate OK
+22:14:44 merge    job.merged [J31] merged as 5bd092be25
+22:14:46 night    job.started [J32] started: Update standard to the latest version
+22:14:46 surgeon  surgeon.started [J32] worktree on branch lazarus/job-J32
+22:31:03 surgeon  tirion.finished [J32] Tirion finished in 975s
+22:31:03 surgeon  surgeon.committed [J32] {&quot;commitSha&quot;:&quot;de8bad15c3c8d0b1b3156a1fdc8eb192391d4e44&quot;}
+22:31:03 verifier job.rejected [J32] REJECTED at policy: policy:no-suppression: Added line contains suppression pattern &quot;eslint-disable&quot;: const consumer_secret_or_private_key = oa.oauth_consumer_secret || oa.oauth_private_key // eslint-disable-line camelcase; policy:diff-budget: Diff has 3136 changed lines, exceeding budget of 400
+22:31:03 surgeon  surgeon.started [J32] worktree on branch lazarus/job-J32
+22:42:02 surgeon  tirion.finished [J32] CRASH: Tirion exited with code 1
+22:42:02 surgeon  tirion.incomplete [J32] {&quot;exitCode&quot;:1,&quot;reason&quot;:&quot;recovery_exhausted&quot;}
+22:42:02 surgeon  surgeon.committed [J32] {&quot;commitSha&quot;:&quot;50294331769d4abc1b034091da0872e9913db2cb&quot;}
+22:42:02 verifier job.rejected [J32] REJECTED at policy: policy:no-suppression: Added line contains suppression pattern &quot;eslint-disable&quot;: var consumer_secret_or_private_key = oa.oauth_consumer_secret || oa.oauth_private_key // eslint-disable-line camelcase; policy:diff-budget: Diff has 3132 changed lines, exceeding budget of 400
+22:42:02 night    job.needs_human [J32] NEEDS HUMAN after 2 attempts: policy:no-suppression: Added line contains suppression pattern &quot;eslint-disable&quot;: var consumer_secret_or_private_key = oa.oauth_consumer_secret || oa.oauth_private_key // eslint-disable-line camelcase; policy:diff-budget: Diff has 3132 changed lines, exceeding budget of 400
+22:42:03 night    job.started [J33] started: Update tape to the latest version
+22:42:03 surgeon  surgeon.started [J33] worktree on branch lazarus/job-J33
+22:46:55 surgeon  tirion.finished [J33] Tirion finished in 289s
+22:46:55 surgeon  surgeon.committed [J33] {&quot;commitSha&quot;:&quot;94720fccc3e56c2d3af17208d542aa4d47d637b2&quot;}
+22:47:01 verifier verifier.tests.retry [J33] {&quot;firstRunFailed&quot;:40,&quot;newFailures&quot;:40}
+22:47:06 verifier verifier.tests.retry [J33] {&quot;secondRunFailed&quot;:40,&quot;newFailures&quot;:40}
+22:47:07 verifier tests.result [J33] tests FAILED: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+22:47:07 verifier job.rejected [J33] REJECTED at verification: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+22:47:07 surgeon  surgeon.started [J33] worktree on branch lazarus/job-J33
+23:00:00 surgeon  tirion.finished [J33] Tirion finished in 770s
+23:00:00 surgeon  surgeon.committed [J33] {&quot;commitSha&quot;:&quot;bb44fe0ddb03cd16f25693a38845d43cf60abe00&quot;}
+23:00:00 verifier job.rejected [J33] REJECTED at policy: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN PRIVATE KEY-----
+23:00:00 night    job.needs_human [J33] NEEDS HUMAN after 2 attempts: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN PRIVATE KEY-----
+23:00:01 night    job.started [J34] started: Update tough-cookie to the latest version
+23:00:01 surgeon  surgeon.started [J34] worktree on branch lazarus/job-J34
+23:04:11 surgeon  tirion.finished [J34] Tirion finished in 247s
+23:04:11 surgeon  surgeon.committed [J34] {&quot;commitSha&quot;:&quot;5b07d258219dc4ff32abab8a16375cdd34a30a62&quot;}
+23:04:18 verifier tests.result [J34] tests passed: 1476 passed, 34 failed, coverage 92.95%
+23:04:46 gate     gate.result [J34] quality gate OK
+23:04:46 merge    job.merged [J34] merged as 5b07d25821
+23:04:47 night    job.started [J35] started: Update uuid to the latest version
+23:04:47 surgeon  surgeon.started [J35] worktree on branch lazarus/job-J35
+23:07:48 surgeon  tirion.finished [J35] CRASH: Tirion exited with code 1
+23:07:48 night    job.rejected [J35] REJECTED at surgeon: Tirion exited with code 1
+23:07:48 surgeon  surgeon.started [J35] worktree on branch lazarus/job-J35
+23:11:55 surgeon  tirion.finished [J35] Tirion finished in 244s
+23:11:55 surgeon  surgeon.committed [J35] {&quot;commitSha&quot;:&quot;738e161966871fab6e59f70d5f5395554bea5248&quot;}
+23:12:02 verifier tests.result [J35] tests passed: 1476 passed, 34 failed, coverage 92.95%
+23:12:30 gate     gate.result [J35] quality gate OK
+23:12:30 merge    job.merged [J35] merged as 738e161966
+23:12:30 night    job.started [J36] started: Clear the 7 SonarQube code smells
+23:12:30 surgeon  surgeon.started [J36] worktree on branch lazarus/job-J36
+23:19:12 surgeon  tirion.finished [J36] CRASH: Tirion exited with code 1
+23:19:12 night    job.rejected [J36] REJECTED at surgeon: Tirion exited with code 1
+23:19:12 surgeon  surgeon.started [J36] worktree on branch lazarus/job-J36
+23:23:15 surgeon  surgeon.model_stalled [J36] {&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;afterSeconds&quot;:242}
+23:27:17 surgeon  surgeon.model_stalled [J36] {&quot;model&quot;:&quot;moonshotai/kimi-k3.1-pro&quot;,&quot;afterSeconds&quot;:242}
+23:31:20 surgeon  surgeon.model_stalled [J36] {&quot;model&quot;:&quot;minimaxai/minimax-m3.1-flash&quot;,&quot;afterSeconds&quot;:243}
+23:31:20 surgeon  tirion.finished [J36] CRASH: Tirion exited with code 1
+23:31:20 night    job.rejected [J36] REJECTED at surgeon: every Surgeon model was silent
+23:31:20 night    job.needs_human [J36] NEEDS HUMAN after 2 attempts: every Surgeon model was silent
+23:31:20 night    night.time_left [J37] {&quot;minutesLeft&quot;:16,&quot;needMinutes&quot;:28,&quot;jobId&quot;:&quot;J37&quot;,&quot;attempt&quot;:1}
+23:31:20 night    night.finished night closed: NIGHT_MAX_HOURS, 22 merged, 5 needs-human</pre></section>
+<section class="block"><h2>Treatment log</h2><ul><li><span class="treatment-title">J01 Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/2986792eacbc64f85790831904f4476bf6fe998b">2986792eac</a> <span class="commit-message">merge job J01: Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_d6fb00b6-b0db-4bae-8c35-1c1081a09ed7, trace_222923f3-5ab7-456c-ab2a-a033ea65beb3, trace_6a4b0065-537c-46eb-b419-7c20356d2bd0
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J02 Upgrade nyc in package.json to the newest version that clears cross-spawn (npm audit suggests 3.1.0, an older major, so do not downgrade)</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/4a9e2ea0de8c762e889653821c64b85d1bd3a35e">4a9e2ea0de</a> <span class="commit-message">merge job J02: Upgrade nyc in package.json to the newest version that clears cross-spawn (npm audit suggests 3.1.0, an older major, so do not downgrade) (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_79e78caf-39cd-438c-8f36-5aa9b27f1537, trace_730106f3-b724-4707-a419-d314da10421d, trace_b5d7461d-7e99-4518-a2fb-80b7eb9726d8
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J03 Upgrade karma-phantomjs-launcher in package.json to the newest version that clears extract-zip, form-data, qs, request, tough-cookie and 1 more (npm audit suggests 0.2.3, an older major, so do not downgrade)</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/88cbbc23c6660a3ef74594862aaa84a549ccdb31">88cbbc23c6</a> <span class="commit-message">merge job J03: Upgrade karma-phantomjs-launcher in package.json to the newest version that clears extract-zip, form-data, qs, request, tough-cookie and 1 more (npm audit suggests 0.2.3, an older major, so do not downgrade) (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_d349c612-bafd-4afc-a443-2d8499664a73, trace_241f99ab-0a76-43a9-ac0a-21955b89d35d, trace_79314257-f022-416c-a7a3-6874bec0f64c
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J04 Upgrade taper to 0.4.0 in package.json, which clears minimist, uglify-js</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/77d91ce9c13f783b22543fa79d103e41f31ca2fb">77d91ce9c1</a> <span class="commit-message">merge job J04: Upgrade taper to 0.4.0 in package.json, which clears minimist, uglify-js (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_85f9bf5a-0169-4f39-a4b2-95866acf3da7, trace_925e969e-963b-42a6-a8b8-adebc161b464
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J06 Add an npm overrides entry in package.json that pins @tootallnate/once to the lowest version that clears the advisories, then install</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/d56f0bd9d1aad3b4f76a48366ed17914245609ba">d56f0bd9d1</a> <span class="commit-message">merge job J06: Add an npm overrides entry in package.json that pins @tootallnate/once to the lowest version that clears the advisories, then install (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_ec2b87dd-6812-45db-a10b-a3cc34e96801, trace_e066cf67-ffb6-4f63-8a37-83933c49b0a8, trace_c0101c0c-540a-4bea-b877-e9cb1c3a8cc8
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J07 Add an npm overrides entry in package.json that pins ajv to the lowest version that clears the advisories, then install</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/4b9f07b6c116162ad2c799d8d28d46d87413c2a5">4b9f07b6c1</a> <span class="commit-message">merge job J07: Add an npm overrides entry in package.json that pins ajv to the lowest version that clears the advisories, then install (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_019638fa-b926-4355-8454-e024ebdf4b91, trace_8eb3314e-f64c-4f86-b1f6-e4eff803cacc
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J12 Add an npm overrides entry in package.json that pins js-yaml to the lowest version that clears the advisories, then install</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/aa993cef8247040d23db64c8b61683b3aaac3ea5">aa993cef82</a> <span class="commit-message">merge job J12: Add an npm overrides entry in package.json that pins js-yaml to the lowest version that clears the advisories, then install (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_74fa4d62-779c-4815-9d47-b2a3942507b0, trace_28e89abb-2783-4962-82a3-5a3c8691a9ae
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J16 Add an npm overrides entry in package.json that pins trim-newlines to the lowest version that clears the advisories, then install</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/35535784f7d3753d8b92d05669e382f639392c04">35535784f7</a> <span class="commit-message">merge job J16: Add an npm overrides entry in package.json that pins trim-newlines to the lowest version that clears the advisories, then install (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_28b46e68-fc24-428e-8f4a-b97f17b2fe68, trace_9f6d0408-99a6-4b88-90a8-ad595bc701c9
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J19 Update browserify to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/d6b790d3dc4bf16847b8a48b9f9d36a394096578">d6b790d3dc</a> <span class="commit-message">merge job J19: Update browserify to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_1edc78ce-7536-435e-b11b-b181f8b94ee3, trace_b798b374-b42a-4515-b522-6db01f3d3b03
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J20 Update browserify-istanbul to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/38e968ac514cc29b66834e491971e1f1e66501e1">38e968ac51</a> <span class="commit-message">merge job J20: Update browserify-istanbul to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_2e046606-2278-4669-bfee-1ec20a459804, trace_9ff45daf-0481-4ba6-a7a4-3c5c44341f7d
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J21 Update form-data to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/7d25bd4353c1a1fb2b53c7cd5406d5139bb1668c">7d25bd4353</a> <span class="commit-message">merge job J21: Update form-data to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_ec9d0c1a-d018-4512-a574-5bfc09c7a0f0, trace_6c95e859-5e52-4c4f-92a4-955a41c5b903
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J22 Update http-signature to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/a03fb89c96864f58519211eeea4ba82b191903bc">a03fb89c96</a> <span class="commit-message">merge job J22: Update http-signature to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_b9562df0-d651-4f77-ab6d-ff0c01745594, trace_d9648540-e1d0-429a-8732-7408b351d0f6
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J24 Update karma-browserify to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/58e7ddda59c0a8497f8202e16a468a8ac1dbb921">58e7ddda59</a> <span class="commit-message">merge job J24: Update karma-browserify to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_d3eaaa04-9bec-416c-81b3-aa8d91a08120, trace_fe6c38a0-85c5-43f5-954c-203df0275dc9
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J25 Update karma-cli to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/10f47f04aef890e2e9e2c323500f36088c0b77d3">10f47f04ae</a> <span class="commit-message">merge job J25: Update karma-cli to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_7595f87d-09f7-4382-b3a1-67da1da7fc93, trace_a0dfb707-7164-42da-ae85-279f98826a8c
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J26 Update karma-coverage to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/678334f11b834dee6ad77e2ea544dcf73dbd9e98">678334f11b</a> <span class="commit-message">merge job J26: Update karma-coverage to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_7da7b9b5-01ff-4804-8d29-27b2b3bb6a33, trace_4c21bf9a-c1e7-4689-aae0-e92da47065c1
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J27 Update karma-tap to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/4c927b012011dc3f64762ecb03d5363ee1df74d6">4c927b0120</a> <span class="commit-message">merge job J27: Update karma-tap to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_377c7d66-86c4-49ea-a547-49e9ecccff9e, trace_c1274688-6de1-483e-8a66-9fc98883b758, trace_70679b00-0d25-435a-a2bd-292df0d1989d
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J28 Update mime-types to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/677974751e70f23055037f0e195aff8e1ae83fb3">677974751e</a> <span class="commit-message">merge job J28: Update mime-types to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_f12b5a73-9433-4899-8863-63a4646e7d69, trace_fe547a14-45e0-43b9-bd4c-892219fe6c7c, trace_539d0863-c74d-469e-b80a-ff0e6f45bc86
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J29 Update nyc to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/07f2e40d8bff1663c605752d72e60254215cad8c">07f2e40d8b</a> <span class="commit-message">merge job J29: Update nyc to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_8d163814-03ed-4d9b-87c6-1cfea7614c9d, trace_f32d9957-4976-440b-bcf1-416de52fa140
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J30 Update qs to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/648b12e702512a0ecb832c99f47d99800b58395a">648b12e702</a> <span class="commit-message">merge job J30: Update qs to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_f7e4bdbf-6db7-46b5-b224-9404a4db34d5, trace_b3c2b21e-1c46-45cb-b067-b01423f29f4f
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J31 Update rimraf to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/5bd092be25578f21223d0e46cdeb3be9b7dff651">5bd092be25</a> <span class="commit-message">merge job J31: Update rimraf to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_f29e576c-2700-4e07-95e1-364798f8acf1, trace_067fc292-070c-42c8-b351-c2aabe204dc1
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J34 Update tough-cookie to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/5b07d258219dc4ff32abab8a16375cdd34a30a62">5b07d25821</a> <span class="commit-message">merge job J34: Update tough-cookie to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_0b91cc0e-9ef0-4c70-9e76-2b41c80372a3, trace_2930dd21-5e07-4bfc-be3a-9d426b6ba6c5
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J35 Update uuid to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/738e161966871fab6e59f70d5f5395554bea5248">738e161966</a> <span class="commit-message">merge job J35: Update uuid to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_e86422a2-f643-40e1-aef0-4b0765c09625, trace_6503a27c-3625-4684-a1e1-441455d46f95, trace_2477ac98-eefe-405d-bb9e-de1a4507de2e
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_coverage</td><td>OK</td><td>100.0</td><td>80</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li></ul></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">rejected fix</span> J01 was rejected at surgeon: Tirion exited with code 1</li>
+<li><span class="kind">rejected fix</span> J02 was rejected at verification: npm run test-cov has 1 new failing test(s) not in baseline: redirected request is timed with rollup &gt; should be equal</li>
+<li><span class="kind">rejected fix</span> J03 was rejected at surgeon: Tirion exited with code 1</li>
+<li><span class="kind">rejected fix</span> J05 was rejected at surgeon (after 2 attempts): Tirion exited with code 1</li>
+<li><span class="kind">rejected fix</span> J06 was rejected at surgeon: Tirion exited with code 1</li>
+<li><span class="kind">rejected fix</span> J10 was rejected at surgeon (after 2 attempts): Surgeon ended with status no_change</li>
+<li><span class="kind">rejected fix</span> J27 was rejected at verification: npm run test-cov has 1 new failing test(s) not in baseline: non-redirected request is timed &gt; should be equal</li>
+<li><span class="kind">rejected fix</span> J28 was rejected at verification: npm run test-cov has 2 new failing test(s) not in baseline: piping from a file &gt; should be equal, piping from a file with content-length &gt; should be equal</li>
+<li><span class="kind">rejected fix</span> J32 was rejected at policy (after 2 attempts): policy:no-suppression: Added line contains suppression pattern &quot;eslint-disable&quot;: var consumer_secret_or_private_key = oa.oauth_consumer_secret || oa.oauth_private_key // eslint-disable-line camelcase; policy:diff-budget: Diff has 3132 changed lines, exceeding budget of 400</li>
+<li><span class="kind">rejected fix</span> J33 was rejected at verification: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...</li>
+<li><span class="kind">rejected fix</span> J33 was rejected at policy: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN PRIVATE KEY-----</li>
+<li><span class="kind">rejected fix</span> J35 was rejected at surgeon: Tirion exited with code 1</li>
+<li><span class="kind">rejected fix</span> J36 was rejected at surgeon (after 2 attempts): every Surgeon model was silent</li>
+<li><span class="kind">needs a human</span> J05 needs a human after 2 attempts: Tirion exited with code 1</li>
+<li><span class="kind">needs a human</span> J10 needs a human after 2 attempts: Surgeon ended with status no_change</li>
+<li><span class="kind">needs a human</span> J32 needs a human after 2 attempts: policy:no-suppression: Added line contains suppression pattern &quot;eslint-disable&quot;: var consumer_secret_or_private_key = oa.oauth_consumer_secret || oa.oauth_private_key // eslint-disable-line camelcase; policy:diff-budget: Diff has 3132 changed lines, exceeding budget of 400</li>
+<li><span class="kind">needs a human</span> J33 needs a human after 2 attempts: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN PRIVATE KEY-----</li>
+<li><span class="kind">needs a human</span> J36 needs a human after 2 attempts: every Surgeon model was silent</li>
+<li><span class="kind">skipped</span> J37: not enough time left in the night</li>
+<li><span class="kind">crash</span> J01: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J03: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J05: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J05: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J06: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J32: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J35: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J36: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J36: Tirion exited with code 1</li></ul></section>
+</main>
+</body>
+</html>

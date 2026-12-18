@@ -1,0 +1,47 @@
+a35c399 merge job J35: Update uuid to the latest version (gate passed)
+738e161 job J35: Update uuid to the latest version
+dd66966 merge job J34: Update tough-cookie to the latest version (gate passed)
+5b07d25 job J34: Update tough-cookie to the latest version
+6d0bf52 merge job J31: Update rimraf to the latest version (gate passed)
+5bd092b job J31: Update rimraf to the latest version
+0b57a80 merge job J30: Update qs to the latest version (gate passed)
+648b12e job J30: Update qs to the latest version
+85af6ce merge job J29: Update nyc to the latest version (gate passed)
+07f2e40 job J29: Update nyc to the latest version
+3053b1b merge job J28: Update mime-types to the latest version (gate passed)
+6779747 job J28: Update mime-types to the latest version
+e673ffb job J28: Update mime-types to the latest version
+235435a merge job J27: Update karma-tap to the latest version (gate passed)
+4c927b0 job J27: Update karma-tap to the latest version
+a1a0f9d job J27: Update karma-tap to the latest version
+9057368 merge job J26: Update karma-coverage to the latest version (gate passed)
+678334f job J26: Update karma-coverage to the latest version
+6fbfc65 merge job J25: Update karma-cli to the latest version (gate passed)
+10f47f0 job J25: Update karma-cli to the latest version
+68d59f0 merge job J24: Update karma-browserify to the latest version (gate passed)
+58e7ddd job J24: Update karma-browserify to the latest version
+1461b97 merge job J22: Update http-signature to the latest version (gate passed)
+a03fb89 job J22: Update http-signature to the latest version
+babd38c merge job J21: Update form-data to the latest version (gate passed)
+7d25bd4 job J21: Update form-data to the latest version
+a655b6d merge job J20: Update browserify-istanbul to the latest version (gate passed)
+38e968a job J20: Update browserify-istanbul to the latest version
+4223638 merge job J19: Update browserify to the latest version (gate passed)
+d6b790d job J19: Update browserify to the latest version
+ec756b1 merge job J16: Add an npm overrides entry in package.json that pins trim-newlines to the lowest version that clears the advisories, then install (gate passed)
+3553578 job J16: Add an npm overrides entry in package.json that pins trim-newlines to the lowest version that clears the advisories, then install
+0e90e80 merge job J12: Add an npm overrides entry in package.json that pins js-yaml to the lowest version that clears the advisories, then install (gate passed)
+aa993ce job J12: Add an npm overrides entry in package.json that pins js-yaml to the lowest version that clears the advisories, then install
+60f83e4 merge job J07: Add an npm overrides entry in package.json that pins ajv to the lowest version that clears the advisories, then install (gate passed)
+4b9f07b job J07: Add an npm overrides entry in package.json that pins ajv to the lowest version that clears the advisories, then install
+5089b57 merge job J06: Add an npm overrides entry in package.json that pins @tootallnate/once to the lowest version that clears the advisories, then install (gate passed)
+d56f0bd job J06: Add an npm overrides entry in package.json that pins @tootallnate/once to the lowest version that clears the advisories, then install
+25315fe merge job J04: Upgrade taper to 0.4.0 in package.json, which clears minimist, uglify-js (gate passed)
+77d91ce job J04: Upgrade taper to 0.4.0 in package.json, which clears minimist, uglify-js
+0416d6f merge job J03: Upgrade karma-phantomjs-launcher in package.json to the newest version that clears extract-zip, form-data, qs, request, tough-cookie and 1 more (npm audit suggests 0.2.3, an older major, so do not downgrade) (gate passed)
+88cbbc2 job J03: Upgrade karma-phantomjs-launcher in package.json to the newest version that clears extract-zip, form-data, qs, request, tough-cookie and 1 more (npm audit suggests 0.2.3, an older major, so do not downgrade)
+394c549 merge job J02: Upgrade nyc in package.json to the newest version that clears cross-spawn (npm audit suggests 3.1.0, an older major, so do not downgrade) (gate passed)
+4a9e2ea job J02: Upgrade nyc in package.json to the newest version that clears cross-spawn (npm audit suggests 3.1.0, an older major, so do not downgrade)
+75eaa8d job J02: Upgrade nyc in package.json to the newest version that clears cross-spawn (npm audit suggests 3.1.0, an older major, so do not downgrade)
+d0af952 merge job J01: Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more (gate passed)
+2986792 job J01: Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more
