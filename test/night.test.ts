@@ -506,3 +506,80 @@ describe("runNight additional branches", () => {
     expect(resumedEvent?.detail?.message).toMatch(/^resumed at job 3 of 3, \d+ steps skipped$/);
   });
 });
+
+describe("already-done pre-check", () => {
+  const auditNoElliptic = JSON.stringify({ vulnerabilities: {} });
+  const auditWithElliptic = JSON.stringify({
+    vulnerabilities: {
+      elliptic: { name: "elliptic", severity: "high", isDirect: false, via: [{}] , fixAvailable: true },
+    },
+  });
+
+  function makeAuditJob(doneCondition: string): Job {
+    return {
+      id: "J01",
+      concern: "security",
+      title: "Audit elliptic",
+      doneCondition,
+      branch: "lazarus/job-J01",
+      tirionPrompt: "Prompt for J01",
+    };
+  }
+
+  function makeCommandRunner(auditJson: string) {
+    return vi.fn(async (file: string, args: readonly string[]) => {
+      if (file === "npm" && args[0] === "audit") {
+        return { exitCode: 0, stdout: auditJson, stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+  }
+
+  function makeFailingInstallRunner(auditJson: string) {
+    return vi.fn(async (file: string, args: readonly string[]) => {
+      if (file === "npm" && args[0] === "audit") {
+        return { exitCode: 0, stdout: auditJson, stderr: "" };
+      }
+      if (file === "npm" && (args[0] === "ci" || args[0] === "install")) {
+        return { exitCode: 1, stdout: "", stderr: "install failed" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+  }
+
+  it("audit JSON without elliptic: surgeon not called, job.already_done event, jobsAlreadyDone=1", async () => {
+    const steps = fakeSteps({ jobs: [makeAuditJob("npm audit reports no advisories for elliptic")], totalFindings: 1, droppedCount: 0 });
+    const commandRunner = makeCommandRunner(auditNoElliptic);
+    const { result, logger } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).not.toHaveBeenCalled();
+    const logged = await events(logger);
+    expect(logged.some((e) => e.event === "job.already_done" && e.job === "J01")).toBe(true);
+    expect(result.jobsAlreadyDone).toBe(1);
+  });
+
+  it("audit JSON with elliptic: surgeon is called", async () => {
+    const steps = fakeSteps({ jobs: [makeAuditJob("npm audit reports no advisories for elliptic")], totalFindings: 1, droppedCount: 0 });
+    const commandRunner = makeCommandRunner(auditWithElliptic);
+    const { result } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(result.jobsMerged).toBe(1);
+  });
+
+  it("install call returns exitCode 1: job.precheck.install_failed event and surgeon called", async () => {
+    const steps = fakeSteps({ jobs: [makeAuditJob("npm audit reports no advisories for elliptic")], totalFindings: 1, droppedCount: 0 });
+    const commandRunner = makeFailingInstallRunner(auditNoElliptic);
+    const { result, logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(logged.some((e) => e.event === "job.precheck.install_failed" && e.job === "J01")).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(result.jobsMerged).toBe(1);
+  });
+
+  it("job with doneCondition 'npm run build exits 0': commandRunner never called", async () => {
+    const steps = fakeSteps(plan(1));
+    const commandRunner = vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" }));
+    const { result } = await execute(steps, { commandRunner });
+    expect(commandRunner).not.toHaveBeenCalled();
+    expect(result.jobsMerged).toBe(1);
+  });
+});

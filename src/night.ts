@@ -35,7 +35,7 @@ import {
 } from "./agents/surgeon.js";
 import { verifyJob, type VerificationResult, type VerifierOptions } from "./agents/verifier.js";
 import { checkDoneCondition, type DoneConditionContext } from "./agents/verifier.js";
-import { patientInstallCommand, runCommand, fileExists } from "./agents/triage.js";
+import { patientInstallCommand, runCommand, fileExists, type CommandRunner } from "./agents/triage.js";
 import {
   mergeJob,
   MERGE_AGENT,
@@ -85,6 +85,8 @@ export interface NightOptions {
   plannerRunner?: OmegaAgentRunner;
   /** The Omega agent run function for the Triage agent; defaults to omega-sdk's runAgent. */
   triageRunner?: (env: NodeJS.ProcessEnv, options?: { fetch?: typeof fetch }) => Promise<import("./agents/planner-agent.js").OmegaAgentRunner>;
+  /** Injected command runner for pre-checks; defaults to runCommand. */
+  commandRunner?: CommandRunner;
   steps?: Partial<NightSteps>;
 }
 
@@ -109,6 +111,7 @@ interface NightContext {
   plannerRunner?: OmegaAgentRunner;
   triageRunner?: (env: NodeJS.ProcessEnv, options?: { fetch?: typeof fetch }) => Promise<import("./agents/planner-agent.js").OmegaAgentRunner>;
   steps: NightSteps;
+  commandRunner: CommandRunner;
 }
 
 const DEFAULT_STEPS: NightSteps = {
@@ -202,6 +205,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     plannerRunner: options.plannerRunner,
     triageRunner: options.triageRunner,
     steps: { ...DEFAULT_STEPS, ...options.steps },
+    commandRunner: options.commandRunner ?? runCommand,
   };
   const vitals = await triageOnce(context);
   const plan = await planOnce(context, vitals);
@@ -313,7 +317,7 @@ async function preCheckJob(job: Job, context: NightContext): Promise<boolean> {
   // Run the patient install command in the patient checkout
   const hasLockfile = await fileExists(path.join(worktreePath, "package-lock.json"));
   const installCmd = patientInstallCommand(context.env, hasLockfile);
-  const installOutcome = await runCommand(installCmd.file, installCmd.args, worktreePath);
+  const installOutcome = await context.commandRunner(installCmd.file, installCmd.args, worktreePath);
   if (installOutcome.exitCode !== 0) {
     await context.logger.log({
       agent: NIGHT_AGENT,
@@ -329,7 +333,7 @@ async function preCheckJob(job: Job, context: NightContext): Promise<boolean> {
     build: { command: null, exitCode: null, ok: true },
     tests: { command: "npm test", exitCode: 0, passed: 0, failed: 0, coverage: null },
     worktreePath,
-    runner: runCommand,
+    runner: context.commandRunner,
     env: context.env,
   };
 
@@ -590,7 +594,7 @@ function storedJobState(records: CheckpointRecord[], jobId: string): StoredJobSt
     return undefined;
   }
   const state = detail as Partial<StoredJobState>;
-  const statuses: StoredJobStatus[] = ["running", "retry", "merged", "needs_human", "skipped"];
+  const statuses: StoredJobStatus[] = ["running", "retry", "merged", "needs_human", "skipped", "already_done"];
   return statuses.includes(state.status as StoredJobStatus) && typeof state.attempt === "number"
     ? (state as StoredJobState)
     : undefined;
