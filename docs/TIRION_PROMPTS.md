@@ -70,6 +70,7 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 62 | Write the fixed PATH at the git call so Sonar can see it | built by Nemotron (a099e34), 634 tests, gate green again |
 | 63 | Triage agent coverage tests (reply shapes, JSON extraction, every validation failure) | built by GLM (78fcbfb), 661 tests, triage-agent.ts lines 83% to 99% |
 | 64 | Nurse and gate coverage tests (note validation, quality gate polling, retries) | built by Nemotron (663b0d1), 697 tests, nurse-agent.ts 88% to 97%, gate.ts 92% to 94% |
+| 65 | Verifier coverage tests (build start failure, policy check, changed files, lcov edge cases) | built by Nemotron (4012c3a), 715 tests, verifier.ts lines 92% to 100% |
 
 ## Standing rules
 
