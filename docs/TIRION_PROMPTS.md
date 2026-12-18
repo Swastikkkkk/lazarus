@@ -73,6 +73,16 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 65 | Verifier coverage tests (build start failure, policy check, changed files, lcov edge cases) | built by Nemotron (4012c3a), 715 tests, verifier.ts lines 92% to 100% |
 | 66 | Night and surgeon coverage tests | too big: Nemotron timed out, Qwen and MiniMax failed; no code changed, split into 67 |
 | 67 | Night coverage tests (patient checkout, budget validation) | built by Nemotron (c6c97ef), 723 tests, night.ts lines 93% to 96% |
+| 68 | Handover script module for the morning video | too big: every model hit the 15 minute limit; no code changed, parked |
+| 69 | Handover email digest | cancelled before it ran; not built yet |
+| 70 | Discord handover message (bot or webhook, video attached up to 10 MB) | built by Tirion (3c670c9), 742 tests |
+| 71 | Whole sample video in one prompt | too big: every model hit the 15 minute limit; split into 73 to 77 |
+| 72 | Fix Sonar S3923 in the Discord module | built by Nemotron (f39c163), 742 tests |
+| 73 | Remotion project skeleton for the handover video, Piper voice script | built by Nemotron (4694e7c), typecheck passes |
+| 74 | Avatar portraits for Dr. Triage, Dr. Scalpel and Nurse Night | built by Tirion (a7549cf), typecheck passes |
+| 75 | Register the Remotion root | built by Nemotron (c1a884a) |
+| 76 | Play each line's audio at its own time | built by Tirion (698b89b) |
+| 77 | Card text size, Poppins, under 45 seconds | built by Nemotron (0105dd7); sample renders at 44.6 s |
 
 ## Standing rules
 
