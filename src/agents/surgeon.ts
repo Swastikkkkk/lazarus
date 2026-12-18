@@ -19,6 +19,7 @@ import { tracedCall } from "../tracing.js";
 import type { Job } from "./planner.js";
 
 export const DEFAULT_SURGEON_TIMEOUT_MINUTES = 90;
+export const DEFAULT_SURGEON_QUICK_FAIL_SECONDS = 90;
 
 /** The budget for one Tirion try: LAZARUS_SURGEON_TIMEOUT_MINUTES must be a positive number; unset means the default. */
 export function readSurgeonTimeoutMinutes(env: NodeJS.ProcessEnv = process.env): number {
@@ -58,6 +59,19 @@ export function readSurgeonModels(env: NodeJS.ProcessEnv = process.env): string[
     return [requiredEnv(env, "TIRION_BASE_MODEL")];
   }
   return models;
+}
+
+/** The quick failure budget: LAZARUS_SURGEON_QUICK_FAIL_SECONDS must be a positive number; unset means the default. */
+export function readSurgeonQuickFailSeconds(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.LAZARUS_SURGEON_QUICK_FAIL_SECONDS?.trim();
+  if (raw === undefined || raw === "") {
+    return DEFAULT_SURGEON_QUICK_FAIL_SECONDS;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error("LAZARUS_SURGEON_QUICK_FAIL_SECONDS must be a positive number");
+  }
+  return value;
 }
 
 /** The silence budget: LAZARUS_SURGEON_FIRST_ANSWER_SECONDS must be a positive number; unset means the default. */
@@ -706,6 +720,7 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
   const timeoutMs = timeoutMinutes * 60 * 1000;
   // The silence budget fails like the overall budget: before anything starts.
   const firstAnswerMs = readSurgeonFirstAnswerSeconds(env) * 1000;
+  const quickFailMs = readSurgeonQuickFailSeconds(env) * 1000;
   const nowClock = options.now ?? ((): Date => new Date());
   const logger = options.logger ?? new JsonlLogger({ runsDir: options.runsDir, now: options.now });
   const patientPath = path.resolve(options.patientPath);
@@ -771,6 +786,7 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
           env,
           timeoutMs,
           firstAnswerMs,
+          quickFailMs,
           commandRunner: options.commandRunner ?? runTirionCommand,
           gitRunner: options.gitRunner ?? runGitCommand,
           logger,
@@ -796,17 +812,22 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
   }
 
   if (logFinished) {
+    const reason = await readRunOutcomeReason(tirion.jsonlPath);
+    const detail: Record<string, unknown> = {
+      exitCode: tirion.exitCode,
+      duration: tirion.duration,
+      timedOut: tirion.timedOut,
+      promptedForInput: tirion.promptedForInput,
+      traceId: tirion.traceId ?? null,
+    };
+    if (reason !== null) {
+      detail.reason = reason;
+    }
     await logger.log({
       agent: "surgeon",
       event: "tirion.finished",
       job: job.id,
-      detail: {
-        exitCode: tirion.exitCode,
-        duration: tirion.duration,
-        timedOut: tirion.timedOut,
-        promptedForInput: tirion.promptedForInput,
-        traceId: tirion.traceId ?? null,
-      },
+      detail,
     });
   }
 
@@ -834,6 +855,34 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
       });
       return result;
     }
+  }
+
+  // Timeout with no changes: special reason for retry prompt.
+  if (tirion.timedOut) {
+    const gitRunner = options.gitRunner ?? runGitCommand;
+    const status = await gitRunner(["status", "--porcelain"], worktreePath);
+    if (status.exitCode === 0 && status.stdout.trim() === "") {
+      const timedOutTirion = { ...tirion, error: "Tirion ran out of time before changing anything" };
+      return toResult(job, timedOutTirion, "failed", null);
+    }
+    // Has changes: soft exit like non-zero with changes.
+    const reason = await readRunOutcomeReason(tirion.jsonlPath);
+    await logger.log({
+      agent: "surgeon",
+      event: "tirion.incomplete",
+      job: job.id,
+      detail: { exitCode: tirion.exitCode, reason },
+    });
+    const commit = await commitChanges(job, worktreePath, gitRunner);
+    const result = toResult(job, tirion, commit.status, commit.commitSha);
+    await mark(options.checkpoints, checkpointJob, "commit", "done", result, commit.commitSha ?? undefined);
+    await logger.log({
+      agent: "surgeon",
+      event: commit.status === "committed" ? "surgeon.committed" : "surgeon.no_change",
+      job: job.id,
+      detail: { commitSha: commit.commitSha },
+    });
+    return result;
   }
 
   if (!tirion.ok) {
@@ -907,6 +956,7 @@ interface ExecuteTirionStepOptions {
   env: NodeJS.ProcessEnv;
   timeoutMs: number;
   firstAnswerMs: number;
+  quickFailMs: number;
   commandRunner: CommandRunner;
   gitRunner: GitRunner;
   logger: JsonlLogger;
@@ -987,7 +1037,36 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
       runId: options.runId,
     });
     budgetLeftMs -= Math.max(0, options.nowMs() - modelStartedAt);
-    if (execution.detail.ok || execution.detail.stalled !== true) {
+    if (execution.detail.ok) {
+      return execution;
+    }
+    const afterSeconds = Math.max(0, Math.round((options.nowMs() - modelStartedAt) / 1000));
+    // Quick failure: non-zero exit within quickFailMs, not timed out, no worktree changes.
+    // Treat like a stall (try next model) but do not add to stalled list.
+    const isQuickFailure =
+      !execution.detail.stalled &&
+      !execution.detail.timedOut &&
+      execution.detail.exitCode !== 0 &&
+      afterSeconds * 1000 <= options.quickFailMs;
+    if (isQuickFailure) {
+      const status = await options.gitRunner(["status", "--porcelain"], options.worktreePath);
+      if (status.exitCode === 0 && status.stdout.trim() === "") {
+        // Only log and continue if there's a next model to try.
+        if (index + 1 < models.length) {
+          await options.logger.log({
+            agent: "surgeon",
+            event: "surgeon.model_failed_fast",
+            job: options.job.id,
+            detail: { model, afterSeconds, exitCode: execution.detail.exitCode },
+          });
+          await cleanStalledWorktree(options.gitRunner, options.worktreePath);
+          continue;
+        }
+        // Last model or single model: return the actual failure.
+        return execution;
+      }
+    }
+    if (execution.detail.stalled !== true) {
       return execution;
     }
     // The model was silent: remember it, log it, drop its remains and try the next model.
@@ -999,7 +1078,7 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
       job: options.job.id,
       detail: {
         model,
-        afterSeconds: Math.max(0, Math.round((options.nowMs() - modelStartedAt) / 1000)),
+        afterSeconds,
       },
     });
     await cleanStalledWorktree(options.gitRunner, options.worktreePath);

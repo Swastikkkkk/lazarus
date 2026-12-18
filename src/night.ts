@@ -647,14 +647,18 @@ function logRejection(
     .then(() => ({ failure }));
 }
 
-function withFailureReasons(job: Job, reasons: readonly string[]): Job {
+export function withFailureReasons(job: Job, reasons: readonly string[]): Job {
   const retryPrompt = [
     job.tirionPrompt,
     "",
     "The previous attempt failed for these reasons:",
     ...reasons.map((reason) => `- ${reason}`),
-    "Fix these failures in this retry; do not ask a human for input.",
   ];
+  const ranOutOfTime = reasons.some((r) => r.includes("ran out of time"));
+  if (ranOutOfTime) {
+    retryPrompt.push("Last try ran out of time. Make the package.json change first, install once, then check.");
+  }
+  retryPrompt.push("Fix these failures in this retry; do not ask a human for input.");
   return { ...job, tirionPrompt: retryPrompt.join("\n") };
 }
 
