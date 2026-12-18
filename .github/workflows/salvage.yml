@@ -1,0 +1,57 @@
+# Saves a stopped laptop night without running anything: commits its logs and
+# bundles the merges in workspace/target, so they can be pushed to the patient later.
+name: salvage
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: "Patient branch the night worked on"
+        default: "master"
+      label:
+        description: "Folder name under reports/ for the saved files"
+        default: "salvage"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: night-self-hosted
+  cancel-in-progress: false
+
+jobs:
+  salvage:
+    runs-on: [self-hosted, lazarus]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: Bundle the merges and commit the logs
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          D="reports/${{ inputs.label }}"; mkdir -p "$D"
+          T=workspace/target; B="${{ inputs.target_branch }}"
+          if [ -d "$T/.git" ]; then
+            git -C "$T" fetch -q origin "$B" || true
+            n=$(git -C "$T" rev-list --count "origin/$B..$B" 2>/dev/null || echo 0)
+            echo "merges not on origin: $n"
+            if [ "$n" -gt 0 ]; then
+              git -C "$T" bundle create "$PWD/$D/patient-$B.bundle" "origin/$B..$B"
+              git -C "$T" log --format='%h %s' "origin/$B..$B" > "$D/patient-$B-commits.txt"
+            fi
+          else
+            echo "no patient checkout in workspace/target"
+          fi
+          git add -A runs reports
+          for s in "$NVIDIA_API_KEY" "$SONAR_TOKEN"; do
+            s=$(printf '%s' "$s" | tr -d '[:space:]')
+            if [ -n "$s" ] && git diff --cached -z --name-only | xargs -0 -r grep -lzF -- "$s" 2>/dev/null | grep -q .; then
+              echo "a secret is in the files, not committing"; git reset -q; exit 1
+            fi
+          done
+          git -c user.name="Lazarus night crew (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "night: salvage logs and merges (${{ inputs.label }})" || { echo "nothing to save"; exit 0; }
+          git pull -q --rebase origin main && git push -q origin HEAD:main
