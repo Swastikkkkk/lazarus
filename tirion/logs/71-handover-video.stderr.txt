@@ -1,0 +1,6 @@
+warning: Custom provider profile "nvidia" bypasses the URL allow-list; verify base_url=https://integrate.api.nvidia.com is trusted before credentials are sent to it. (provider_profiles.nvidia)
+tirion: session sess_b81106aba4687146
+
+warning: --timeout elapsed; cancelling the run and finalizing the session
+error: interrupted by termination signal (SIGTERM)
+  next: continue it in the session with `tirion --resume sess_b81106aba4687146`
