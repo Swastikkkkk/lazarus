@@ -7,6 +7,7 @@
  * needs a doctor — and every number links to its proof.
  */
 
+import path from "node:path";
 import type { Complication, MorningModel, TreatmentEntry } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
@@ -200,16 +201,24 @@ function renderDoctorSection(doctor: readonly string[]): string {
  * The report is written to reports/<run_id>/morning-<date>.md, so local paths
  * need to go up two levels (../../) to reach the repository root.
  * Web URLs (http://, https://, git@) are returned unchanged. */
-function toRelativeLink(path: string | null): string | null {
-  if (path === null) {
+export function toRelativeLink(filePath: string | null): string | null {
+  if (filePath === null) {
     return null;
   }
   // Web URLs stay as they are
-  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("git@")) {
-    return path;
+  if (filePath.startsWith("http://") || filePath.startsWith("https://") || filePath.startsWith("git@")) {
+    return filePath;
   }
-  // Local file paths get the ../../ prefix
-  return `../../${path}`;
+  // Absolute paths: make relative to cwd, use forward slashes
+  if (filePath.startsWith("/") || (filePath.length >= 2 && filePath[1] === ":")) {
+    const relative = path.relative(process.cwd(), filePath).split(path.sep).join("/");
+    if (relative.startsWith("..")) {
+      return null; // outside the repo
+    }
+    return `../../${relative}`;
+  }
+  // Relative paths get the ../../ prefix
+  return `../../${filePath}`;
 }
 
 function linkTarget(path: string | null): string {

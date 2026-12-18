@@ -101,7 +101,7 @@ describe("writeMorningReport", () => {
   });
 
   it("keeps the report sections in the chart's fixed order, complications listed first among the problems", async () => {
-    const { runsDir, jsonlPath } = await seedNight();
+    const { runsDir } = await seedNight();
     const result = await writeMorningReport({
       env: nurseEnv(),
       runsDir,
@@ -115,11 +115,12 @@ describe("writeMorningReport", () => {
     }
     expect(position("## Complications")).toBeLessThan(position("## What failed"));
     expect(position("## Complications")).toBeLessThan(position("## Needs a doctor"));
-    expect(report).toContain(`](${`../../${jsonlPath.replace(/\\/g, "/")}`})`);
+    // jsonlPath is an absolute path outside the repo, so toRelativeLink returns null (no link)
+    expect(report).toContain("- Chart source: `");
   });
 
   it("logs the shift: admitted, discharged, hours on shift, restarts survived", async () => {
-    const { runsDir, jsonlPath } = await seedNight();
+    const { runsDir } = await seedNight();
     const result = await writeMorningReport({
       env: nurseEnv(),
       runsDir,
@@ -128,8 +129,9 @@ describe("writeMorningReport", () => {
     const report = await fs.readFile(result.markdownPath, "utf8");
     expect(report).toContain(`- Admitted: ${NIGHT_START}`);
     expect(report).toContain("- Discharged: 2026-12-19T21:04:31.532Z");
-    expect(report).toContain("- Hours on shift: [0]");
-    expect(report).toContain(`[2](${`../../${jsonlPath}`})`);
+    // jsonlPath is an absolute path outside the repo, so toRelativeLink returns null (no link)
+    expect(report).toContain("- Hours on shift: [0]()");
+    expect(report).toContain("- Restarts survived: [2]()");
   });
 
   it("records the treatment log with commit, session and gate proofs", async () => {

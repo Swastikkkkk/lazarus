@@ -13,6 +13,7 @@ import type { Complication, MorningModel, TreatmentEntry } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
+import { toRelativeLink } from "./markdown.js";
 
 /** Renders the whole patient chart as one HTML document. */
 export function renderChartHtml(
@@ -198,21 +199,7 @@ function renderSection(title: string, body: string): string {
   return `<section class="block"><h2>${escapeHtml(title)}</h2>${body}</section>`;
 }
 
-/** Converts a local file path to a relative link for the report location.
- * The report is written to reports/<run_id>/morning-<date>.html, so local paths
- * need to go up two levels (../../) to reach the repository root.
- * Web URLs (http://, https://, git@) are returned unchanged. */
-function toRelativeLink(path: string | null): string | null {
-  if (path === null) {
-    return null;
-  }
-  // Web URLs stay as they are
-  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("git@")) {
-    return path;
-  }
-  // Local file paths get the ../../ prefix
-  return `../../${path}`;
-}
+
 
 /** The value as a link when a proof exists, otherwise as plain text. */
 function linked(value: string | number, proofUrl: string | null): string {

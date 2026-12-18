@@ -237,14 +237,14 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
 
   // Re-measure vitals after merges ("after" vitals)
   // Only when at least one job merged and the night is not out of time.
-  if (counts.jobsMerged > 0 && reason === "plan_complete") {
+  if (counts.jobsMerged > 0 && reason !== "NIGHT_MAX_HOURS") {
     try {
       const afterVitals = await context.steps.triage({
         repoPath: context.patientPath,
         config: context.config,
         env: context.env,
         logger: context.logger,
-        checkpoints: context.checkpoints,
+        checkpoints: undefined,
         now: context.now,
       });
       // Log with phase "after" so the nurse can distinguish it from the baseline.
@@ -254,10 +254,6 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
         job: "triage-after",
         detail: { ...afterVitals, phase: "after" },
       });
-      // Mark checkpoint steps under a separate job id so they never reuse baseline checkpoints.
-      for (const step of TRIAGE_STEPS) {
-        await context.checkpoints.markStep("triage-after", step, "done", undefined, afterVitals[step]);
-      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await context.logger.log({
