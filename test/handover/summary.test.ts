@@ -209,7 +209,14 @@ describe("buildPlainSummary", () => {
 
 describe("buildPlainSummary 'What went wrong'", () => {
   function wrongLines(text: string): string[] {
-    const section = text.split("What went wrong:")[1]?.split("Needs you:")[0] ?? "";
+    const afterWrong = text.split("What went wrong:")[1];
+    if (!afterWrong) return [];
+    // The section ends at "Not started for lack of time:" or "Needs you:" whichever comes first
+    const endIdx = Math.min(
+      afterWrong.indexOf("Not started for lack of time:") >= 0 ? afterWrong.indexOf("Not started for lack of time:") : Infinity,
+      afterWrong.indexOf("Needs you:") >= 0 ? afterWrong.indexOf("Needs you:") : Infinity
+    );
+    const section = endIdx === Infinity ? afterWrong : afterWrong.slice(0, endIdx);
     return section.trim().split("\n").filter((line) => line.startsWith("-"));
   }
 
@@ -262,7 +269,7 @@ describe("buildPlainSummary 'What went wrong'", () => {
     expect(wrongLines(text)).toEqual(["- J02: needs a human after 2 attempts: tests failed"]);
   });
 
-  it("shows a job-level time skip in plain words", () => {
+  it("shows a job-level time skip in its own section", () => {
     const model = makeModel({
       complications: [
         { kind: "skipped", job: "J07", title: "Bump eslint", text: "J07: not enough time left in the night" },
@@ -270,16 +277,24 @@ describe("buildPlainSummary 'What went wrong'", () => {
       failures: [],
     });
     const { text } = buildPlainSummary(model);
-    expect(wrongLines(text)).toEqual(["- J07 (Bump eslint): skipped: not enough time left in the night"]);
+    // What went wrong should be empty (only skipped jobs)
+    expect(wrongLines(text)).toEqual([]);
+    // Skipped jobs should appear in their own section
+    expect(text).toContain("Not started for lack of time:");
+    expect(text).toContain("- Not started for lack of time: J07 (Bump eslint)");
   });
 
-  it("keeps a night-level time skip as its own plain line", () => {
+  it("keeps a night-level time skip in its own section", () => {
     const model = makeModel({
       complications: [{ kind: "skipped", text: "not enough time left in the night" }],
       failures: [],
     });
     const { text } = buildPlainSummary(model);
-    expect(wrongLines(text)).toEqual(["- skipped: not enough time left in the night"]);
+    // What went wrong should be empty (only skipped jobs)
+    expect(wrongLines(text)).toEqual([]);
+    // Night-level skipped should appear in its own section
+    expect(text).toContain("Not started for lack of time:");
+    expect(text).toContain("- Not started for lack of time: skipped: not enough time left in the night");
   });
 
   it("keeps 'no time left for a retry' as it is", () => {
@@ -353,6 +368,20 @@ describe("buildPlainSummary 'What went wrong'", () => {
     });
     const { text } = buildPlainSummary(model);
     expect(text.length).toBeLessThanOrEqual(1800);
+  });
+  it("handles the task example: one merged job and one time skip", () => {
+    const model = makeModel({
+      treatments: [makeTreatment({ jobId: "J01", title: "Fix login bug" })],
+      complications: [
+        { kind: "skipped", job: "J02", title: "Upgrade eslint", text: "J02: not enough time left in the night" },
+      ],
+      failures: [],
+      doctor: [],
+    });
+    const { text } = buildPlainSummary(model);
+    expect(wrongLines(text)).toEqual([]);
+    expect(text).toContain("Not started for lack of time:");
+    expect(text).toContain("- Not started for lack of time: J02 (Upgrade eslint)");
   });
 });
 

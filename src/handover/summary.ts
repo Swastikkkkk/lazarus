@@ -146,10 +146,16 @@ function skippedLabel(kind: Complication["kind"], text: string): string {
   return kind === "skipped" && !text.startsWith("skipped") ? `skipped: ${text}` : text;
 }
 
+/** Formats a skipped job for the "Not started for lack of time" section. */
+function formatSkippedJob(job: string, title?: string): string {
+  return title ? `${job} (${shortenTitle(title)})` : job;
+}
+
 /**
  * "What went wrong", one line per job: complications and failures merged by
  * job id, the clearest reason kept once, the job id and its (shortened) title
  * shown once. Night-level problems stay their own lines, first.
+ * Skipped jobs are excluded from this section (they get their own section).
  */
 function buildWrongLines(model: MorningModel): string[] {
   const jobs = new Map<string, JobTrouble>();
@@ -167,6 +173,10 @@ function buildWrongLines(model: MorningModel): string[] {
   };
 
   for (const complication of model.complications) {
+    // Skip "skipped" complications - they get their own section (both job-level and night-level)
+    if (complication.kind === "skipped") {
+      continue;
+    }
     if (complication.job === undefined) {
       addNightLine(complication.kind, complication.text);
       continue;
@@ -231,6 +241,29 @@ function buildWrongLines(model: MorningModel): string[] {
   return lines;
 }
 
+/**
+ * Builds the "Not started for lack of time" lines for skipped jobs.
+ */
+function buildSkippedLines(model: MorningModel): string[] {
+  const skipped: Array<{ job: string; title?: string }> = [];
+  const nightSkipped: string[] = [];
+  for (const complication of model.complications) {
+    if (complication.kind === "skipped") {
+      if (complication.job !== undefined) {
+        skipped.push({ job: complication.job, title: complication.title });
+      } else {
+        // Night-level skip
+        nightSkipped.push(complication.text);
+      }
+    }
+  }
+  const lines = skipped.map((s) => `- Not started for lack of time: ${formatSkippedJob(s.job, s.title)}`);
+  for (const text of nightSkipped) {
+    lines.push(`- Not started for lack of time: ${skippedLabel("skipped", text)}`);
+  }
+  return lines;
+}
+
 /** Renders the plain text summary with the given list limits. */
 function renderSummary(model: MorningModel, options: BuildSummaryOptions, limits: SummaryLimits): string {
   const { nurseHeadline, reportUrl, repoUrl, runUrl } = options;
@@ -289,6 +322,14 @@ function renderSummary(model: MorningModel, options: BuildSummaryOptions, limits
     if (wrongLines.length > shown.length) {
       lines.push(`and ${wrongLines.length - shown.length} more`);
     }
+  }
+
+  // Not started for lack of time (skipped jobs)
+  const skippedLines = buildSkippedLines(model);
+  if (skippedLines.length > 0) {
+    lines.push("");
+    lines.push("Not started for lack of time:");
+    lines.push(...skippedLines);
   }
 
   // Needs you

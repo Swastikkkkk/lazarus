@@ -73,6 +73,7 @@ describe("createReadNightTool", () => {
       merged: 2,
       rejected: 1,
       needsHuman: 1,
+      skipped: 0,
       hoursOnShift: expect.any(Number),
       restarts: 2,
     });
@@ -510,6 +511,7 @@ describe("buildFallbackNote", () => {
 
   it("keeps 'Night closed' when the night did finish", () => {
     const note = buildFallbackNote(MODEL);
+    // MODEL has no skipped jobs, so skipped count should not appear
     expect(note.headline).toBe("Night closed: 2 merged, 1 rejected, 1 need a human");
   });
 
@@ -524,8 +526,31 @@ describe("buildFallbackNote", () => {
     });
     expect(model.dischargedAt).toBeNull();
     const note = buildFallbackNote(model);
+    // No skipped jobs in this model either
     expect(note.headline).toBe("Night stopped early: 1 merged, 1 rejected, 1 need a human");
   });
+});
+
+it("counts a skipped job and shows it in the headline", async () => {
+  const { buildMorningModel } = await import("../../src/nurse/chart.js");
+  const { parseNightEvents } = await import("../../src/nurse/events.js");
+  // A night with only a time skip (no jobs ran)
+  const lines = [
+    JSON.stringify({ ts: "2026-12-19T21:04:11.532Z", agent: "night", event: "night.started", detail: {} }),
+    JSON.stringify({ ts: "2026-12-19T21:05:00.000Z", agent: "night", event: "night.time_left", job: "J01", detail: { minutesLeft: 0 } }),
+    JSON.stringify({ ts: "2026-12-19T21:10:00.000Z", agent: "night", event: "night.finished", detail: { reason: "NIGHT_MAX_HOURS" } }),
+  ];
+  const events = parseNightEvents(lines.join("\n"));
+  const model = buildMorningModel({
+    events,
+    checkpointRecords: [],
+    sessionIds: new Map(),
+    env: nurseEnv(),
+    jsonlPath: "runs/test.jsonl",
+    runStamp: "2026-12-19T21-04-11Z",
+  });
+  const note = buildFallbackNote(model);
+  expect(note.headline).toBe("Night closed: 0 merged, 0 rejected, 0 need a human, 1 skipped for time");
 });
 
 describe("writeMorningReport with nurse", () => {

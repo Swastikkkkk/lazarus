@@ -55,7 +55,7 @@ export interface NightJobFact {
   /** The job's title when known. */
   title?: string;
   /** The job's final status. */
-  status: "merged" | "rejected" | "needs_human";
+  status: "merged" | "rejected" | "needs_human" | "skipped";
   /** The stage where it ended. */
   stage: string;
   /** Short reasons from the last event for this job. */
@@ -77,6 +77,7 @@ export interface NightTotals {
   merged: number;
   rejected: number;
   needsHuman: number;
+  skipped: number;
   hoursOnShift: number | null;
   restarts: number;
 }
@@ -110,7 +111,8 @@ export const NURSE_AGENT_ID = "nurse";
 export function createReadNightTool(model: MorningModel) {
   // Build a map of job id -> final status by processing complications in order:
   // needs_human wins over rejected (final state), merged from treatments wins over all.
-  const jobStatus = new Map<string, { status: "merged" | "rejected" | "needs_human"; stage: string; reasons: string[]; title?: string; gateConditions?: NightJobFact["gateConditions"] }>();
+  // Skipped jobs are only set if the job has no other final status.
+  const jobStatus = new Map<string, { status: "merged" | "rejected" | "needs_human" | "skipped"; stage: string; reasons: string[]; title?: string; gateConditions?: NightJobFact["gateConditions"] }>();
 
   // Start with merged jobs from treatments (final state: merged)
   for (const treatment of model.treatments) {
@@ -128,15 +130,31 @@ export function createReadNightTool(model: MorningModel) {
     });
   }
 
-  // Process complications: rejected fix and needs_human
+  // Process complications: rejected fix, needs_human, and skipped
   // We want the final state, so needs_human overrides rejected
+  // Skipped only applies if the job has no other final status
   for (const complication of model.complications) {
     if (!complication.job) continue;
     const isRejected = complication.kind === "rejected fix";
     const isNeedsHuman = complication.kind === "needs a human";
-    if (!isRejected && !isNeedsHuman) continue;
+    const isSkipped = complication.kind === "skipped";
+    if (!isRejected && !isNeedsHuman && !isSkipped) continue;
 
     const existing = jobStatus.get(complication.job);
+    
+    if (isSkipped) {
+      // Only mark as skipped if the job has no other final status
+      if (!existing) {
+        jobStatus.set(complication.job, {
+          status: "skipped",
+          stage: "not_started",
+          reasons: [complication.text.slice(0, 200)],
+          title: complication.title,
+        });
+      }
+      continue;
+    }
+
     const newStatus = isNeedsHuman ? "needs_human" : "rejected";
     const newStage = isRejected ? "verification" : "surgeon";
 
@@ -175,16 +193,19 @@ export function createReadNightTool(model: MorningModel) {
   let merged = 0;
   let rejected = 0;
   let needsHuman = 0;
+  let skipped = 0;
   for (const job of jobs) {
     if (job.status === "merged") merged++;
     else if (job.status === "rejected") rejected++;
     else if (job.status === "needs_human") needsHuman++;
+    else if (job.status === "skipped") skipped++;
   }
 
   const totals: NightTotals = {
     merged,
     rejected,
     needsHuman,
+    skipped,
     hoursOnShift: model.hoursOnShift,
     restarts: model.restarts,
   };
@@ -429,20 +450,22 @@ function cleanNurseNote(note: NurseNote): NurseNote {
 
 export function buildFallbackNote(model: MorningModel): NurseNote {
   // Count each job once by its final state (same logic as createReadNightTool)
-  const jobStatus = new Map<string, "merged" | "rejected" | "needs_human" | "already_done" | "skipped">();
+  const jobStatus = new Map<string, "merged" | "rejected" | "needs_human" | "skipped">();
 
   // Merged jobs from treatments
   for (const treatment of model.treatments) {
     jobStatus.set(treatment.jobId, "merged");
   }
 
-  // Complications: needs_human overrides rejected
+  // Complications: needs_human overrides rejected, skipped only if no other status
   for (const complication of model.complications) {
     if (!complication.job) continue;
     if (complication.kind === "needs a human") {
       jobStatus.set(complication.job, "needs_human");
     } else if (complication.kind === "rejected fix" && !jobStatus.has(complication.job)) {
       jobStatus.set(complication.job, "rejected");
+    } else if (complication.kind === "skipped" && !jobStatus.has(complication.job)) {
+      jobStatus.set(complication.job, "skipped");
     }
   }
 
@@ -451,6 +474,8 @@ export function buildFallbackNote(model: MorningModel): NurseNote {
     const match = failure.match(/^(\S+)/);
     if (!match) continue;
     const jobId = match[1];
+    // Only consider job IDs matching J\d+ pattern (e.g., J01, J02)
+    if (!/^J\d+$/.test(jobId)) continue;
     if (jobStatus.has(jobId)) continue;
     const inDoctor = model.doctor.some((d) => d.startsWith(jobId + " "));
     jobStatus.set(jobId, inDoctor ? "needs_human" : "rejected");
@@ -459,15 +484,20 @@ export function buildFallbackNote(model: MorningModel): NurseNote {
   let merged = 0;
   let rejected = 0;
   let needsHuman = 0;
+  let skipped = 0;
   for (const status of jobStatus.values()) {
     if (status === "merged") merged++;
     else if (status === "rejected") rejected++;
     else if (status === "needs_human") needsHuman++;
+    else if (status === "skipped") skipped++;
   }
 
   // An unclosed log (no night.finished) is a night that stopped early; the
   // headline must say so instead of claiming the night closed.
-  const headline = `${model.dischargedAt === null ? "Night stopped early" : "Night closed"}: ${merged} merged, ${rejected} rejected, ${needsHuman} need a human`;
+  let headline = `${model.dischargedAt === null ? "Night stopped early" : "Night closed"}: ${merged} merged, ${rejected} rejected, ${needsHuman} need a human`;
+  if (skipped > 0) {
+    headline += `, ${skipped} skipped for time`;
+  }
 
   const rejectionReasons = model.complications
     .filter((c) => c.kind === "rejected fix")
