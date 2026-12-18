@@ -13,6 +13,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { JsonlLogger } from "../log/jsonl-logger.js";
+import type { LogEvent } from "../log/jsonl-logger.js";
 import type { CheckpointRecord, CheckpointStore, StepStatus } from "../state/checkpoint-store.js";
 import { tracedCall } from "../tracing.js";
 import type { Job } from "./planner.js";
@@ -587,6 +588,33 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
       },
     });
   }
+
+  // Soft exit: non-zero exit without timeout or input prompt, but worktree has changes.
+  // Commit the changes and continue to the Verifier.
+  if (!tirion.ok && !tirion.timedOut && !tirion.promptedForInput) {
+    const gitRunner = options.gitRunner ?? runGitCommand;
+    const status = await gitRunner(["status", "--porcelain"], worktreePath);
+    if (status.exitCode === 0 && status.stdout.trim() !== "") {
+      const reason = await readRunOutcomeReason(tirion.jsonlPath);
+      await logger.log({
+        agent: "surgeon",
+        event: "tirion.incomplete",
+        job: job.id,
+        detail: { exitCode: tirion.exitCode, reason },
+      });
+      const commit = await commitChanges(job, worktreePath, gitRunner);
+      const result = toResult(job, tirion, commit.status, commit.commitSha);
+      await mark(options.checkpoints, checkpointJob, "commit", "done", result, commit.commitSha ?? undefined);
+      await logger.log({
+        agent: "surgeon",
+        event: commit.status === "committed" ? "surgeon.committed" : "surgeon.no_change",
+        job: job.id,
+        detail: { commitSha: commit.commitSha },
+      });
+      return result;
+    }
+  }
+
   if (!tirion.ok) {
     return toResult(job, tirion, "failed", null);
   }
@@ -892,4 +920,30 @@ function assertGitOk(outcome: GitOutcome, command: string): void {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Reads the last "run_outcome" event from a Tirion jsonl file and returns its reason.
+ * Returns null if the file is missing, unreadable, or contains no run_outcome event.
+ */
+async function readRunOutcomeReason(jsonlPath: string): Promise<string | null> {
+  try {
+    const content = await fs.readFile(jsonlPath, "utf8");
+    const lines = content.trim().split("\n");
+    let reason: string | null = null;
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try {
+        const parsed = JSON.parse(line);
+        if (parsed.type === "run_outcome" && typeof parsed.reason === "string") {
+          reason = parsed.reason;
+        }
+      } catch {
+        // Ignore malformed JSON lines
+      }
+    }
+    return reason;
+  } catch {
+    return null;
+  }
 }

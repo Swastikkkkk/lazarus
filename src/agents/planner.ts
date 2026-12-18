@@ -288,6 +288,7 @@ function toJob(seed: JobSeed, index: number): Job {
     lines.push(seed.promptNote);
   }
   lines.push(CONCERN_GUIDANCE[seed.concern]);
+  lines.push("Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.");
   lines.push("Change only what this job needs; leave the work on the branch for the Verifier.");
   lines.push(
     "Do not create files in the repository root, do not commit node_modules, coverage or .nyc_output, and stop as soon as the done condition holds.",

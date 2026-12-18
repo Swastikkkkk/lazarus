@@ -335,6 +335,15 @@ describe("planJobs", () => {
     );
   });
 
+  it("includes the new test suite guidance line in every job prompt", () => {
+    const plan = planJobs(sickVitals(), ISSUES);
+    for (const job of plan.jobs) {
+      expect(job.tirionPrompt).toContain(
+        "Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.",
+      );
+    }
+  });
+
   it("falls back to the exit status when the test counts are unusable", () => {
     const vitals: PatientVitals = {
       ...HEALTHY,

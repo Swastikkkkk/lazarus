@@ -109,9 +109,9 @@ function fakeGit(options: FakeGitOptions = {}) {
   return { runner, calls };
 }
 
-function fakeCommand(outcome: Partial<CommandOutcome> = {}) {
+function fakeCommand(outcome: Partial<CommandOutcome> & { jsonl?: string } = {}) {
   const calls: Array<{ file: string; args: string[]; options: Parameters<CommandRunner>[2] }> = [];
-  const jsonl = '{"type":"summary","text":"done"}\n';
+  const jsonl = outcome.jsonl ?? '{"type":"summary","text":"done"}\n';
   const runner: CommandRunner = async (file, args, commandOptions) => {
     calls.push({ file, args: [...args], options: commandOptions });
     await commandOptions.onStdoutChunk?.(jsonl);
@@ -403,11 +403,11 @@ describe("runSurgeon", () => {
     ]);
   });
 
-  it("returns a failed result for non-zero Tirion without retrying or committing", async () => {
+  it("returns a failed result for non-zero Tirion without retrying or committing when no changes", async () => {
     const logger = openLogger();
     const checkpoints = await openCheckpoints();
     const command = fakeCommand({ exitCode: 2, duration: 50 });
-    const git = fakeGit();
+    const git = fakeGit({ status: "" }); // no changes
     const result = await runSurgeon({
       job: JOB,
       patientPath: patientPath(),
@@ -427,7 +427,9 @@ describe("runSurgeon", () => {
       error: "Tirion exited with code 2",
     });
     expect(command.calls).toHaveLength(1);
-    expect(git.calls.some((call) => call.args[0] === "status")).toBe(false);
+    // git status is called to check for changes (soft exit logic)
+    expect(git.calls.some((call) => call.args[0] === "status")).toBe(true);
+    expect(git.calls.some((call) => call.args[0] === "add" || call.args[0] === "commit")).toBe(false);
     expect((await checkpoints.load()).at(-1)).toMatchObject({ step: "tirion", status: "failed" });
     expect((await readEvents(logger)).map((event) => event.event)).toEqual(["surgeon.started", "tirion.finished"]);
   });
@@ -832,13 +834,13 @@ describe("runSurgeon", () => {
     expect((await commitCheckpoints.load()).at(-1)).toMatchObject({ step: "commit", status: "failed" });
   });
 
-  it("runSurgeon handles command runner rejection (throws)", async () => {
+  it("runSurgeon handles command runner rejection (throws) when no changes", async () => {
     const logger = openLogger();
     const checkpoints = await openCheckpoints();
     const command: CommandRunner = async () => {
       throw new Error("command runner failed");
     };
-    const git = fakeGit();
+    const git = fakeGit({ status: "" }); // no changes
 
     const result = await runSurgeon({
       job: JOB,
@@ -977,6 +979,160 @@ describe("runSurgeon", () => {
     });
 
     expect(result).toMatchObject({ status: "no_change", commitSha: null });
+  });
+
+  describe("soft exit (non-zero exit without timeout or prompt)", () => {
+    it("commits changes and logs tirion.incomplete with reason from jsonl", async () => {
+      const logger = openLogger();
+      const checkpoints = await openCheckpoints();
+      const jsonlWithReason = '{"type":"summary","text":"working"}\n{"type":"run_outcome","reason":"done_condition_met"}\n';
+
+      const command = fakeCommand({ exitCode: 2, duration: 50, jsonl: jsonlWithReason });
+      const git = fakeGit({ status: " M package.json\n" });
+
+      const result = await runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: ENV,
+        logger,
+        checkpoints,
+        commandRunner: command.runner,
+        gitRunner: git.runner,
+      });
+
+      expect(result).toMatchObject({ status: "committed", exitCode: 2 });
+      expect(git.calls.some((call) => call.args[0] === "commit")).toBe(true);
+
+      const events = await readEvents(logger);
+      const incompleteEvent = events.find((e) => e.event === "tirion.incomplete");
+      expect(incompleteEvent).toBeDefined();
+      expect(incompleteEvent?.detail).toMatchObject({ exitCode: 2, reason: "done_condition_met" });
+      // tirion.finished should still be logged
+      const finishedEvent = events.find((e) => e.event === "tirion.finished");
+      expect(finishedEvent).toBeDefined();
+      expect(finishedEvent?.detail).toMatchObject({ exitCode: 2, timedOut: false, promptedForInput: false });
+    });
+
+    it("fails when there are no changes in the worktree", async () => {
+      const logger = openLogger();
+      const checkpoints = await openCheckpoints();
+      const command = fakeCommand({ exitCode: 2, duration: 50 });
+      const git = fakeGit({ status: "" }); // no changes
+
+      const result = await runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: ENV,
+        logger,
+        checkpoints,
+        commandRunner: command.runner,
+        gitRunner: git.runner,
+      });
+
+      expect(result).toMatchObject({ status: "failed", exitCode: 2, error: `Tirion exited with code 2` });
+      // git status is called to check for changes (soft exit logic)
+      expect(git.calls.some((call) => call.args[0] === "status")).toBe(true);
+      expect(git.calls.some((call) => call.args[0] === "add" || call.args[0] === "commit")).toBe(false);
+      const events = await readEvents(logger);
+      expect(events.find((e) => e.event === "tirion.incomplete")).toBeUndefined();
+    });
+
+    it("fails on timeout even with changes", async () => {
+      const logger = openLogger();
+      const checkpoints = await openCheckpoints();
+      const command = fakeCommand({ exitCode: null, timedOut: true, duration: DEFAULT_TIMEOUT_MS });
+      const git = fakeGit({ status: " M package.json\n" });
+
+      const result = await runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: ENV,
+        logger,
+        checkpoints,
+        commandRunner: command.runner,
+        gitRunner: git.runner,
+      });
+
+      expect(result).toMatchObject({ status: "failed", timedOut: true, error: "Tirion timed out" });
+      const events = await readEvents(logger);
+      expect(events.find((e) => e.event === "tirion.incomplete")).toBeUndefined();
+    });
+
+    it("fails on input prompt even with changes", async () => {
+      const logger = openLogger();
+      const checkpoints = await openCheckpoints();
+      const command = fakeCommand({ promptedForInput: true });
+      const git = fakeGit({ status: " M package.json\n" });
+
+      const result = await runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: ENV,
+        logger,
+        checkpoints,
+        commandRunner: command.runner,
+        gitRunner: git.runner,
+      });
+
+      expect(result).toMatchObject({ status: "failed", promptedForInput: true, error: "Tirion requested interactive input" });
+      const events = await readEvents(logger);
+      expect(events.find((e) => e.event === "tirion.incomplete")).toBeUndefined();
+    });
+
+    it("logs reason as null when jsonl is missing or unreadable", async () => {
+      const logger = openLogger();
+      const checkpoints = await openCheckpoints();
+      // Use jsonl without run_outcome (simulates missing/unreadable)
+      const command = fakeCommand({ exitCode: 2, duration: 50, jsonl: '{"type":"summary","text":"working"}\n' });
+      const git = fakeGit({ status: " M package.json\n" });
+
+      const result = await runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: ENV,
+        logger,
+        checkpoints,
+        commandRunner: command.runner,
+        gitRunner: git.runner,
+      });
+
+      expect(result).toMatchObject({ status: "committed", exitCode: 2 });
+      const events = await readEvents(logger);
+      const incompleteEvent = events.find((e) => e.event === "tirion.incomplete");
+      expect(incompleteEvent).toBeDefined();
+      expect(incompleteEvent?.detail).toMatchObject({ exitCode: 2, reason: null });
+    });
+
+    it("uses the last run_outcome reason when multiple exist", async () => {
+      const logger = openLogger();
+      const checkpoints = await openCheckpoints();
+      const jsonlWithMultiple = '{"type":"run_outcome","reason":"first"}\n{"type":"run_outcome","reason":"last"}\n';
+
+      const command = fakeCommand({ exitCode: 2, duration: 50, jsonl: jsonlWithMultiple });
+      const git = fakeGit({ status: " M package.json\n" });
+
+      const result = await runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: ENV,
+        logger,
+        checkpoints,
+        commandRunner: command.runner,
+        gitRunner: git.runner,
+      });
+
+      expect(result).toMatchObject({ status: "committed", exitCode: 2 });
+      const events = await readEvents(logger);
+      const incompleteEvent = events.find((e) => e.event === "tirion.incomplete");
+      expect(incompleteEvent).toBeDefined();
+      expect(incompleteEvent?.detail).toMatchObject({ exitCode: 2, reason: "last" });
+    });
   });
 });
 
