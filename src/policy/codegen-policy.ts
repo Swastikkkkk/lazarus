@@ -233,6 +233,11 @@ function checkNoExclusion(changedFiles: ChangedFile[], diff: string): PolicyRule
         }
         for (const block of PACKAGE_JSON_CONFIG_BLOCKS) {
           if (line.includes(`"${block}"`)) {
+            // Allow dependency version entries like "nyc": "^15.1.0", "standard": "~17.0.0", "jest": "29.x"
+            const versionEntryRegex = new RegExp(`^\\s*"${block}"\\s*:\\s*"[~^>==]?[0-9x*][^"]*"\\s*,?\\s*$`);
+            if (versionEntryRegex.test(line)) {
+              continue;
+            }
             return {
               rule: "no-exclusion",
               ok: false,

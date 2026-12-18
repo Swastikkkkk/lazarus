@@ -408,6 +408,40 @@ describe("checkCodegenPolicy", () => {
       expect(rule.detail).toContain("eslintConfig");
     });
 
+    it("passes for nyc dependency version in package.json", () => {
+      const diff = `+  "nyc": "^15.1.0",`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("passes for standard dependency version in package.json", () => {
+      const diff = `+  "standard": "~17.0.0"`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("fails for nyc boolean value in package.json", () => {
+      const diff = `+  "nyc": true`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("nyc");
+    });
+
+    it("fails for jest array value in package.json", () => {
+      const diff = `+  "jest": ["x"]`;
+      const input = { ...baseInput, changedFiles: [{ path: "package.json", status: "modified" }], diff };
+      const result = checkCodegenPolicy(input);
+      const rule = result.find((r) => r.rule === "no-exclusion")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("jest");
+    });
+
     it("fails for exclude in .nycrc", () => {
       const diff = `+exclude: ["foo"]`;
       const input = { ...baseInput, changedFiles: [{ path: ".nycrc", status: "modified" }], diff };
