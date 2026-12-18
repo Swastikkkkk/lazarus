@@ -26,6 +26,7 @@ jobs:
             -f push_patient=false \
             -f runner=ubuntu-latest \
             -f minutes=345 \
+            -f surgeon_minutes=20 \
             -f fresh=true \
             -f plan_concerns=build,security,deps,smells,bugs \
             -f sonar_sources=index.js,request.js,lib \
