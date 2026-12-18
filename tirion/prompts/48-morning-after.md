@@ -1,0 +1,9 @@
+The Dec 18 morning report (reports/50186106401/morning-2026-12-17.md) has three problems. Fix them. Touch only src/night.ts, src/nurse/markdown.ts, src/nurse/html.ts, src/nurse/nurse-agent.ts and their tests.
+
+1. "After" vitals are all "not re-measured". The Nurse takes "after" from a triage.vitals event logged after the last merge, but the night never logs one. In src/night.ts, after the job loop and before night.finished, when at least one job merged and the night is not out of time, run Triage vitals again on context.patientPath with checkpoint steps under a separate job id ("triage-after"), so they never reuse the baseline checkpoints. Log it as triage.vitals with detail.phase "after". If it fails, log night.vitals.after_failed with the reason and finish the night as today. A night with no merges does not re-measure.
+2. Links in the report point to absolute paths on the laptop (/home/swast/actions-runner/...). Write every link to a local file as a path relative to the repository root, prefixed with "../../", because the workflow moves the report into reports/<run_id>/. Web links stay as they are. Apply this in both markdown.ts and html.ts.
+3. The headline says "2 merged, 1 rejected, 1 need a human" for 3 jobs: J10 is counted as rejected and as needing a human. Count each job once, by its final state (merged, already_done, needs_human, skipped), in the deterministic note and in the facts given to the model.
+
+Tests with fakes only: the night logs a second triage.vitals with phase "after" when a job merged and not when none did; a failed re-measure logs night.vitals.after_failed; local links come out as ../../runs/...; a job rejected twice and then needs_human is counted once.
+
+The whole suite must pass and coverage must not drop. No skipped tests. Keep it under 200 lines of change.
