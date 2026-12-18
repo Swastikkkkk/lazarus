@@ -1,7 +1,8 @@
 Standing rules for every Tirion run on this repository. They apply to the task below, whatever it says.
 
 Scope
-- Only change files under src/, test/, package.json, tsconfig.json and vitest.config.ts.
+- Only change files under src/, test/, video/, package.json, tsconfig.json and vitest.config.ts.
+- video/ is the handover video's own Remotion project with its own package.json. Work there only when the task says so, and check it with its own commands from inside video/.
 - Never change .github/, tirion/, docs/, .gitignore, workspace/ or runs/.
 - Do not run git commit or git push. The workflow commits.
 
