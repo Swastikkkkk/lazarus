@@ -124,6 +124,32 @@ jobs:
           rm -rf -- ./workspace
           echo "fresh night: old state set aside, lessons kept"
 
+      - name: Pick models that answer fast
+        id: models
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          CANDIDATES: "qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro"
+        run: |
+          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
+          # A real-sized prompt, timed end to end: a model that is slow or silent here
+          # is the one that goes silent on the Surgeon later.
+          filler=$(printf 'Line %s of a package.json review. ' $(seq 1 120))
+          : > /tmp/ttfb.txt
+          for m in $CANDIDATES; do
+            body=$(jq -nc --arg m "$m" --arg f "$filler" '{model:$m, max_tokens:32, messages:[{role:"user", content:($f + " Reply with the word ok.")}]}')
+            out=$(curl -s --max-time 45 -o /dev/null -w '%{http_code} %{time_total}' https://integrate.api.nvidia.com/v1/chat/completions \
+              -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" -d "$body") || out="000 99"
+            echo "$m $out"
+            set -- $out
+            [ "$1" = "200" ] && echo "$2 $m" >> /tmp/ttfb.txt
+          done
+          ordered=$(sort -n /tmp/ttfb.txt | awk '{print $2}' | tr '\n' ' ' | sed 's/ *$//')
+          [ -n "$ordered" ] || ordered="qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash"
+          echo "order: $ordered"
+          echo "list=$ordered" >> "$GITHUB_OUTPUT"
+          echo "first=$(echo $ordered | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "second=$(echo $ordered | awk '{print ($2==""?$1:$2)}')" >> "$GITHUB_OUTPUT"
+
       - name: Run the night
         # Only this step gets the time limit, so a long last surgery can't take the report down with it.
         timeout-minutes: ${{ fromJSON(inputs.minutes) }}
@@ -147,8 +173,10 @@ jobs:
           export LAZARUS_SONAR_GATE_MODE=main
           # Omega agents: GLM on NVIDIA often sends nothing for minutes, so use Nemotron, fall back to Qwen,
           # and give up on a silent model after 60 s instead of 180 s.
-          export LAZARUS_AGENT_MODEL="qwen/qwen4-35b-a3b"
-          export LAZARUS_AGENT_FALLBACK_MODEL="minimaxai/minimax-m3.1-flash"
+          export LAZARUS_AGENT_MODEL="${{ steps.models.outputs.first }}"
+          export LAZARUS_AGENT_FALLBACK_MODEL="${{ steps.models.outputs.second }}"
+          export TIRION_BASE_MODEL="${{ steps.models.outputs.first }}"
+          export LAZARUS_SURGEON_MODELS="${{ steps.models.outputs.list }}"
           export OMEGA_MODEL_FIRST_BYTE_TIMEOUT_MS=60000
           echo "budget: $NIGHT_MAX_HOURS hours, $NIGHT_MAX_JOBS jobs, $LAZARUS_SURGEON_TIMEOUT_MINUTES minutes per Surgeon try"
           npm run night
@@ -166,7 +194,7 @@ jobs:
         run: |
           # The Nurse writes its note with the model; without the key it falls back to a plain note.
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
-          export LAZARUS_AGENT_MODEL="qwen/qwen4-35b-a3b"
+          export LAZARUS_AGENT_MODEL="${{ steps.models.outputs.first || 'qwen/qwen4-35b-a3b' }}"
           export OMEGA_MODEL_FIRST_BYTE_TIMEOUT_MS=60000
           npm run report || echo "::warning::morning report failed"
 
