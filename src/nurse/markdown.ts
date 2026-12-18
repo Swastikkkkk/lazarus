@@ -94,7 +94,8 @@ function linkedValue(value: string | null, proofUrl: string | null): string {
     return "unknown";
   }
   const text = escapeMarkdown(value);
-  return proofUrl === null ? text : `[${text}](${proofUrl})`;
+  const relativeProofUrl = toRelativeLink(proofUrl);
+  return relativeProofUrl === null ? text : `[${text}](${relativeProofUrl})`;
 }
 
 function arrowText(arrow: VitalsRow["arrow"]): string {
@@ -195,8 +196,24 @@ function renderDoctorSection(doctor: readonly string[]): string {
   return lines.join("\n");
 }
 
+/** Converts a local file path to a relative link for the report location.
+ * The report is written to reports/<run_id>/morning-<date>.md, so local paths
+ * need to go up two levels (../../) to reach the repository root.
+ * Web URLs (http://, https://, git@) are returned unchanged. */
+function toRelativeLink(path: string | null): string | null {
+  if (path === null) {
+    return null;
+  }
+  // Web URLs stay as they are
+  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("git@")) {
+    return path;
+  }
+  // Local file paths get the ../../ prefix
+  return `../../${path}`;
+}
+
 function linkTarget(path: string | null): string {
-  return path ?? "";
+  return toRelativeLink(path) ?? "";
 }
 
 function shortSha(sha: string): string {

@@ -198,14 +198,32 @@ function renderSection(title: string, body: string): string {
   return `<section class="block"><h2>${escapeHtml(title)}</h2>${body}</section>`;
 }
 
+/** Converts a local file path to a relative link for the report location.
+ * The report is written to reports/<run_id>/morning-<date>.html, so local paths
+ * need to go up two levels (../../) to reach the repository root.
+ * Web URLs (http://, https://, git@) are returned unchanged. */
+function toRelativeLink(path: string | null): string | null {
+  if (path === null) {
+    return null;
+  }
+  // Web URLs stay as they are
+  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("git@")) {
+    return path;
+  }
+  // Local file paths get the ../../ prefix
+  return `../../${path}`;
+}
+
 /** The value as a link when a proof exists, otherwise as plain text. */
 function linked(value: string | number, proofUrl: string | null): string {
   const text = escapeHtml(String(value));
-  return proofUrl === null ? text : `<a href="${escapeAttribute(proofUrl)}">${text}</a>`;
+  const relativeProofUrl = toRelativeLink(proofUrl);
+  return relativeProofUrl === null ? text : `<a href="${escapeAttribute(relativeProofUrl)}">${text}</a>`;
 }
 
 function anchor(text: string, url: string | null): string {
-  return url === null ? `<span>${text}</span>` : `<a href="${escapeAttribute(url)}">${text}</a>`;
+  const relativeUrl = toRelativeLink(url);
+  return relativeUrl === null ? `<span>${text}</span>` : `<a href="${escapeAttribute(relativeUrl)}">${text}</a>`;
 }
 
 function shortSha(sha: string): string {

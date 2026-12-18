@@ -115,7 +115,7 @@ describe("writeMorningReport", () => {
     }
     expect(position("## Complications")).toBeLessThan(position("## What failed"));
     expect(position("## Complications")).toBeLessThan(position("## Needs a doctor"));
-    expect(report).toContain(`](${jsonlPath.replace(/\\/g, "/")})`);
+    expect(report).toContain(`](${`../../${jsonlPath.replace(/\\/g, "/")}`})`);
   });
 
   it("logs the shift: admitted, discharged, hours on shift, restarts survived", async () => {
@@ -129,7 +129,7 @@ describe("writeMorningReport", () => {
     expect(report).toContain(`- Admitted: ${NIGHT_START}`);
     expect(report).toContain("- Discharged: 2026-12-19T21:04:31.532Z");
     expect(report).toContain("- Hours on shift: [0]");
-    expect(report).toContain(`[2](${jsonlPath})`);
+    expect(report).toContain(`[2](${`../../${jsonlPath}`})`);
   });
 
   it("records the treatment log with commit, session and gate proofs", async () => {

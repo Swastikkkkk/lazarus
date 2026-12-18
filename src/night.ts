@@ -234,6 +234,41 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
 
   const finalRecords = await checkpoints.load();
   const counts = countJobs(finalRecords, plan);
+
+  // Re-measure vitals after merges ("after" vitals)
+  // Only when at least one job merged and the night is not out of time.
+  if (counts.jobsMerged > 0 && reason === "plan_complete") {
+    try {
+      const afterVitals = await context.steps.triage({
+        repoPath: context.patientPath,
+        config: context.config,
+        env: context.env,
+        logger: context.logger,
+        checkpoints: context.checkpoints,
+        now: context.now,
+      });
+      // Log with phase "after" so the nurse can distinguish it from the baseline.
+      await context.logger.log({
+        agent: "triage",
+        event: "triage.vitals",
+        job: "triage-after",
+        detail: { ...afterVitals, phase: "after" },
+      });
+      // Mark checkpoint steps under a separate job id so they never reuse baseline checkpoints.
+      for (const step of TRIAGE_STEPS) {
+        await context.checkpoints.markStep("triage-after", step, "done", undefined, afterVitals[step]);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await context.logger.log({
+        agent: NIGHT_AGENT,
+        event: "night.vitals.after_failed",
+        detail: { reason: message },
+      });
+      // Finish the night as today; the missing "after" vitals will show as "not re-measured".
+    }
+  }
+
   const summary: NightSummary = { reason, ...counts, runStamp: logger.runStamp };
   await checkpoints.markStep(NIGHT_AGENT, "finished", "done", undefined, summary);
   await logger.log({ agent: NIGHT_AGENT, event: "night.finished", detail: summary });

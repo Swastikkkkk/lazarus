@@ -107,57 +107,83 @@ export const NURSE_AGENT_ID = "nurse";
  * that data, so it never runs a command or touches the network.
  */
 export function createReadNightTool(model: MorningModel) {
-  const jobs: NightJobFact[] = model.treatments.map((t) => ({
-    id: t.jobId,
-    title: t.title || undefined,
-    status: "merged" as const,
-    stage: "merge",
-    reasons: t.gateConditions.length > 0 ? t.gateConditions.map((c) => `${c.metricName ?? c.metricKey}: ${c.status}`) : ["gate passed"],
-    gateConditions: t.gateConditions.map((c) => ({
-      metricName: c.metricName ?? c.metricKey ?? "unknown",
-      status: c.status ?? "",
-      actualValue: c.actualValue ?? "",
-      errorThreshold: c.errorThreshold ?? "",
-    })),
-  }));
+  // Build a map of job id -> final status by processing complications in order:
+  // needs_human wins over rejected (final state), merged from treatments wins over all.
+  const jobStatus = new Map<string, { status: "merged" | "rejected" | "needs_human"; stage: string; reasons: string[]; title?: string; gateConditions?: NightJobFact["gateConditions"] }>();
 
-  // Add rejected and needs_human jobs from complications
-  for (const complication of model.complications) {
-    if (complication.job && !jobs.some((j) => j.id === complication.job)) {
-      const isRejected = complication.kind === "rejected fix";
-      const isNeedsHuman = complication.kind === "needs a human";
-      if (isRejected || isNeedsHuman) {
-        jobs.push({
-          id: complication.job,
-          status: isRejected ? "rejected" : "needs_human",
-          stage: complication.kind === "rejected fix" ? "verification" : "surgeon",
-          reasons: [complication.text.slice(0, 200)],
-        });
-      }
-    }
+  // Start with merged jobs from treatments (final state: merged)
+  for (const treatment of model.treatments) {
+    jobStatus.set(treatment.jobId, {
+      status: "merged",
+      stage: "merge",
+      reasons: treatment.gateConditions.length > 0 ? treatment.gateConditions.map((c) => `${c.metricName ?? c.metricKey}: ${c.status}`) : ["gate passed"],
+      title: treatment.title || undefined,
+      gateConditions: treatment.gateConditions.map((c) => ({
+        metricName: c.metricName ?? c.metricKey ?? "unknown",
+        status: c.status ?? "",
+        actualValue: c.actualValue ?? "",
+        errorThreshold: c.errorThreshold ?? "",
+      })),
+    });
   }
 
-  // Also check failures for any additional jobs
-  for (const failure of model.failures) {
-    // Extract job id from failure text like "J02 (Update form-data...) failed: ..."
-    const match = failure.match(/^(\S+)/);
-    if (match && !jobs.some((j) => j.id === match[1])) {
-      const jobId = match[1];
-      // Check if it's in doctor (needs_human)
-      const inDoctor = model.doctor.some((d) => d.startsWith(jobId + " "));
-      jobs.push({
-        id: jobId,
-        status: inDoctor ? "needs_human" : "rejected",
-        stage: "unknown",
-        reasons: [failure.slice(0, 200)],
+  // Process complications: rejected fix and needs_human
+  // We want the final state, so needs_human overrides rejected
+  for (const complication of model.complications) {
+    if (!complication.job) continue;
+    const isRejected = complication.kind === "rejected fix";
+    const isNeedsHuman = complication.kind === "needs a human";
+    if (!isRejected && !isNeedsHuman) continue;
+
+    const existing = jobStatus.get(complication.job);
+    const newStatus = isNeedsHuman ? "needs_human" : "rejected";
+    const newStage = isRejected ? "verification" : "surgeon";
+
+    // Only update if this is a final state (needs_human) or if we don't have a final state yet
+    if (!existing || (newStatus === "needs_human" && existing.status === "rejected")) {
+      jobStatus.set(complication.job, {
+        status: newStatus,
+        stage: newStage,
+        reasons: [complication.text.slice(0, 200)],
       });
     }
   }
 
+  // Also check failures for any additional jobs not already captured
+  for (const failure of model.failures) {
+    const match = failure.match(/^(\S+)/);
+    if (!match) continue;
+    const jobId = match[1];
+    if (jobStatus.has(jobId)) continue;
+
+    const inDoctor = model.doctor.some((d) => d.startsWith(jobId + " "));
+    jobStatus.set(jobId, {
+      status: inDoctor ? "needs_human" : "rejected",
+      stage: "unknown",
+      reasons: [failure.slice(0, 200)],
+    });
+  }
+
+  // Convert map to array
+  const jobs: NightJobFact[] = [];
+  for (const [id, info] of jobStatus) {
+    jobs.push({ id, ...info });
+  }
+
+  // Calculate totals from final job statuses (each job counted once)
+  let merged = 0;
+  let rejected = 0;
+  let needsHuman = 0;
+  for (const job of jobs) {
+    if (job.status === "merged") merged++;
+    else if (job.status === "rejected") rejected++;
+    else if (job.status === "needs_human") needsHuman++;
+  }
+
   const totals: NightTotals = {
-    merged: model.treatments.length,
-    rejected: model.complications.filter((c) => c.kind === "rejected fix").length,
-    needsHuman: model.complications.filter((c) => c.kind === "needs a human").length,
+    merged,
+    rejected,
+    needsHuman,
     hoursOnShift: model.hoursOnShift,
     restarts: model.restarts,
   };
@@ -387,11 +413,42 @@ async function runWithRunner(
 }
 
 export function buildFallbackNote(model: MorningModel): NurseNote {
-  const { merged, rejected, needsHuman } = {
-    merged: model.treatments.length,
-    rejected: model.complications.filter((c) => c.kind === "rejected fix").length,
-    needsHuman: model.complications.filter((c) => c.kind === "needs a human").length,
-  };
+  // Count each job once by its final state (same logic as createReadNightTool)
+  const jobStatus = new Map<string, "merged" | "rejected" | "needs_human" | "already_done" | "skipped">();
+
+  // Merged jobs from treatments
+  for (const treatment of model.treatments) {
+    jobStatus.set(treatment.jobId, "merged");
+  }
+
+  // Complications: needs_human overrides rejected
+  for (const complication of model.complications) {
+    if (!complication.job) continue;
+    if (complication.kind === "needs a human") {
+      jobStatus.set(complication.job, "needs_human");
+    } else if (complication.kind === "rejected fix" && !jobStatus.has(complication.job)) {
+      jobStatus.set(complication.job, "rejected");
+    }
+  }
+
+  // Failures for jobs not already captured
+  for (const failure of model.failures) {
+    const match = failure.match(/^(\S+)/);
+    if (!match) continue;
+    const jobId = match[1];
+    if (jobStatus.has(jobId)) continue;
+    const inDoctor = model.doctor.some((d) => d.startsWith(jobId + " "));
+    jobStatus.set(jobId, inDoctor ? "needs_human" : "rejected");
+  }
+
+  let merged = 0;
+  let rejected = 0;
+  let needsHuman = 0;
+  for (const status of jobStatus.values()) {
+    if (status === "merged") merged++;
+    else if (status === "rejected") rejected++;
+    else if (status === "needs_human") needsHuman++;
+  }
 
   const headline = `Night closed: ${merged} merged, ${rejected} rejected, ${needsHuman} need a human`;
 

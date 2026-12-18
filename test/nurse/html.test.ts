@@ -77,7 +77,7 @@ describe("the patient chart HTML", () => {
 
   it("links every number it can prove: log counts to the log file, Sonar numbers to Sonar", () => {
     const html = chartHtml("Replace tough-cookie 2.x");
-    expect(html).toContain('<a href="runs/2026-12-19T21-04-11Z.jsonl">2</a>'); // restarts
+    expect(html).toContain('<a href="../../runs/2026-12-19T21-04-11Z.jsonl">2</a>'); // restarts
     expect(html).toContain('<a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">91%</a>');
     expect(html).toContain(
       '<a href="https://github.com/Swastikkkkk/request/commit/5f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f90">5f1a2b3c4d</a>',
