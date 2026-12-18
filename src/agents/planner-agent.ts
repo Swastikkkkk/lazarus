@@ -593,13 +593,22 @@ export async function omegaRunner(
     sdk.runAgent(withPlannerModel(agentDefinition, provider.id), input, { providers: [provider] });
 }
 
+/** Options for planJobsWithMode: an optional runner factory for tests. */
+export interface PlanJobsWithModeDeps {
+  /** Factory that builds the Omega agent runner from an environment. Defaults to omegaRunner. */
+  runnerFor?: (env: NodeJS.ProcessEnv) => Promise<OmegaAgentRunner>;
+}
+
 /**
  * The night's planner step: resolves PLANNER_MODE, runs the agent planner or
  * the deterministic one, and logs the planner path to the JSONL log. The
  * checkpointing of the plan step stays with the deterministic buildPlan and
  * the night runner's own plan step.
  */
-export async function planJobsWithMode(options: import("./planner.js").BuildPlanOptions): Promise<Plan> {
+export async function planJobsWithMode(
+  options: import("./planner.js").BuildPlanOptions,
+  deps: PlanJobsWithModeDeps = {},
+): Promise<Plan> {
   const { mode, reason } = resolvePlannerMode(options.env ?? {});
   const modelConfig = resolveAgentModelConfig(options.env ?? {});
   if (mode === "deterministic") {
@@ -611,9 +620,10 @@ export async function planJobsWithMode(options: import("./planner.js").BuildPlan
     return buildPlan(options);
   }
 
+  const runnerFor = deps.runnerFor ?? omegaRunner;
   let result: PlannerAgentResult;
   try {
-    const runner = options.plannerRunner ?? (await omegaRunner(options.env ?? {}));
+    const runner = options.plannerRunner ?? (await runnerFor(options.env ?? {}));
     result = await planJobsWithAgent(
       { vitals: options.vitals, openIssues: options.openIssues },
       { runAgent: runner, env: options.env, logger: options.logger },
@@ -629,6 +639,37 @@ export async function planJobsWithMode(options: import("./planner.js").BuildPlan
       filledFromPosition: 0,
     };
   }
+
+  const fallbackModel = (options.env?.LAZARUS_AGENT_FALLBACK_MODEL ?? "").trim();
+  const firstModel = modelConfig?.model;
+  const shouldRetry =
+    result.path === "fallback" &&
+    (result.reason.startsWith("model runner failed") || result.reason.startsWith("omega runner unavailable")) &&
+    fallbackModel !== "" &&
+    fallbackModel !== firstModel;
+
+  if (shouldRetry) {
+    await options.logger?.log({
+      agent: PLANNER_JOB,
+      event: "planner.retry",
+      detail: { from: firstModel, to: fallbackModel, reason: result.reason },
+    });
+    try {
+      const retryEnv = { ...(options.env ?? {}), LAZARUS_AGENT_MODEL: fallbackModel };
+      const retryRunner = await runnerFor(retryEnv);
+      const retryResult = await planJobsWithAgent(
+        { vitals: options.vitals, openIssues: options.openIssues },
+        { runAgent: retryRunner, env: retryEnv, logger: options.logger },
+      );
+      if (retryResult.path !== "fallback") {
+        result = retryResult;
+      }
+    } catch {
+      // keep the first result
+    }
+  }
+
+  const modelToLog = shouldRetry && result.path === "agent" ? fallbackModel : modelConfig?.model;
   await options.logger?.log({
     agent: PLANNER_JOB,
     event: "planner.path",
@@ -636,7 +677,7 @@ export async function planJobsWithMode(options: import("./planner.js").BuildPlan
       mode,
       path: result.path,
       reason: result.reason,
-      model: modelConfig?.model,
+      model: modelToLog,
       droppedJobs: result.droppedJobs,
       traceId: result.traceId,
       filledFromPosition: result.filledFromPosition,

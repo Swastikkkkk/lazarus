@@ -645,3 +645,213 @@ describe("planJobsWithMode logging", () => {
     expect(events[0]?.detail?.demoted).toEqual(["J01", "J02"]);
   });
 });
+
+// -- fallback model retry --------------------------------------------------------
+
+describe("planJobsWithMode fallback model retry", () => {
+  interface LoggedEvent {
+    agent: string;
+    event: string;
+    detail?: Record<string, unknown>;
+  }
+
+  async function eventsOf(logger: JsonlLogger): Promise<LoggedEvent[]> {
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    return jsonl.trim().split("\n").map((line) => JSON.parse(line) as LoggedEvent);
+  }
+
+  function openLogger(): JsonlLogger {
+    return new JsonlLogger({ runsDir: path.join(tmpDir, "runs") });
+  }
+
+  it("retries with fallback model when first runner fails with model runner failed", async () => {
+    const logger = openLogger();
+    let runnerForCalls = 0;
+    const failingRunner: OmegaAgentRunner = async () => {
+      throw new Error("Model stream stalled");
+    };
+    const successRunner: OmegaAgentRunner = fakeRunner(VALID_ORDERING);
+    const runnerFor = vi.fn(async (env: NodeJS.ProcessEnv) => {
+      runnerForCalls++;
+      if (runnerForCalls === 1) {
+        return failingRunner;
+      }
+      expect(env.LAZARUS_AGENT_MODEL).toBe("fallback/model");
+      return successRunner;
+    });
+
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent", LAZARUS_AGENT_FALLBACK_MODEL: "fallback/model" },
+        logger,
+      },
+      { runnerFor },
+    );
+
+    expect(plan).not.toEqual(planJobs(SICK)); // agent plan, not fallback
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+    expect(runnerForCalls).toBe(2);
+
+    const events = (await eventsOf(logger)).filter((event) => event.event === "planner.retry");
+    expect(events).toHaveLength(1);
+    expect(events[0]?.detail).toEqual({ from: DEFAULT_AGENT_MODEL, to: "fallback/model", reason: "model runner failed: Model stream stalled" });
+
+    const pathEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
+    const finalPathEvent = pathEvents.find((e) => e.detail?.path === "agent");
+    expect(finalPathEvent).toBeDefined();
+    expect(finalPathEvent?.detail?.model).toBe("fallback/model");
+  });
+
+  it("does not retry when LAZARUS_AGENT_FALLBACK_MODEL is unset", async () => {
+    const logger = openLogger();
+    let runnerForCalls = 0;
+    const failingRunner: OmegaAgentRunner = async () => {
+      throw new Error("Model stream stalled");
+    };
+    const runnerFor = vi.fn(async () => {
+      runnerForCalls++;
+      return failingRunner;
+    });
+
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent" },
+        logger,
+      },
+      { runnerFor },
+    );
+
+    expect(plan).toEqual(planJobs(SICK)); // fallback plan
+    expect(runnerForCalls).toBe(1);
+
+    const events = (await eventsOf(logger)).filter((event) => event.event === "planner.retry");
+    expect(events).toHaveLength(0);
+
+    const pathEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
+    const finalPathEvent = pathEvents.find((e) => e.detail?.path === "fallback");
+    expect(finalPathEvent).toBeDefined();
+    expect(finalPathEvent?.detail?.model).toBe(DEFAULT_AGENT_MODEL);
+  });
+
+  it("keeps the first result when both runners fail", async () => {
+    const logger = openLogger();
+    let runnerForCalls = 0;
+    const failingRunner1: OmegaAgentRunner = async () => {
+      throw new Error("Model stream stalled");
+    };
+    const failingRunner2: OmegaAgentRunner = async () => {
+      throw new Error("Also failed");
+    };
+    const runnerFor = vi.fn(async (env: NodeJS.ProcessEnv) => {
+      runnerForCalls++;
+      if (runnerForCalls === 1) {
+        return failingRunner1;
+      }
+      expect(env.LAZARUS_AGENT_MODEL).toBe("fallback/model");
+      return failingRunner2;
+    });
+
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent", LAZARUS_AGENT_FALLBACK_MODEL: "fallback/model" },
+        logger,
+      },
+      { runnerFor },
+    );
+
+    expect(plan).toEqual(planJobs(SICK)); // fallback plan
+    expect(runnerForCalls).toBe(2);
+
+    const retryEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.retry");
+    expect(retryEvents).toHaveLength(1);
+
+    const pathEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
+    const finalPathEvent = pathEvents.find((e) => e.detail?.path === "fallback");
+    expect(finalPathEvent).toBeDefined();
+    expect(finalPathEvent?.detail?.model).toBe(DEFAULT_AGENT_MODEL); // first model, since retry didn't succeed
+  });
+
+  it("does not call runnerFor when the first try succeeds", async () => {
+    const logger = openLogger();
+    let runnerForCalls = 0;
+    const runnerFor = vi.fn(async () => {
+      runnerForCalls++;
+      return fakeRunner(VALID_ORDERING);
+    });
+
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent", LAZARUS_AGENT_FALLBACK_MODEL: "fallback/model" },
+        logger,
+      },
+      { runnerFor },
+    );
+
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+    expect(runnerForCalls).toBe(1);
+
+    const retryEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.retry");
+    expect(retryEvents).toHaveLength(0);
+
+    const pathEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
+    const finalPathEvent = pathEvents.find((e) => e.detail?.path === "agent");
+    expect(finalPathEvent).toBeDefined();
+    expect(finalPathEvent?.detail?.model).toBe(DEFAULT_AGENT_MODEL);
+  });
+
+  it("does not retry in deterministic mode", async () => {
+    const logger = openLogger();
+    let runnerForCalls = 0;
+    const runnerFor = vi.fn(async () => {
+      runnerForCalls++;
+      return fakeRunner(VALID_ORDERING);
+    });
+
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { PLANNER_MODE: "deterministic", LAZARUS_AGENT_FALLBACK_MODEL: "fallback/model" },
+        logger,
+      },
+      { runnerFor },
+    );
+
+    expect(plan).toEqual(planJobs(SICK));
+    expect(runnerForCalls).toBe(0);
+
+    const retryEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.retry");
+    expect(retryEvents).toHaveLength(0);
+  });
+
+  it("does not retry when fallback model equals first model", async () => {
+    const logger = openLogger();
+    let runnerForCalls = 0;
+    const failingRunner: OmegaAgentRunner = async () => {
+      throw new Error("Model stream stalled");
+    };
+    const runnerFor = vi.fn(async () => {
+      runnerForCalls++;
+      return failingRunner;
+    });
+
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent", LAZARUS_AGENT_FALLBACK_MODEL: DEFAULT_AGENT_MODEL },
+        logger,
+      },
+      { runnerFor },
+    );
+
+    expect(plan).toEqual(planJobs(SICK));
+    expect(runnerForCalls).toBe(1);
+
+    const retryEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.retry");
+    expect(retryEvents).toHaveLength(0);
+  });
+});
