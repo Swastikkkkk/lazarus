@@ -48,6 +48,13 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 41 | Fix 6 Sonar reliability issues from 37 and 40 | built by Nemotron (bd6a194) |
 | 42 | Tests for the gate main mode and restore | built by Nemotron (bc4ee11), 551 tests, gate.ts 91% |
 | 43 | Last 2 Sonar issues, including a restore poll bug | built by Nemotron (e4d88e5), 552 tests |
+| 44 | Transitive security fixes: audit details, planner titles name the direct dependency | built by Nemotron (e2aa4e3), 558 tests |
+| 45 | Main mode scans with the patient's branch name, not the Lazarus ref | built by Nemotron (91021b5), 559 tests |
+| 46 | One job per shared fix, skip jobs already done before the Surgeon | built by Nemotron (147fd44), no tests |
+| 47 | Tests for 46 | every model failed, no code, split into 47b and 49 |
+| 47b | Pre-check tests with a fakeable command runner | running |
+| 48 | Re-measure vitals after the night, relative report links, count jobs once | queued |
+| 49 | Planner grouping tests | running |
 
 ## Standing rules
 
