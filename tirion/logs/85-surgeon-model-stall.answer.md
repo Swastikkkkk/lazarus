@@ -1,0 +1,11 @@
+Done — all checks pass. The task's standing rules forbid committing (the workflow commits), so the two changed files stay uncommitted as intended.
+
+**What changed** (only `src/agents/surgeon.ts` + `test/agents/surgeon.test.ts`; `night.ts` needed no change):
+
+1. **Models**: `readSurgeonModels()` reads `LAZARUS_SURGEON_MODELS` (comma/space list, in order, deduped); unset/empty falls back to just `TIRION_BASE_MODEL`. `buildTirionArgs(job, answerPath, model, env, timeoutSeconds?)` now takes the model instead of always reading `TIRION_BASE_MODEL`.
+2. **Stall watchdog**: `TirionAnswerWatch` + `withStallGuard()` wrapper around the command runner. It buffers streamed stdout jsonl lines; a `provider_retry` with `data.reason: "stream_reconnect"` before any `reasoning_delta`/`text_delta`/`tool_call_started` (non-`planner_` `call_id`) kills Tirion via an abort signal (execFile SIGTERMs the child), and `LAZARUS_SURGEON_FIRST_ANSWER_SECONDS` (default 240, validated like the timeout budget) catches hangs with no reconnect line. The try is reported as `stalled: true`, never `timedOut`.
+3. **Switching**: on a stall, `executeTirionStep` logs `surgeon.model_stalled { model, afterSeconds }`, runs `git checkout -- .` + `git clean -fd`, and relaunches the next model inside the same Surgeon call/attempt, with only the budget left (both process `timeoutMs` and Tirion's `--timeout`). List used up → failed result, reason `"every Surgeon model was silent"`. Non-stall failures end the step as today.
+4. **Night memory**: stalled models persist to `runs/state/surgeon-stalled-models.json`, scoped by the night's run id; later jobs start at the first non-stalled model, and restart from the top when all stalled.
+5. **Logs**: each model's jsonl goes to its own `-m1`/`-m2`… file (multi-model runs only); single-model runs keep today's exact names/behaviour; results/checkpoints keep the final try's paths.
+
+**Verification**: `npx tsc --noEmit` clean; full suite **827/827 passed, 0 skipped** (26 files), including ~25 new tests covering all six required scenarios with fake streams/mocks. Coverage: overall lines **96.05%** (≥96%); touched files: `surgeon.ts` 92.79% lines, `night.ts` untouched at 91.46%.

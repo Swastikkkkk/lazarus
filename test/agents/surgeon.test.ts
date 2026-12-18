@@ -4,23 +4,32 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Job } from "../../src/agents/planner.js";
 import {
+  ALL_MODELS_SILENT_REASON,
   buildTirionArgs,
   buildTirionEnv,
+  classifyStallLine,
   commitChanges,
+  DEFAULT_SURGEON_FIRST_ANSWER_SECONDS,
   DEFAULT_SURGEON_TIMEOUT_MINUTES,
   gitCommandEnv,
   looksLikeInputPrompt,
   prepareWorktree,
+  readSurgeonFirstAnswerSeconds,
+  readSurgeonModels,
   readSurgeonTimeoutMinutes,
   runGitCommand,
   runSurgeon,
   runTirionCommand,
   SURGEON_AUTHOR,
+  TirionAnswerWatch,
+  withStallGuard,
   type CommandOutcome,
   type CommandRunner,
   type GitOutcome,
   type GitRunner,
   type SurgeonResult,
+  type SurgeonStallReason,
+  type TirionCommandOptions,
   type TirionStepResult,
 } from "../../src/agents/surgeon.js";
 import { JsonlLogger } from "../../src/log/jsonl-logger.js";
@@ -148,7 +157,7 @@ async function readEvents(logger: JsonlLogger) {
 
 describe("Tirion command construction", () => {
   it("builds the exact headless argv as an array", () => {
-    expect(buildTirionArgs(JOB, "/runs/test/answer.md", ENV)).toEqual([
+    expect(buildTirionArgs(JOB, "/runs/test/answer.md", "test-model", ENV)).toEqual([
       "--prompt",
       JOB.tirionPrompt,
       "--build-provider-profile",
@@ -171,13 +180,10 @@ describe("Tirion command construction", () => {
     ]);
   });
 
-  it("requires the provider profile and base model", () => {
-    expect(() => buildTirionArgs(JOB, "/answer.md", { TIRION_BASE_MODEL: "m" })).toThrow(
-      /TIRION_PROVIDER_PROFILE/,
-    );
-    expect(() => buildTirionArgs(JOB, "/answer.md", { TIRION_PROVIDER_PROFILE: "p" })).toThrow(
-      /TIRION_BASE_MODEL/,
-    );
+  it("requires the provider profile and a model", () => {
+    expect(() => buildTirionArgs(JOB, "/answer.md", "m", {})).toThrow(/TIRION_PROVIDER_PROFILE/);
+    expect(() => buildTirionArgs(JOB, "/answer.md", "", ENV)).toThrow(/no model/);
+    expect(() => readSurgeonModels({})).toThrow(/TIRION_BASE_MODEL/);
   });
 
   it("allowlists only PATH, HOME, NVIDIA_API_KEY and TIRION_* variables", () => {
@@ -232,7 +238,7 @@ describe("Tirion command construction", () => {
   });
 
   it("uses LAZARUS_SURGEON_TIMEOUT_MINUTES for the Tirion --timeout argument", () => {
-    const args = buildTirionArgs(JOB, "/runs/test/answer.md", {
+    const args = buildTirionArgs(JOB, "/runs/test/answer.md", "test-model", {
       ...ENV,
       LAZARUS_SURGEON_TIMEOUT_MINUTES: "30",
     });
@@ -337,7 +343,7 @@ describe("runSurgeon", () => {
     });
     expect(command.calls).toHaveLength(1);
     expect(command.calls[0].file).toBe("tirion");
-    expect(command.calls[0].args).toEqual(buildTirionArgs(JOB, answerPath, ENV));
+    expect(command.calls[0].args).toEqual(buildTirionArgs(JOB, answerPath, "test-model", ENV));
     expect(command.calls[0].options).toMatchObject({
       cwd: worktreePath(),
       env: buildTirionEnv(ENV),
@@ -1164,6 +1170,617 @@ describe("runSurgeon", () => {
       expect(incompleteEvent).toBeDefined();
       expect(incompleteEvent?.detail).toMatchObject({ exitCode: 2, reason: null });
     });
+  });
+});
+
+describe("Surgeon model list", () => {
+  it("reads LAZARUS_SURGEON_MODELS as a comma or space list in order", () => {
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" })).toEqual([
+      "model-a",
+      "model-b",
+    ]);
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "model-a model-b,model-c" })).toEqual([
+      "model-a",
+      "model-b",
+      "model-c",
+    ]);
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: " model-a ,, model-a, model-b " })).toEqual([
+      "model-a",
+      "model-b",
+    ]);
+  });
+
+  it("falls back to TIRION_BASE_MODEL when the list is unset, empty or blank", () => {
+    expect(readSurgeonModels(ENV)).toEqual(["test-model"]);
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "" })).toEqual(["test-model"]);
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "   " })).toEqual(["test-model"]);
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: ",," })).toEqual(["test-model"]);
+  });
+
+  it("does not need TIRION_BASE_MODEL when a model list is configured", () => {
+    const env: NodeJS.ProcessEnv = { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" };
+    delete env.TIRION_BASE_MODEL;
+    expect(readSurgeonModels(env)).toEqual(["model-a", "model-b"]);
+  });
+});
+
+describe("first-answer budget", () => {
+  it("defaults to 240 seconds when unset or blank", () => {
+    expect(readSurgeonFirstAnswerSeconds({})).toBe(DEFAULT_SURGEON_FIRST_ANSWER_SECONDS);
+    expect(readSurgeonFirstAnswerSeconds({ LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: "" })).toBe(240);
+    expect(readSurgeonFirstAnswerSeconds({ LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: "  " })).toBe(240);
+  });
+
+  it("accepts a positive number and trims whitespace", () => {
+    expect(readSurgeonFirstAnswerSeconds({ LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: "30" })).toBe(30);
+    expect(readSurgeonFirstAnswerSeconds({ LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: " 45 " })).toBe(45);
+  });
+
+  it("rejects values that are not a positive number", () => {
+    for (const raw of ["0", "-5", "abc", "Infinity"]) {
+      expect(() => readSurgeonFirstAnswerSeconds({ LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: raw })).toThrow(
+        /LAZARUS_SURGEON_FIRST_ANSWER_SECONDS must be a positive number/,
+      );
+    }
+  });
+
+  it("rejects an invalid first-answer budget before any Tirion launch", async () => {
+    const command = fakeCommand();
+    await expect(
+      runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: { ...ENV, LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: "soon" },
+        logger: openLogger(),
+        checkpoints: await openCheckpoints(),
+        commandRunner: command.runner,
+        gitRunner: fakeGit().runner,
+      }),
+    ).rejects.toThrow(/LAZARUS_SURGEON_FIRST_ANSWER_SECONDS must be a positive number/);
+    expect(command.calls).toHaveLength(0);
+  });
+});
+
+describe("stall watch", () => {
+  it("classifies the silent-model and answer lines", () => {
+    expect(classifyStallLine({ type: "provider_retry", data: { reason: "stream_reconnect" } })).toBe("stall");
+    expect(classifyStallLine({ type: "provider_retry", data: { reason: "other" } })).toBe("none");
+    expect(classifyStallLine({ type: "provider_retry" })).toBe("none");
+    expect(classifyStallLine({ type: "reasoning_delta", data: { text: "thinking" } })).toBe("answer");
+    expect(classifyStallLine({ type: "text_delta", data: { text: "ok" } })).toBe("answer");
+    expect(classifyStallLine({ type: "tool_call_started", data: { call_id: "call_1" } })).toBe("answer");
+    expect(classifyStallLine({ type: "tool_call_started", data: { call_id: "planner_1" } })).toBe("none");
+    expect(classifyStallLine({ type: "tool_call_started", call_id: "planner_2" })).toBe("none");
+    expect(classifyStallLine({ type: "tool_call_started" })).toBe("answer");
+    expect(classifyStallLine({ type: "stream_header" })).toBe("none");
+    expect(classifyStallLine("text")).toBe("none");
+    expect(classifyStallLine(null)).toBe("none");
+  });
+
+  it("reports a stall on the reconnect line before any answer", () => {
+    const stalls: SurgeonStallReason[] = [];
+    const watch = new TirionAnswerWatch(60_000, (reason) => stalls.push(reason));
+    watch.arm();
+    watch.feed('{"type":"provider_retry","data":{"reason":"stream_reconnect"}}\n{"type":"reasoning_delta"}\n');
+    watch.dispose();
+    expect(stalls).toEqual(["stream_reconnect"]);
+  });
+
+  it("does not stall when the model answered before the reconnect line", () => {
+    const stalls: SurgeonStallReason[] = [];
+    const watch = new TirionAnswerWatch(60_000, (reason) => stalls.push(reason));
+    watch.arm();
+    watch.feed('{"type":"reasoning_del');
+    watch.feed('ta","data":{"text":"ok"}}\n{"type":"provider_retry","data":{"reason":"stream_reconnect"}}\n');
+    watch.dispose();
+    expect(stalls).toEqual([]);
+  });
+
+  it("reports a stall when no delta arrives within the first-answer budget", async () => {
+    const stalls: SurgeonStallReason[] = [];
+    const watch = new TirionAnswerWatch(20, (reason) => stalls.push(reason));
+    watch.arm();
+    watch.feed("not json\n\n");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    watch.dispose();
+    expect(stalls).toEqual(["no_answer_delta"]);
+  });
+
+  it("stays quiet when an answer arrives before the first-answer budget", async () => {
+    const stalls: SurgeonStallReason[] = [];
+    const watch = new TirionAnswerWatch(40, (reason) => stalls.push(reason));
+    watch.arm();
+    watch.feed('{"type":"text_delta","data":{"text":"ok"}}\n');
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    watch.dispose();
+    expect(stalls).toEqual([]);
+  });
+});
+
+const waitForAbort = (options: TirionCommandOptions): Promise<void> =>
+  new Promise((resolve) => {
+    if (options.signal?.aborted === true) {
+      resolve();
+      return;
+    }
+    options.signal?.addEventListener("abort", () => resolve(), { once: true });
+  });
+
+describe("stall guard wrapper", () => {
+  const guardOptions = (): TirionCommandOptions => ({
+    cwd: tmpDir,
+    env: {},
+    inheritEnv: false,
+    shell: false,
+    timeoutMs: 60_000,
+  });
+
+  it("forwards chunks and lets a model that answers finish", async () => {
+    const chunks: string[] = [];
+    const inner: CommandRunner = async (_file, _args, options) => {
+      await options.onStdoutChunk?.('{"type":"text_delta","data":{"text":"ok"}}\n');
+      return { exitCode: 0, stdout: "", stderr: "", duration: 1 };
+    };
+    const guarded = withStallGuard(inner, 60_000);
+    const outcome = await guarded("tirion", [], {
+      ...guardOptions(),
+      onStdoutChunk: (chunk) => chunks.push(chunk),
+    });
+    expect(outcome.stalled).toBeUndefined();
+    expect(chunks.join("")).toBe('{"type":"text_delta","data":{"text":"ok"}}\n');
+  });
+
+  it("aborts the signal and marks the outcome stalled on the reconnect line", async () => {
+    let runnerSignal: AbortSignal | undefined;
+    const inner: CommandRunner = async (_file, _args, options) => {
+      runnerSignal = options.signal;
+      await options.onStdoutChunk?.('{"type":"provider_retry","data":{"reason":"stream_reconnect"}}\n');
+      await waitForAbort(options);
+      return { exitCode: null, stdout: "", stderr: "", cancelled: true };
+    };
+    const outcome = await withStallGuard(inner, 60_000)("tirion", [], guardOptions());
+    expect(outcome.stalled).toBe(true);
+    expect(outcome.cancelled).toBe(true);
+    expect(runnerSignal?.aborted).toBe(true);
+  });
+
+  it("kills on the first-answer timer when no line ever arrives", async () => {
+    const inner: CommandRunner = async (_file, _args, options) => {
+      await waitForAbort(options);
+      return { exitCode: null, stdout: "", stderr: "", cancelled: true };
+    };
+    const outcome = await withStallGuard(inner, 20)("tirion", [], guardOptions());
+    expect(outcome.stalled).toBe(true);
+  });
+
+  it("follows a caller signal and does not report a stall for it", async () => {
+    const caller = new AbortController();
+    let runnerSignal: AbortSignal | undefined;
+    const inner: CommandRunner = async (_file, _args, options) => {
+      runnerSignal = options.signal;
+      await waitForAbort(options);
+      return { exitCode: null, stdout: "", stderr: "" };
+    };
+    const guarded = withStallGuard(inner, 60_000);
+    const pending = guarded("tirion", [], { ...guardOptions(), signal: caller.signal });
+    caller.abort();
+    const outcome = await pending;
+    expect(runnerSignal?.aborted).toBe(true);
+    expect(outcome.stalled).toBeUndefined();
+  });
+
+  it("starts already stopped when the caller signal fired earlier", async () => {
+    const caller = new AbortController();
+    caller.abort();
+    let runnerSignal: AbortSignal | undefined;
+    const inner: CommandRunner = async (_file, _args, options) => {
+      runnerSignal = options.signal;
+      return { exitCode: null, stdout: "", stderr: "" };
+    };
+    const outcome = await withStallGuard(inner, 60_000)("tirion", [], {
+      ...guardOptions(),
+      signal: caller.signal,
+    });
+    expect(runnerSignal?.aborted).toBe(true);
+    expect(outcome.stalled).toBeUndefined();
+  });
+});
+
+describe("silent model switching", () => {
+  const RECONNECT = '{"type":"provider_retry","data":{"reason":"stream_reconnect"}}';
+  const HEADER = '{"type":"stream_header","data":{"model":"model-a"}}';
+  const DELTA = '{"type":"text_delta","data":{"text":"working"}}';
+
+  interface ModelStream {
+    lines: string[];
+    hangUntilAborted?: boolean;
+    exitCode?: number;
+    onRun?: () => void;
+  }
+
+  function modelCommand(behaviors: ModelStream[]): {
+    runner: CommandRunner;
+    calls: Array<{ args: string[]; options: TirionCommandOptions }>;
+  } {
+    const calls: Array<{ args: string[]; options: TirionCommandOptions }> = [];
+    const runner: CommandRunner = async (file, args, options) => {
+      calls.push({ file, args: [...args], options });
+      const behavior = behaviors[calls.length - 1];
+      if (behavior === undefined) {
+        throw new Error(`unexpected Tirion launch number ${calls.length}`);
+      }
+      behavior.onRun?.();
+      for (const line of behavior.lines) {
+        await options.onStdoutChunk?.(`${line}\n`);
+      }
+      if (behavior.hangUntilAborted === true) {
+        await waitForAbort(options);
+        return { exitCode: null, stdout: `${behavior.lines.join("\n")}\n`, stderr: "", cancelled: true };
+      }
+      return {
+        exitCode: behavior.exitCode ?? 0,
+        stdout: `${behavior.lines.join("\n")}\n`,
+        stderr: "",
+        duration: 10,
+        answer: "Fixed tough-cookie.\n",
+      };
+    };
+    return { runner, calls };
+  }
+
+  it("kills a silent first model on the reconnect line and commits the second model's work", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const git = fakeGit();
+    const command = modelCommand([
+      { lines: [HEADER, '{"type":"service_recovery","data":{}}', RECONNECT], hangUntilAborted: true },
+      { lines: [DELTA] },
+    ]);
+
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+    });
+
+    expect(result).toMatchObject({ status: "committed", commitSha: "abc123def456" });
+    expect(command.calls).toHaveLength(2);
+    expect(command.calls[0]?.args).toContain("model-a");
+    expect(command.calls[1]?.args).toContain("model-b");
+    const gitKeys = git.calls.map((call) => call.args.join(" "));
+    expect(gitKeys).toContain("checkout -- .");
+    expect(gitKeys).toContain("clean -fd");
+    const artifactDir = path.join(logger.runsDir, logger.runStamp);
+    await expect(fs.readFile(path.join(artifactDir, "tirion-J01-m1.jsonl"), "utf8")).resolves.toContain(
+      "stream_reconnect",
+    );
+    await expect(fs.readFile(path.join(artifactDir, "tirion-J01-m2.jsonl"), "utf8")).resolves.toContain(
+      "text_delta",
+    );
+    const events = await readEvents(logger);
+    const stalledEvent = events.find((event) => event.event === "surgeon.model_stalled");
+    expect(stalledEvent).toBeDefined();
+    expect(stalledEvent?.detail).toMatchObject({ model: "model-a" });
+    expect(typeof (stalledEvent?.detail as { afterSeconds: unknown }).afterSeconds).toBe("number");
+    const stalledFile = JSON.parse(
+      await fs.readFile(path.join(tmpDir, "runs", "state", "surgeon-stalled-models.json"), "utf8"),
+    ) as { runId: string; models: string[] };
+    expect(stalledFile).toMatchObject({ runId: "night-test", models: ["model-a"] });
+  });
+
+  it("catches a silent model with no reconnect line through the first-answer timer", async () => {
+    const logger = openLogger();
+    const command = modelCommand([{ lines: [HEADER], hangUntilAborted: true }, { lines: [DELTA] }]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: {
+        ...ENV,
+        LAZARUS_SURGEON_MODELS: "model-a, model-b",
+        LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: "0.05",
+      },
+      logger,
+      checkpoints: await openCheckpoints(),
+      commandRunner: command.runner,
+      gitRunner: fakeGit().runner,
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    expect(command.calls).toHaveLength(2);
+    const events = await readEvents(logger);
+    expect(events.find((event) => event.event === "surgeon.model_stalled")?.detail).toMatchObject({
+      model: "model-a",
+    });
+  });
+
+  it("does not count planner_ tool calls as an answer", async () => {
+    const logger = openLogger();
+    const command = modelCommand([
+      {
+        lines: [
+          '{"type":"tool_call_started","data":{"call_id":"planner_1","tool":"plan"}}',
+          RECONNECT,
+        ],
+        hangUntilAborted: true,
+      },
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints: await openCheckpoints(),
+      commandRunner: command.runner,
+      gitRunner: fakeGit().runner,
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    expect(command.calls).toHaveLength(2);
+    const events = await readEvents(logger);
+    expect(events.find((event) => event.event === "surgeon.model_stalled")).toBeDefined();
+  });
+
+  it("counts a non-planner tool call as an answer and keeps the model", async () => {
+    const command = modelCommand([{ lines: ['{"type":"tool_call_started","data":{"call_id":"call_9"}}'] }]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      commandRunner: command.runner,
+      gitRunner: fakeGit().runner,
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    expect(command.calls).toHaveLength(1);
+  });
+
+  it("skips a stalled model in the next job of the night", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const first = modelCommand([{ lines: [RECONNECT], hangUntilAborted: true }, { lines: [DELTA] }]);
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints,
+      commandRunner: first.runner,
+      gitRunner: fakeGit().runner,
+    });
+
+    const secondJob: Job = { ...JOB, id: "J02", branch: "lazarus/job-J02" };
+    const secondCalls: string[][] = [];
+    const second: CommandRunner = async (_file, args, options) => {
+      secondCalls.push([...args]);
+      await options.onStdoutChunk?.(`${DELTA}\n`);
+      return { exitCode: 0, stdout: "", stderr: "", duration: 10, answer: "Fixed.\n" };
+    };
+    const resumed = await runSurgeon({
+      job: secondJob,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints,
+      commandRunner: second,
+      gitRunner: fakeGit().runner,
+    });
+    expect(resumed).toMatchObject({ status: "committed" });
+    expect(secondCalls).toHaveLength(1);
+    expect(secondCalls[0]).toContain("model-b");
+  });
+
+  it("keeps today's behaviour when no model list is configured", async () => {
+    const logger = openLogger();
+    const command = fakeCommand();
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints: await openCheckpoints(),
+      commandRunner: command.runner,
+      gitRunner: fakeGit().runner,
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    expect(command.calls).toHaveLength(1);
+    const answerPath = path.join(logger.runsDir, logger.runStamp, "tirion-J01.answer.md");
+    expect(command.calls[0]?.args).toEqual(buildTirionArgs(JOB, answerPath, "test-model", ENV));
+    await expect(
+      fs.readFile(path.join(logger.runsDir, logger.runStamp, "tirion-J01.jsonl"), "utf8"),
+    ).resolves.toBe('{"type":"summary","text":"done"}\n');
+    const events = await readEvents(logger);
+    expect(events.map((event) => event.event)).toEqual([
+      "surgeon.started",
+      "tirion.finished",
+      "surgeon.committed",
+    ]);
+  });
+
+  it("gives the next model only the budget the first one left", async () => {
+    const logger = openLogger();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      { lines: [RECONNECT], hangUntilAborted: true, onRun: () => void (currentMs += 60_000) },
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: {
+        ...ENV,
+        LAZARUS_SURGEON_MODELS: "model-a, model-b",
+        LAZARUS_SURGEON_TIMEOUT_MINUTES: "30",
+      },
+      logger,
+      checkpoints: await openCheckpoints(),
+      commandRunner: command.runner,
+      gitRunner: fakeGit().runner,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    const leftMs = 30 * 60 * 1000 - 60_000;
+    expect(command.calls[1]?.options.timeoutMs).toBe(leftMs);
+    const secondArgs = command.calls[1]?.args ?? [];
+    expect(secondArgs[secondArgs.indexOf("--timeout") + 1]).toBe(String(leftMs / 1000));
+    const events = await readEvents(logger);
+    expect(events.find((event) => event.event === "surgeon.model_stalled")?.detail).toMatchObject({
+      model: "model-a",
+      afterSeconds: 60,
+    });
+  });
+
+  it("fails with the every-model-silent reason when the list is used up", async () => {
+    const checkpoints = await openCheckpoints();
+    const command = modelCommand([{ lines: [RECONNECT], hangUntilAborted: true }]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a" },
+      logger: openLogger(),
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(result).toMatchObject({
+      status: "failed",
+      stalled: true,
+      error: ALL_MODELS_SILENT_REASON,
+    });
+    expect(result.timedOut).toBeUndefined();
+    expect(command.calls).toHaveLength(1);
+    const records = await checkpoints.load();
+    const tirionRecord = records.find((record) => record.jobId === "surgeon:J01" && record.step === "tirion");
+    expect(tirionRecord?.detail).toMatchObject({
+      stalled: true,
+      timedOut: false,
+      error: ALL_MODELS_SILENT_REASON,
+    });
+  });
+
+  it("stops switching when the Surgeon budget is used up", async () => {
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      { lines: [RECONNECT], hangUntilAborted: true, onRun: () => void (currentMs += 31 * 60_000) },
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: {
+        ...ENV,
+        LAZARUS_SURGEON_MODELS: "model-a, model-b",
+        LAZARUS_SURGEON_TIMEOUT_MINUTES: "30",
+      },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "failed", stalled: true, error: ALL_MODELS_SILENT_REASON });
+    expect(command.calls).toHaveLength(1);
+  });
+
+  it("starts again from the top when every model stalled earlier tonight", async () => {
+    const statePath = path.join(tmpDir, "runs", "state", "surgeon-stalled-models.json");
+    await fs.mkdir(path.dirname(statePath), { recursive: true });
+    await fs.writeFile(
+      statePath,
+      JSON.stringify({ runId: "night-test", models: ["model-a", "model-b"] }),
+      "utf8",
+    );
+    const argsList: string[][] = [];
+    const runner: CommandRunner = async (_file, args, options) => {
+      argsList.push([...args]);
+      await options.onStdoutChunk?.(`${DELTA}\n`);
+      return { exitCode: 0, stdout: "", stderr: "", duration: 5 };
+    };
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      commandRunner: runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(result).toMatchObject({ status: "no_change" });
+    expect(argsList).toHaveLength(1);
+    expect(argsList[0]).toContain("model-a");
+  });
+
+  it("ignores stalled models from another night or a corrupt file", async () => {
+    const statePath = path.join(tmpDir, "runs", "state", "surgeon-stalled-models.json");
+    await fs.mkdir(path.dirname(statePath), { recursive: true });
+    await fs.writeFile(statePath, JSON.stringify({ runId: "other-night", models: ["model-a"] }), "utf8");
+    const argsList: string[][] = [];
+    const runner: CommandRunner = async (_file, args, options) => {
+      argsList.push([...args]);
+      await options.onStdoutChunk?.(`${DELTA}\n`);
+      return { exitCode: 0, stdout: "", stderr: "", duration: 5 };
+    };
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      commandRunner: runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(argsList[0]).toContain("model-a");
+
+    await fs.writeFile(statePath, "not json at all", "utf8");
+    const argsList2: string[][] = [];
+    const runner2: CommandRunner = async (_file, args, options) => {
+      argsList2.push([...args]);
+      await options.onStdoutChunk?.(`${DELTA}\n`);
+      return { exitCode: 0, stdout: "", stderr: "", duration: 5 };
+    };
+    await runSurgeon({
+      job: { ...JOB, id: "J03", branch: "lazarus/job-J03" },
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("corrupt-state.json"),
+      commandRunner: runner2,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(argsList2[0]).toContain("model-a");
+  });
+
+  it("does not switch models when the try fails for another reason", async () => {
+    const command = modelCommand([{ lines: [], exitCode: 2 }]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(result).toMatchObject({ status: "failed", exitCode: 2, error: "Tirion exited with code 2" });
+    expect(command.calls).toHaveLength(1);
   });
 });
 

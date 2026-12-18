@@ -33,6 +33,46 @@ export function readSurgeonTimeoutMinutes(env: NodeJS.ProcessEnv = process.env):
   return value;
 }
 
+export const DEFAULT_SURGEON_FIRST_ANSWER_SECONDS = 240;
+
+/** The failure reason once every configured model went silent. */
+export const ALL_MODELS_SILENT_REASON = "every Surgeon model was silent";
+
+/**
+ * The models the Surgeon tries, in order: LAZARUS_SURGEON_MODELS is a comma or space
+ * separated list of model ids; unset or empty means just TIRION_BASE_MODEL, so today's
+ * behaviour holds. A repeated id is kept once, in its first position.
+ */
+export function readSurgeonModels(env: NodeJS.ProcessEnv = process.env): string[] {
+  const raw = env.LAZARUS_SURGEON_MODELS?.trim();
+  if (raw === undefined || raw === "") {
+    return [requiredEnv(env, "TIRION_BASE_MODEL")];
+  }
+  const models: string[] = [];
+  for (const part of raw.split(/[,\s]+/)) {
+    if (part !== "" && !models.includes(part)) {
+      models.push(part);
+    }
+  }
+  if (models.length === 0) {
+    return [requiredEnv(env, "TIRION_BASE_MODEL")];
+  }
+  return models;
+}
+
+/** The silence budget: LAZARUS_SURGEON_FIRST_ANSWER_SECONDS must be a positive number; unset means the default. */
+export function readSurgeonFirstAnswerSeconds(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.LAZARUS_SURGEON_FIRST_ANSWER_SECONDS?.trim();
+  if (raw === undefined || raw === "") {
+    return DEFAULT_SURGEON_FIRST_ANSWER_SECONDS;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error("LAZARUS_SURGEON_FIRST_ANSWER_SECONDS must be a positive number");
+  }
+  return value;
+}
+
 export const SURGEON_AUTHOR = "Lazarus Surgeon <lazarus@localhost>";
 export const SURGEON_STEPS = ["start", "tirion", "commit"] as const;
 export type SurgeonStep = (typeof SURGEON_STEPS)[number];
@@ -56,6 +96,8 @@ export interface CommandOutcome {
   stderr: string;
   timedOut?: boolean;
   cancelled?: boolean;
+  /** True when the stall watch killed the process before the model answered. */
+  stalled?: boolean;
   promptedForInput?: boolean;
   duration?: number;
   /** Test runners can supply the answer that a real Tirion writes through -o. */
@@ -222,6 +264,170 @@ export function runTirionCommand(
   });
 }
 
+/** Why a silent model was killed. */
+export type SurgeonStallReason = "stream_reconnect" | "no_answer_delta";
+
+/** What one parsed Tirion jsonl line means for the stall watch: an answer, a stall signal or neither. */
+export type StallLineVerdict = "answer" | "stall" | "none";
+
+/**
+ * Classifies one parsed Tirion jsonl line. A "provider_retry" whose data.reason is
+ * "stream_reconnect" is the silent-model signal; reasoning_delta, text_delta and
+ * tool_call_started lines whose call_id is not a planner_ call are the model answering.
+ */
+export function classifyStallLine(parsed: unknown): StallLineVerdict {
+  if (typeof parsed !== "object" || parsed === null) {
+    return "none";
+  }
+  const record = parsed as Record<string, unknown>;
+  if (record.type === "provider_retry") {
+    const data = record.data;
+    return typeof data === "object" && data !== null && (data as Record<string, unknown>).reason ===
+      "stream_reconnect"
+      ? "stall"
+      : "none";
+  }
+  if (record.type === "reasoning_delta" || record.type === "text_delta") {
+    return "answer";
+  }
+  if (record.type === "tool_call_started") {
+    const callId = toolCallIdOf(record);
+    return callId !== undefined && callId.startsWith("planner_") ? "none" : "answer";
+  }
+  return "none";
+}
+
+function toolCallIdOf(record: Record<string, unknown>): string | undefined {
+  const data = record.data;
+  if (typeof data === "object" && data !== null) {
+    const fromData = (data as Record<string, unknown>).call_id;
+    if (typeof fromData === "string") {
+      return fromData;
+    }
+  }
+  const fromRecord = record.call_id;
+  return typeof fromRecord === "string" ? fromRecord : undefined;
+}
+
+/**
+ * Watches Tirion's stdout jsonl for the model's first answer. Chunks can split lines,
+ * so lines are buffered until their newline; the first-answer timer fires while no
+ * answer line has been seen. Exactly one stall is reported, then the watch is done.
+ */
+export class TirionAnswerWatch {
+  private sawAnswer = false;
+  private lineBuffer = "";
+  private fired = false;
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(
+    private readonly firstAnswerMs: number,
+    private readonly onStall: (reason: SurgeonStallReason) => void,
+  ) {}
+
+  /** Starts the first-answer timer; call once the process is on its way. */
+  arm(): void {
+    this.timer = setTimeout(() => {
+      if (!this.sawAnswer) {
+        this.fire("no_answer_delta");
+      }
+    }, this.firstAnswerMs);
+  }
+
+  /** Feeds one stdout chunk; complete lines are classified as they arrive. */
+  feed(chunk: string): void {
+    if (this.fired) {
+      return;
+    }
+    this.lineBuffer += chunk;
+    let newline = this.lineBuffer.indexOf("\n");
+    while (newline >= 0 && !this.fired) {
+      const line = this.lineBuffer.slice(0, newline);
+      this.lineBuffer = this.lineBuffer.slice(newline + 1);
+      this.inspectLine(line);
+      newline = this.lineBuffer.indexOf("\n");
+    }
+  }
+
+  /** Stops the first-answer timer; call when the process ends. */
+  dispose(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+  }
+
+  private inspectLine(line: string): void {
+    const text = line.trim();
+    if (text === "") {
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // A line that is not JSON carries no signal; the stream may simply be broken here.
+      return;
+    }
+    const verdict = classifyStallLine(parsed);
+    if (verdict === "answer") {
+      this.sawAnswer = true;
+    } else if (verdict === "stall" && !this.sawAnswer) {
+      // Only a reconnect line before the first answer marks the model silent.
+      this.fire("stream_reconnect");
+    }
+  }
+
+  private fire(reason: SurgeonStallReason): void {
+    if (this.fired) {
+      return;
+    }
+    this.fired = true;
+    this.dispose();
+    this.onStall(reason);
+  }
+}
+
+/**
+ * Wraps a command runner with the Surgeon's stall watchdog: stdout chunks feed the
+ * answer watch, and the first stall signal aborts the run's signal, which SIGTERMs the
+ * process (execFile's killSignal). The wrapped outcome carries stalled: true.
+ */
+export function withStallGuard(runner: CommandRunner, firstAnswerMs: number): CommandRunner {
+  return async (file, args, options) => {
+    const controller = new AbortController();
+    let stalled = false;
+    const onCallerAbort = () => controller.abort();
+    if (options.signal !== undefined) {
+      if (options.signal.aborted) {
+        controller.abort();
+      } else {
+        options.signal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+    }
+    const watch = new TirionAnswerWatch(firstAnswerMs, () => {
+      stalled = true;
+      controller.abort();
+    });
+    watch.arm();
+    const forward = options.onStdoutChunk;
+    try {
+      const outcome = await runner(file, args, {
+        ...options,
+        signal: controller.signal,
+        onStdoutChunk: (chunk: string) => {
+          watch.feed(chunk);
+          return forward?.(chunk);
+        },
+      });
+      return stalled ? { ...outcome, stalled: true } : outcome;
+    } finally {
+      watch.dispose();
+      options.signal?.removeEventListener("abort", onCallerAbort);
+    }
+  };
+}
+
 /** Returns the environment for git commands: non-interactive, no credential prompts, fixed PATH. */
 export function gitCommandEnv(home: string | undefined): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
@@ -286,18 +492,21 @@ export function buildTirionEnv(env: NodeJS.ProcessEnv = process.env): Record<str
 export function buildTirionArgs(
   job: Pick<Job, "tirionPrompt">,
   answerPath: string,
+  model: string,
   env: NodeJS.ProcessEnv = process.env,
+  timeoutSeconds: number = readSurgeonTimeoutMinutes(env) * 60,
 ): string[] {
   const providerProfile = requiredEnv(env, "TIRION_PROVIDER_PROFILE");
-  const baseModel = requiredEnv(env, "TIRION_BASE_MODEL");
-  const timeoutSeconds = readSurgeonTimeoutMinutes(env) * 60;
+  if (model.trim() === "") {
+    throw new Error("The Tirion Surgeon has no model to run");
+  }
   return [
     "--prompt",
     job.tirionPrompt,
     "--build-provider-profile",
     providerProfile,
     "--build-base-model",
-    baseModel,
+    model,
     "--mode",
     "build",
     "--access",
@@ -441,6 +650,8 @@ export interface TirionStepResult {
   jsonlPath: string;
   timedOut: boolean;
   promptedForInput: boolean;
+  /** True when the stall watch killed this try: the model never answered. */
+  stalled?: boolean;
   /** The trace id of the traced Tirion session; absent when tracing recorded none. */
   traceId?: string | null;
   error?: string;
@@ -457,6 +668,8 @@ export interface SurgeonResult {
   status: SurgeonStatus;
   timedOut?: boolean;
   promptedForInput?: boolean;
+  /** True when every configured model was silent and the try was killed. */
+  stalled?: boolean;
   error?: string;
 }
 
@@ -491,6 +704,9 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
   // A bad budget fails here, before the started event, the worktree or Tirion itself.
   const timeoutMinutes = readSurgeonTimeoutMinutes(env);
   const timeoutMs = timeoutMinutes * 60 * 1000;
+  // The silence budget fails like the overall budget: before anything starts.
+  const firstAnswerMs = readSurgeonFirstAnswerSeconds(env) * 1000;
+  const nowClock = options.now ?? ((): Date => new Date());
   const logger = options.logger ?? new JsonlLogger({ runsDir: options.runsDir, now: options.now });
   const patientPath = path.resolve(options.patientPath);
   const worktreePath = path.resolve(
@@ -547,20 +763,25 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
     try {
       await mark(options.checkpoints, checkpointJob, "tirion", "running");
       const execution = await tracedCall("surgeon.tirion", () =>
-        executeTirion({
+        executeTirionStep({
           job,
           worktreePath,
           answerPath,
           jsonlPath,
           env,
           timeoutMs,
+          firstAnswerMs,
           commandRunner: options.commandRunner ?? runTirionCommand,
+          gitRunner: options.gitRunner ?? runGitCommand,
+          logger,
           sessionStore: options.sessionStore,
           sessionStorePath:
             options.sessionStorePath ?? path.join(path.resolve(logger.runsDir), "state", "tirion-sessions.json"),
+          stalledModelsPath: path.join(path.resolve(logger.runsDir), "state", "surgeon-stalled-models.json"),
           workflowRunId: options.checkpoints?.runId,
           runId: options.checkpoints?.runId,
           attempt: options.attempt,
+          nowMs: () => nowClock().getTime(),
         }),
       );
       tirion = { ...execution.value.detail, traceId: execution.traceId };
@@ -658,7 +879,12 @@ interface ExecuteTirionOptions {
   answerPath: string;
   jsonlPath: string;
   env: NodeJS.ProcessEnv;
+  /** The budget left for this one model, in milliseconds. */
   timeoutMs: number;
+  /** Kill the try when no answer line arrives within this many milliseconds. */
+  firstAnswerMs: number;
+  /** The model this try runs with. */
+  model: string;
   commandRunner: CommandRunner;
   sessionStore?: SubagentSessionStore;
   sessionStorePath: string;
@@ -672,8 +898,35 @@ interface TirionExecution {
   reused: boolean;
 }
 
-/** Executes through Omega's supervisor and durable session store, with execFile as the process primitive. */
-async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecution> {
+interface ExecuteTirionStepOptions {
+  job: Job;
+  worktreePath: string;
+  answerPath: string;
+  /** The jsonl path for the single-model case; multi-model runs derive -mN names from it. */
+  jsonlPath: string;
+  env: NodeJS.ProcessEnv;
+  timeoutMs: number;
+  firstAnswerMs: number;
+  commandRunner: CommandRunner;
+  gitRunner: GitRunner;
+  logger: JsonlLogger;
+  sessionStore?: SubagentSessionStore;
+  sessionStorePath: string;
+  /** Where the night remembers the models that went silent. */
+  stalledModelsPath: string;
+  workflowRunId?: string;
+  attempt?: number;
+  runId?: string;
+  nowMs: () => number;
+}
+
+/**
+ * Runs the Tirion step across the model list. A model that goes silent is killed by the
+ * stall watch, remembered for the rest of the night, cleaned out of the worktree and
+ * replaced by the next model — all inside this one Surgeon try and its one budget. A
+ * model that fails for any other reason ends the step as today.
+ */
+async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<TirionExecution> {
   const store = options.sessionStore ?? new FileSubagentSessionStore(options.sessionStorePath);
   const previous = await reusableSuccessfulSession(store, options.job.id, options.attempt, options.runId);
   if (previous?.result !== undefined) {
@@ -695,12 +948,94 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
     };
   }
 
-  const args = buildTirionArgs(options.job, options.answerPath, options.env);
+  const models = readSurgeonModels(options.env);
+  const stalledModels = await loadStalledModels(options.stalledModelsPath, options.runId);
+  let startIndex = models.findIndex((model) => !stalledModels.has(model));
+  if (startIndex < 0) {
+    // Every model stalled earlier tonight: start again from the top of the list.
+    startIndex = 0;
+  }
+
+  const stepStartedAt = options.nowMs();
+  let budgetLeftMs = options.timeoutMs;
+  let lastJsonlPath = options.jsonlPath;
+  const jsonlDir = path.dirname(options.jsonlPath);
+  const jsonlBase = path.parse(options.jsonlPath).name;
+  for (let index = startIndex; index < models.length; index += 1) {
+    if (budgetLeftMs <= 0) {
+      break;
+    }
+    const model = models[index];
+    const modelJsonlPath =
+      models.length > 1 ? path.join(jsonlDir, `${jsonlBase}-m${index + 1}.jsonl`) : options.jsonlPath;
+    lastJsonlPath = modelJsonlPath;
+    const modelStartedAt = options.nowMs();
+    const execution = await executeTirion({
+      job: options.job,
+      worktreePath: options.worktreePath,
+      answerPath: options.answerPath,
+      jsonlPath: modelJsonlPath,
+      env: options.env,
+      timeoutMs: budgetLeftMs,
+      firstAnswerMs: options.firstAnswerMs,
+      model,
+      commandRunner: options.commandRunner,
+      sessionStore: options.sessionStore,
+      sessionStorePath: options.sessionStorePath,
+      workflowRunId: options.workflowRunId,
+      attempt: options.attempt,
+      runId: options.runId,
+    });
+    budgetLeftMs -= Math.max(0, options.nowMs() - modelStartedAt);
+    if (execution.detail.ok || execution.detail.stalled !== true) {
+      return execution;
+    }
+    // The model was silent: remember it, log it, drop its remains and try the next model.
+    stalledModels.add(model);
+    await saveStalledModels(options.stalledModelsPath, options.runId, stalledModels);
+    await options.logger.log({
+      agent: "surgeon",
+      event: "surgeon.model_stalled",
+      job: options.job.id,
+      detail: {
+        model,
+        afterSeconds: Math.max(0, Math.round((options.nowMs() - modelStartedAt) / 1000)),
+      },
+    });
+    await cleanStalledWorktree(options.gitRunner, options.worktreePath);
+  }
+
+  return {
+    reused: false,
+    detail: {
+      ok: false,
+      exitCode: 1,
+      duration: Math.max(0, Math.round(options.nowMs() - stepStartedAt)),
+      answerPath: options.answerPath,
+      jsonlPath: lastJsonlPath,
+      timedOut: false,
+      promptedForInput: false,
+      stalled: true,
+      error: ALL_MODELS_SILENT_REASON,
+    },
+  };
+}
+
+/** Executes one model's Tirion run through Omega's supervisor, with the stall watch around the process runner. */
+async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecution> {
+  const store = options.sessionStore ?? new FileSubagentSessionStore(options.sessionStorePath);
+  const args = buildTirionArgs(
+    options.job,
+    options.answerPath,
+    options.model,
+    options.env,
+    Math.ceil(options.timeoutMs / 1000),
+  );
   const environment = buildTirionEnv(options.env);
   const sandbox = new ExecFileSandbox(
     options.worktreePath,
     environment,
-    options.commandRunner,
+    withStallGuard(options.commandRunner, options.firstAnswerMs),
     options.timeoutMs,
   );
   const supervisor = new SubagentSupervisor({ store });
@@ -738,6 +1073,7 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
       timeoutMs: options.timeoutMs,
       metadata: {
         lazarusJobId: options.job.id,
+        lazarusModel: options.model,
         answerPath: options.answerPath,
         jsonlPath: options.jsonlPath,
         ...(options.attempt === undefined ? {} : { lazarusAttempt: options.attempt }),
@@ -759,10 +1095,12 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
     const result = finished.result;
     const exitCode = result?.exitCode ?? 1;
     const timedOut = result?.timedOut === true || finished.status === "timed_out";
+    const stalled = sandbox.lastOutcome?.stalled === true;
     const promptedForInput =
       sandbox.lastOutcome?.promptedForInput === true ||
       looksLikeInputPrompt(`${result?.stdout ?? ""}\n${result?.stderr ?? ""}`);
     const ok =
+      !stalled &&
       finished.status === "succeeded" &&
       result?.status === "succeeded" &&
       exitCode === 0 &&
@@ -780,6 +1118,7 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
         jsonlPath: options.jsonlPath,
         timedOut,
         promptedForInput,
+        ...(stalled ? { stalled: true } : {}),
         ...(ok
           ? {}
           : { error: tirionFailure(exitCode, timedOut, promptedForInput, finished.error) }),
@@ -832,6 +1171,44 @@ function argumentValue(args: readonly string[], flag: string): string | undefine
   return index >= 0 ? args[index + 1] : undefined;
 }
 
+/**
+ * The night's memory of models that went silent: one small file under the runs state
+ * directory, scoped to the night's run id so a new night starts clean.
+ */
+async function loadStalledModels(filePath: string, runId: string | undefined): Promise<Set<string>> {
+  try {
+    const parsed: unknown = JSON.parse(await fs.readFile(filePath, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) {
+      return new Set();
+    }
+    const record = parsed as Record<string, unknown>;
+    const storedRunId = typeof record.runId === "string" ? record.runId : null;
+    if (storedRunId !== (runId ?? null) || !Array.isArray(record.models)) {
+      return new Set();
+    }
+    return new Set(record.models.filter((model): model is string => typeof model === "string" && model !== ""));
+  } catch {
+    // A missing or unreadable file simply means no model has stalled yet.
+    return new Set();
+  }
+}
+
+async function saveStalledModels(
+  filePath: string,
+  runId: string | undefined,
+  models: ReadonlySet<string>,
+): Promise<void> {
+  const file = { runId: runId ?? null, models: [...models] };
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, `${JSON.stringify(file)}\n`, "utf8");
+}
+
+/** Drops everything the stalled try left behind: tracked edits and untracked files. */
+async function cleanStalledWorktree(gitRunner: GitRunner, worktreePath: string): Promise<void> {
+  assertGitOk(await gitRunner(["checkout", "--", "."], worktreePath), "git checkout");
+  assertGitOk(await gitRunner(["clean", "-fd"], worktreePath), "git clean");
+}
+
 function failedTirion(answerPath: string, jsonlPath: string, error: string): TirionStepResult {
   return {
     ok: false,
@@ -861,6 +1238,7 @@ function toResult(
     status,
     ...(tirion.timedOut ? { timedOut: true } : {}),
     ...(tirion.promptedForInput ? { promptedForInput: true } : {}),
+    ...(tirion.stalled ? { stalled: true } : {}),
     ...(tirion.error !== undefined && status === "failed" ? { error: tirion.error } : {}),
   };
 }
