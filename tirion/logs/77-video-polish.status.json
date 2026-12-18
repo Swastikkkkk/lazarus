@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/77-video-polish.md",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-18T12:24:56Z",
+  "finished": "2026-12-18T12:36:04Z",
+  "exit": 0,
+  "run_id": "50294624050"
+}

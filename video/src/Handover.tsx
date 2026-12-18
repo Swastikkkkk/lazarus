@@ -3,13 +3,16 @@ import { Audio, Sequence, staticFile, interpolate, spring, useCurrentFrame, useV
 import { Props } from "./types";
 import { computeTimeline, getCurrentSceneAndLine } from "./timeline";
 import { Portraits } from "./Portraits";
+import { loadFont } from "@remotion/google-fonts/Poppins";
+
+const { fontFamily } = loadFont("normal", { weights: ["400", "600", "700"], subsets: ["latin"] });
 
 const ACCENT_COLOR = "#5fb3a8";
 const BG_COLOR = "#0b0d10";
 const TEXT_COLOR = "#ffffff";
 const MUTED_COLOR = "#8899aa";
 const CARD_BG = "#14181f";
-const DIVIDER_COLOR = "#2a2f3a";
+const DIVIDER_COLOR = "rgba(255,255,255,0.08)";
 
 export const Handover: React.FC<Props> = ({ script, audio }) => {
   const frame = useCurrentFrame();
@@ -61,7 +64,7 @@ export const Handover: React.FC<Props> = ({ script, audio }) => {
         height: "100%",
         backgroundColor: BG_COLOR,
         color: TEXT_COLOR,
-        fontFamily: "Poppins, sans-serif",
+        fontFamily,
         overflow: "hidden",
         position: "relative",
       }}
@@ -82,9 +85,8 @@ export const Handover: React.FC<Props> = ({ script, audio }) => {
         }}
       >
         <div style={{ fontWeight: 500 }}>Lazarus night ward</div>
-        <div style={{ textAlign: "right" }}>
-          <div style={{ fontWeight: 500 }}>{script.patientName}</div>
-          <div style={{ fontSize: 16 }}>{script.date}</div>
+        <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+          request · {script.date}
         </div>
       </div>
 
@@ -99,11 +101,12 @@ export const Handover: React.FC<Props> = ({ script, audio }) => {
             height: 660,
             backgroundColor: CARD_BG,
             borderRadius: 8,
-            padding: 32,
+            padding: 48,
             display: "flex",
             flexDirection: "column",
             opacity: cardOpacity,
             transform: `translateY(${cardY}px)`,
+            overflow: "hidden",
           }}
         >
           <div
@@ -120,36 +123,40 @@ export const Handover: React.FC<Props> = ({ script, audio }) => {
           </div>
           <div
             style={{
-              fontSize: 42,
-              fontWeight: 700,
+              fontSize: 56,
+              fontWeight: 600,
               lineHeight: 1.2,
-              marginBottom: 24,
+              marginBottom: 28,
             }}
           >
             {currentScene.card.title}
           </div>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 20 }}>
             {currentScene.card.rows.map((row, i) => (
               <div
                 key={i}
                 style={{
-                  fontSize: Math.max(40, 600 / Math.max(currentScene.card.rows.length, 1)),
+                  fontSize: 44,
                   lineHeight: 1.3,
                   display: "flex",
                   alignItems: "center",
-                  paddingBottom: 12,
+                  justifyContent: "space-between",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  paddingBottom: i < currentScene.card.rows.length - 1 ? 20 : 0,
                   borderBottom: i < currentScene.card.rows.length - 1 ? `1px solid ${DIVIDER_COLOR}` : "none",
                 }}
               >
                 {currentScene.card.kind === "vitals" && row.includes("->") ? (
-                  <>
-                    <span style={{ flex: 1 }}>{row.split("->")[0].trim()}</span>
-                    <span style={{ color: ACCENT_COLOR, fontWeight: 500 }}>
+                  <React.Fragment>
+                    <span style={{ color: TEXT_COLOR }}>{row.split("->")[0].trim()}</span>
+                    <span style={{ color: ACCENT_COLOR, fontWeight: 500, marginLeft: 16 }}>
                       {"\u2192"} {row.split("->")[1].trim()}
                     </span>
-                  </>
+                  </React.Fragment>
                 ) : (
-                  row
+                  <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{row}</span>
                 )}
               </div>
             ))}
@@ -170,9 +177,9 @@ export const Handover: React.FC<Props> = ({ script, audio }) => {
           style={{
             position: "absolute",
             left: 80,
-            bottom: 50,
+            top: 900,
             right: 80,
-            height: 130,
+            maxHeight: 130,
             backgroundColor: "rgba(11, 13, 16, 0.9)",
             borderRadius: 8,
             padding: "20 32",
@@ -185,7 +192,7 @@ export const Handover: React.FC<Props> = ({ script, audio }) => {
         >
           <div
             style={{
-              fontSize: 16,
+              fontSize: 18,
               fontWeight: 600,
               textTransform: "uppercase",
               letterSpacing: "0.05em",
@@ -194,7 +201,7 @@ export const Handover: React.FC<Props> = ({ script, audio }) => {
           >
             {currentLine.speaker.charAt(0).toUpperCase() + currentLine.speaker.slice(1)}
           </div>
-          <div style={{ fontSize: 28, lineHeight: 1.4, fontWeight: 400 }}>
+          <div style={{ fontSize: 34, lineHeight: 1.3, fontWeight: 400, maxHeight: "2.6em", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
             {currentLine.text}
           </div>
         </div>

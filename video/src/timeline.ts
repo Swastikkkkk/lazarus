@@ -1,8 +1,8 @@
 import { Props, SceneTimeline, TimelineEntry } from "./types";
 
 const FPS = 30;
-const LINE_GAP_SECONDS = 0.5;
-const SCENE_START_GAP_SECONDS = 0.6;
+const LINE_GAP_SECONDS = 0.35;
+const SCENE_START_GAP_SECONDS = 0.5;
 const END_CARD_SECONDS = 2;
 
 export function computeTimeline(props: Props): {
