@@ -79,7 +79,7 @@ jobs:
       # One id per workflow run: a rerun resumes the same night, a new run never reuses an old night's work.
       LAZARUS_RUN_ID: night-${{ github.run_id }}
       # The Omega Planner tries this model once when its first model stalls or fails.
-      LAZARUS_AGENT_FALLBACK_MODEL: nvidia/nemotron-3-ultra-550b-a55b
+      LAZARUS_AGENT_FALLBACK_MODEL: minimaxai/minimax-m3.1-flash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -147,8 +147,8 @@ jobs:
           export LAZARUS_SONAR_GATE_MODE=main
           # Omega agents: GLM on NVIDIA often sends nothing for minutes, so use Nemotron, fall back to Qwen,
           # and give up on a silent model after 60 s instead of 180 s.
-          export LAZARUS_AGENT_MODEL="nvidia/nemotron-3-ultra-550b-a55b"
-          export LAZARUS_AGENT_FALLBACK_MODEL="qwen/qwen4-35b-a3b"
+          export LAZARUS_AGENT_MODEL="qwen/qwen4-35b-a3b"
+          export LAZARUS_AGENT_FALLBACK_MODEL="minimaxai/minimax-m3.1-flash"
           export OMEGA_MODEL_FIRST_BYTE_TIMEOUT_MS=60000
           echo "budget: $NIGHT_MAX_HOURS hours, $NIGHT_MAX_JOBS jobs, $LAZARUS_SURGEON_TIMEOUT_MINUTES minutes per Surgeon try"
           npm run night
@@ -166,7 +166,7 @@ jobs:
         run: |
           # The Nurse writes its note with the model; without the key it falls back to a plain note.
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
-          export LAZARUS_AGENT_MODEL="nvidia/nemotron-3-ultra-550b-a55b"
+          export LAZARUS_AGENT_MODEL="qwen/qwen4-35b-a3b"
           export OMEGA_MODEL_FIRST_BYTE_TIMEOUT_MS=60000
           npm run report || echo "::warning::morning report failed"
 
