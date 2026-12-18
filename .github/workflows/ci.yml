@@ -42,3 +42,18 @@ jobs:
         with:
           # Fail this run when the quality gate fails, so a red gate never looks green.
           args: -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=1200
+
+      # When the gate fails, print which conditions failed and the new issues, so the cause is in the run log.
+      - name: Explain a failed quality gate
+        if: failure()
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          api=https://sonarcloud.io/api
+          key=Swastikkkkk_lazarus
+          curl -s -u "$SONAR_TOKEN:" "$api/qualitygates/project_status?projectKey=$key&branch=main" \
+            | jq -r '.projectStatus.conditions[] | select(.status != "OK") | "\(.metricKey) actual=\(.actualValue) threshold=\(.errorThreshold)"'
+          curl -s -u "$SONAR_TOKEN:" "$api/issues/search?componentKeys=$key&branch=main&inNewCodePeriod=true&resolved=false&ps=50" \
+            | jq -r '.issues[] | "\(.severity) \(.rule) \(.component | split(":") | last):\(.line) \(.message)"'
+          curl -s -u "$SONAR_TOKEN:" "$api/hotspots/search?projectKey=$key&branch=main&inNewCodePeriod=true&ps=50" \
+            | jq -r '.hotspots[] | "hotspot \(.status) \(.component | split(":") | last):\(.line) \(.message)"'
