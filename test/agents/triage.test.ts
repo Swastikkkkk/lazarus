@@ -16,8 +16,10 @@ import {
   repoNameFromUrl,
   runCommand,
   TRIAGE_STEPS,
+  markAuditDowngrades,
   type CommandOutcome,
   type CommandRunner,
+  type AuditResult,
 } from "../../src/agents/triage.js";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
 import { JsonlLogger } from "../../src/log/jsonl-logger.js";
@@ -286,6 +288,99 @@ describe("parseAudit", () => {
   it("returns empty details for legacy advisories format", () => {
     const result = parseAudit(AUDIT_LEGACY);
     expect(result.details).toEqual({});
+  });
+});
+
+// -- markAuditDowngrades ----------------------------------------------------
+
+describe("markAuditDowngrades", () => {
+  const baseAudit: AuditResult = {
+    counts: { info: 0, low: 0, moderate: 1, high: 0, critical: 0 },
+    packages: ["nyc", "karma"],
+    details: {
+      nyc: { isDirect: false, via: ["parent"], fixAvailable: { name: "nyc", version: "3.1.0", isSemVerMajor: false } },
+      karma: { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false } },
+    },
+  };
+
+  it("marks nyc ^14.1.1 with fix 3.1.0 as a downgrade", () => {
+    const packageJson = { dependencies: { nyc: "^14.1.1" } };
+    const result = markAuditDowngrades(baseAudit, packageJson);
+    expect(result.details?.nyc.fixAvailable).toEqual({ name: "nyc", version: "3.1.0", isSemVerMajor: false, isDowngrade: true });
+    expect(result.details?.karma.fixAvailable).toEqual({ name: "karma", version: "6.4.4", isSemVerMajor: false });
+  });
+
+  it("does not mark karma ^3.0.0 with fix 6.4.4 as a downgrade", () => {
+    const packageJson = { dependencies: { karma: "^3.0.0" } };
+    const result = markAuditDowngrades(baseAudit, packageJson);
+    expect(result.details?.karma.fixAvailable).toEqual({ name: "karma", version: "6.4.4", isSemVerMajor: false });
+    expect(result.details?.nyc.fixAvailable).toEqual({ name: "nyc", version: "3.1.0", isSemVerMajor: false });
+  });
+
+  it("does not mark missing package as downgrade", () => {
+    const packageJson = { dependencies: { other: "^1.0.0" } };
+    const result = markAuditDowngrades(baseAudit, packageJson);
+    expect(result.details?.nyc.fixAvailable).toEqual({ name: "nyc", version: "3.1.0", isSemVerMajor: false });
+    expect(result.details?.karma.fixAvailable).toEqual({ name: "karma", version: "6.4.4", isSemVerMajor: false });
+  });
+
+  it("does not mutate input when packageJson is garbage (null)", () => {
+    const result = markAuditDowngrades(baseAudit, null);
+    expect(result).toBe(baseAudit);
+    expect(baseAudit.details?.nyc.fixAvailable).toEqual({ name: "nyc", version: "3.1.0", isSemVerMajor: false });
+  });
+
+  it("does not mutate input when packageJson is garbage (string)", () => {
+    const result = markAuditDowngrades(baseAudit, "not an object");
+    expect(result).toBe(baseAudit);
+    expect(baseAudit.details?.nyc.fixAvailable).toEqual({ name: "nyc", version: "3.1.0", isSemVerMajor: false });
+  });
+
+  it("does not mutate input when packageJson is garbage (array)", () => {
+    const result = markAuditDowngrades(baseAudit, []);
+    expect(result).toBe(baseAudit);
+    expect(baseAudit.details?.nyc.fixAvailable).toEqual({ name: "nyc", version: "3.1.0", isSemVerMajor: false });
+  });
+
+  it("returns same object when no changes needed", () => {
+    const packageJson = { dependencies: { nyc: "^1.0.0" } };
+    const result = markAuditDowngrades(baseAudit, packageJson);
+    expect(result).toBe(baseAudit);
+  });
+
+  it("looks up in devDependencies, peerDependencies, optionalDependencies", () => {
+    const packageJson = { devDependencies: { nyc: "^14.1.1" } };
+    const result = markAuditDowngrades(baseAudit, packageJson);
+    expect(result.details?.nyc.fixAvailable).toEqual({ name: "nyc", version: "3.1.0", isSemVerMajor: false, isDowngrade: true });
+  });
+
+  it("handles unparsable versions gracefully", () => {
+    const audit: AuditResult = {
+      counts: { info: 0, low: 0, moderate: 1, high: 0, critical: 0 },
+      packages: ["pkg"],
+      details: { pkg: { isDirect: false, via: [], fixAvailable: { name: "pkg", version: "not-a-version", isSemVerMajor: false } } },
+    };
+    const packageJson = { dependencies: { pkg: "^14.1.1" } };
+    const result = markAuditDowngrades(audit, packageJson);
+    expect(result.details?.pkg.fixAvailable).toEqual({ name: "pkg", version: "not-a-version", isSemVerMajor: false });
+  });
+
+  it("handles fixAvailable as boolean (true/false) without crashing", () => {
+    const audit: AuditResult = {
+      counts: { info: 0, low: 0, moderate: 1, high: 0, critical: 0 },
+      packages: ["pkg"],
+      details: { pkg: { isDirect: false, via: [], fixAvailable: true } },
+    };
+    const packageJson = { dependencies: { pkg: "^14.1.1" } };
+    const result = markAuditDowngrades(audit, packageJson);
+    expect(result.details?.pkg.fixAvailable).toBe(true);
+  });
+
+  it("handles missing details gracefully", () => {
+    const audit: AuditResult = { counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, packages: [] };
+    const packageJson = { dependencies: { nyc: "^14.1.1" } };
+    const result = markAuditDowngrades(audit, packageJson);
+    expect(result).toBe(audit);
   });
 });
 

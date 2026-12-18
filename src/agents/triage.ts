@@ -166,8 +166,8 @@ export interface AuditDetail {
   isDirect: boolean;
   /** Package names this vulnerability comes through (transitive path), at most 3. */
   via: string[];
-  /** Fix availability: false, true, or { name, version, isSemVerMajor }. */
-  fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean };
+  /** Fix availability: false, true, or { name, version, isSemVerMajor, isDowngrade? }. */
+  fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean; isDowngrade?: boolean };
 }
 
 /**
@@ -202,6 +202,68 @@ export function parseAudit(raw: string): AuditResult {
     return auditFromAdvisories(advisories, precounted);
   }
   return { counts: zeroCounts(), packages: [] };
+}
+
+/**
+ * Extracts the first numeric segment from a version/range string after stripping
+ * leading spaces, ^, ~, >, =, v. Returns NaN if no leading number is found.
+ */
+function firstNumber(version: string): number {
+  const stripped = version.trim().replace(/^[\s^~>=v]+/, "");
+  const match = stripped.match(/^(\d+)/);
+  return match ? Number(match[1]) : NaN;
+}
+
+/**
+ * Marks audit details whose fixAvailable version is older (by major number) than
+ * the version range declared in package.json. Returns a new AuditResult without
+ * mutating the input. Non-object fixAvailable, missing package.json entries, or
+ * unparsable versions are left unchanged (not treated as downgrades).
+ */
+export function markAuditDowngrades(audit: AuditResult, packageJson: unknown): AuditResult {
+  if (!isPlainObject(packageJson)) {
+    return audit;
+  }
+  const pkg = packageJson as Record<string, unknown>;
+  const depMaps = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
+    .map((k) => pkg[k])
+    .filter(isPlainObject) as Record<string, string>[];
+  
+  function declaredVersion(name: string): string | undefined {
+    for (const map of depMaps) {
+      if (Object.prototype.hasOwnProperty.call(map, name)) {
+        return map[name];
+      }
+    }
+    return undefined;
+  }
+
+  if (!audit.details) {
+    return audit;
+  }
+
+  const newDetails: Record<string, AuditDetail> = {};
+  let changed = false;
+  for (const [name, detail] of Object.entries(audit.details)) {
+    const fix = detail.fixAvailable;
+    if (fix && typeof fix === "object" && fix.name && fix.version) {
+      const declared = declaredVersion(fix.name);
+      if (declared !== undefined) {
+        const declaredMajor = firstNumber(declared);
+        const fixMajor = firstNumber(fix.version);
+        if (!Number.isNaN(declaredMajor) && !Number.isNaN(fixMajor) && declaredMajor > fixMajor) {
+          newDetails[name] = { ...detail, fixAvailable: { ...fix, isDowngrade: true } };
+          changed = true;
+          continue;
+        }
+      }
+    }
+    newDetails[name] = detail;
+  }
+  if (!changed) {
+    return audit;
+  }
+  return { ...audit, details: newDetails };
 }
 
 function auditFromVulnerabilities(
@@ -757,7 +819,15 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
 
   const audit = await step("audit", options, records, async () => {
     const outcome = await runner("npm", ["audit", "--json"], repoPath);
-    return parseAudit(outcome.stdout);
+    const parsed = parseAudit(outcome.stdout);
+    let packageJson: unknown;
+    try {
+      const raw = await fs.readFile(path.join(repoPath, "package.json"), "utf8");
+      packageJson = JSON.parse(raw);
+    } catch {
+      packageJson = undefined;
+    }
+    return markAuditDowngrades(parsed, packageJson);
   });
 
   const outdated = await step("outdated", options, records, async () => {

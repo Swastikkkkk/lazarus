@@ -423,6 +423,66 @@ describe("planJobs", () => {
   });
 });
 
+// -- downgrade fixAvailable -----------------------------------------------------
+
+describe("downgrade fixAvailable handling", () => {
+  it("groups transitive packages with a downgrade fix into one job with 'do not downgrade' title", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "nyc", version: "3.1.0", isSemVerMajor: false, isDowngrade: true } },
+      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "nyc", version: "3.1.0", isSemVerMajor: false, isDowngrade: true } },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toBe("Upgrade nyc in package.json to the newest version that clears pkg-a, pkg-b (npm audit suggests 3.1.0, an older major, so do not downgrade)");
+    expect(security[0].title).not.toContain("to 3.1.0 in package.json");
+    expect(security[0].doneCondition).toBe("npm audit reports no advisories for pkg-a");
+    expect(security[0].tirionPrompt).toContain("This job also clears advisories for: pkg-b");
+  });
+
+  it("solo transitive package with downgrade fix gets the 'do not downgrade' title", () => {
+    const vitals = vitalsWithAuditDetails(["elliptic"], {
+      elliptic: { isDirect: false, via: ["browserify"], fixAvailable: { name: "browserify", version: "16.0.0", isSemVerMajor: true, isDowngrade: true } },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.find((j) => j.concern === "security");
+    expect(security?.title).toBe("Upgrade browserify in package.json to the newest version that clears elliptic (npm audit suggests 16.0.0, an older major, so do not downgrade)");
+    expect(security?.title).not.toContain("to 16.0.0 in package.json");
+  });
+
+  it("normal fixAvailable (not a downgrade) keeps today's title", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false, isDowngrade: false } },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.find((j) => j.concern === "security");
+    expect(security?.title).toBe("Upgrade karma to 6.4.4 in package.json, which clears pkg-a");
+    expect(security?.title).not.toContain("do not downgrade");
+  });
+
+  it("mixed group: only packages with isDowngrade trigger the warning title", () => {
+    // This shouldn't happen in practice (same fixAvailable name@version but different isDowngrade),
+    // but we test the logic: if any package in the group has isDowngrade, the title changes.
+    const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false, isDowngrade: true } },
+      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false, isDowngrade: false } },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("do not downgrade");
+  });
+
+  it("fixAvailable true/false or missing isDowngrade is treated as normal (not downgrade)", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false } }, // no isDowngrade
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.find((j) => j.concern === "security");
+    expect(security?.title).toBe("Upgrade lodash to 4.17.21 in package.json, which clears pkg-a");
+  });
+});
+
 // -- LAZARUS_PLAN_CONCERNS ------------------------------------------------------
 
 describe("LAZARUS_PLAN_CONCERNS", () => {

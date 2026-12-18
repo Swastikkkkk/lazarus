@@ -122,7 +122,15 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
     const firstPkg = packages[0];
     const listed = packages.slice(0, 5).join(", ");
     const more = packages.length > 5 ? ` and ${packages.length - 5} more` : "";
-    const title = `Upgrade ${fixName} to ${fixVersion} in package.json, which clears ${listed}${more}`;
+    // Check if any package in this group has a downgrade fix
+    const isDowngrade = packages.some(
+      (pkgName) => vitals.audit.details?.[pkgName]?.fixAvailable &&
+        typeof vitals.audit.details[pkgName].fixAvailable === "object" &&
+        vitals.audit.details[pkgName].fixAvailable.isDowngrade === true
+    );
+    const title = isDowngrade
+      ? `Upgrade ${fixName} in package.json to the newest version that clears ${listed}${more} (npm audit suggests ${fixVersion}, an older major, so do not downgrade)`
+      : `Upgrade ${fixName} to ${fixVersion} in package.json, which clears ${listed}${more}`;
     const doneCondition = `npm audit reports no advisories for ${firstPkg}`;
     const promptNote = packages.length > 1
       ? `This job also clears advisories for: ${packages.slice(1).join(", ")}`
@@ -141,7 +149,12 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
       title = `Upgrade ${name} to clear its npm audit advisories`;
     } else if (detail.fixAvailable && typeof detail.fixAvailable === "object") {
       // This shouldn't happen since we grouped them, but fallback.
-      title = `Upgrade ${detail.fixAvailable.name} to ${detail.fixAvailable.version} in package.json, which clears ${name}`;
+      const fixName = detail.fixAvailable.name;
+      const fixVersion = detail.fixAvailable.version;
+      const isDowngrade = detail.fixAvailable.isDowngrade === true;
+      title = isDowngrade
+        ? `Upgrade ${fixName} in package.json to the newest version that clears ${name} (npm audit suggests ${fixVersion}, an older major, so do not downgrade)`
+        : `Upgrade ${fixName} to ${fixVersion} in package.json, which clears ${name}`;
     } else {
       title = `Add an npm overrides entry in package.json that pins ${name} to the lowest version that clears the advisories, then install`;
     }
