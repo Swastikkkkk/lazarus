@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/67-night-coverage-tests.md",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-18T10:11:22Z",
+  "finished": "2026-12-18T10:16:06Z",
+  "exit": 0,
+  "run_id": "50273026712"
+}

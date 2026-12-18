@@ -646,3 +646,127 @@ describe("after vitals", () => {
     expect(logged.at(-1)?.event).toBe("night.finished");
   });
 });
+
+// -- ensurePatientCheckout ---------------------------------------------------
+
+describe("ensurePatientCheckout", () => {
+  const config = { targetRepoUrl: "https://example.test/patient.git", targetBranch: "main" };
+  let tmpDir: string;
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-ensure-"));
+  });
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it("clones when workspace/target does not exist", async () => {
+    const workspaceDir = path.join(tmpDir, "workspace");
+    const cloneCalls: string[][] = [];
+    const gitRunner = vi.fn(async (args: string[], cwd: string) => {
+      cloneCalls.push(args);
+      // Create the target directory to simulate a successful clone
+      await fs.mkdir(path.join(cwd, "target"), { recursive: true });
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+
+    const targetPath = await (await import("../src/night.js")).ensurePatientCheckout({
+      config,
+      workspaceDir,
+      gitRunner,
+    });
+
+    expect(targetPath).toBe(path.resolve(workspaceDir, "target"));
+    expect(cloneCalls).toHaveLength(1);
+    expect(cloneCalls[0]).toEqual(["clone", config.targetRepoUrl, path.resolve(workspaceDir, "target")]);
+  });
+
+  it("fetches when target is an existing directory", async () => {
+    const workspaceDir = path.join(tmpDir, "workspace");
+    const targetPath = path.resolve(workspaceDir, "target");
+    await fs.mkdir(targetPath, { recursive: true });
+
+    const fetchCalls: string[][] = [];
+    const gitRunner = vi.fn(async (args: string[], cwd: string) => {
+      fetchCalls.push(args);
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+
+    const result = await (await import("../src/night.js")).ensurePatientCheckout({
+      config,
+      workspaceDir,
+      gitRunner,
+    });
+
+    expect(result).toBe(targetPath);
+    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls[0]).toEqual(["fetch", "origin", config.targetBranch]);
+  });
+
+  it("throws when target is a plain file", async () => {
+    const workspaceDir = path.join(tmpDir, "workspace");
+    const targetPath = path.resolve(workspaceDir, "target");
+    await fs.mkdir(workspaceDir, { recursive: true });
+    await fs.writeFile(targetPath, "not a directory");
+
+    const gitRunner = vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" }));
+
+    await expect(
+      (await import("../src/night.js")).ensurePatientCheckout({
+        config,
+        workspaceDir,
+        gitRunner,
+      }),
+    ).rejects.toThrow(`Patient checkout is not a directory: ${targetPath}`);
+  });
+
+  it("throws on clone exit code 128 with stderr", async () => {
+    const workspaceDir = path.join(tmpDir, "workspace");
+    const gitRunner = vi.fn(async () => ({
+      exitCode: 128,
+      stdout: "",
+      stderr: "fatal: repository not found",
+    }));
+
+    await expect(
+      (await import("../src/night.js")).ensurePatientCheckout({
+        config,
+        workspaceDir,
+        gitRunner,
+      }),
+    ).rejects.toThrow("git clone failed with code 128: fatal: repository not found");
+  });
+});
+
+// -- runNight invalid env ----------------------------------------------------
+
+describe("runNight invalid env", () => {
+  it("rejects NIGHT_MAX_JOBS=-1 with non-negative integer message", async () => {
+    const steps = fakeSteps(plan(1));
+    await expect(
+      execute(steps, { env: { ...env, NIGHT_MAX_JOBS: "-1" } }),
+    ).rejects.toThrow("NIGHT_MAX_JOBS must be a non-negative integer");
+  });
+
+  it("rejects NIGHT_MAX_JOBS=abc with non-negative integer message", async () => {
+    const steps = fakeSteps(plan(1));
+    await expect(
+      execute(steps, { env: { ...env, NIGHT_MAX_JOBS: "abc" } }),
+    ).rejects.toThrow("NIGHT_MAX_JOBS must be a non-negative integer");
+  });
+
+  it("rejects NIGHT_MAX_HOURS=abc with non-negative number message", async () => {
+    const steps = fakeSteps(plan(1));
+    await expect(
+      execute(steps, { env: { ...env, NIGHT_MAX_HOURS: "abc" } }),
+    ).rejects.toThrow("NIGHT_MAX_HOURS must be a non-negative number");
+  });
+
+  it("rejects NIGHT_MAX_HOURS=-1 with non-negative number message", async () => {
+    const steps = fakeSteps(plan(1));
+    await expect(
+      execute(steps, { env: { ...env, NIGHT_MAX_HOURS: "-1" } }),
+    ).rejects.toThrow("NIGHT_MAX_HOURS must be a non-negative number");
+  });
+});
