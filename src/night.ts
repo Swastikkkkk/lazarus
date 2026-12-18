@@ -49,6 +49,7 @@ import {
 export const NIGHT_AGENT = "night";
 export const DEFAULT_NIGHT_MAX_HOURS = 6;
 export const DEFAULT_NIGHT_MAX_JOBS = 60;
+export const DEFAULT_VERIFY_MARGIN_MINUTES = 8;
 
 export interface NightSteps {
   triage(options: BuildVitalsOptions): Promise<PatientVitals>;
@@ -213,6 +214,10 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   const plan = await planOnce(context, vitals);
   const maxHours = readBudget(env, "NIGHT_MAX_HOURS", DEFAULT_NIGHT_MAX_HOURS);
   const maxJobs = readBudget(env, "NIGHT_MAX_JOBS", DEFAULT_NIGHT_MAX_JOBS);
+  const surgeonTimeoutMinutes = readSurgeonTimeoutMinutes(env);
+  const verifyMarginMinutes = readVerifyMarginMinutes(env);
+  const deadlineMs = Date.parse(startedAt) + maxHours * 60 * 60 * 1000;
+  const needMinutes = surgeonTimeoutMinutes + verifyMarginMinutes;
   let reason: NightFinishReason = "plan_complete";
 
   for (const job of plan.jobs) {
@@ -222,7 +227,19 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
       continue;
     }
     if (state === undefined) {
-      if (now().getTime() - Date.parse(startedAt) >= maxHours * 60 * 60 * 1000) {
+      const nowMs = now().getTime();
+      if (nowMs >= deadlineMs) {
+        reason = "NIGHT_MAX_HOURS";
+        break;
+      }
+      const minutesLeft = (deadlineMs - nowMs) / 60000;
+      if (minutesLeft < needMinutes) {
+        await context.logger.log({
+          agent: NIGHT_AGENT,
+          event: "night.time_left",
+          job: job.id,
+          detail: { minutesLeft: Math.round(minutesLeft), needMinutes, jobId: job.id, attempt: 1 },
+        });
         reason = "NIGHT_MAX_HOURS";
         break;
       }
@@ -231,7 +248,14 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
         break;
       }
     }
-    await runPlannedJob(job, state, context);
+    await runPlannedJob(job, state, context, deadlineMs, needMinutes);
+    // After a job completes, check if the night ended due to time during the job
+    const afterRecords = await checkpoints.load();
+    const afterState = storedJobState(afterRecords, job.id);
+    if (afterState?.status === "needs_human" && afterState.reasons?.includes("no time left for a retry")) {
+      reason = "NIGHT_MAX_HOURS";
+      break;
+    }
   }
 
   const finalRecords = await checkpoints.load();
@@ -398,6 +422,8 @@ async function runPlannedJob(
   job: Job,
   saved: StoredJobState | undefined,
   context: NightContext,
+  deadlineMs: number,
+  needMinutes: number,
 ): Promise<void> {
   // Pre-check for audit/outdated jobs: if the condition is already satisfied in the
   // patient checkout (which has all previously merged jobs), skip the Surgeon.
@@ -438,6 +464,50 @@ async function runPlannedJob(
 
     reasons = outcome.failure.reasons;
     if (attempt === 1) {
+      const nowMs = context.now().getTime();
+      if (nowMs >= deadlineMs) {
+        await context.logger.log({
+          agent: NIGHT_AGENT,
+          event: "night.time_left",
+          job: job.id,
+          detail: { minutesLeft: 0, needMinutes, jobId: job.id, attempt: 2 },
+        });
+        const needsHuman: StoredJobState = {
+          status: "needs_human",
+          attempt: 2,
+          reasons: [...reasons, "no time left for a retry"],
+        };
+        await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
+        await context.logger.log({
+          agent: NIGHT_AGENT,
+          event: "job.needs_human",
+          job: job.id,
+          detail: { attempts: 2, reasons: needsHuman.reasons },
+        });
+        return;
+      }
+      const minutesLeft = (deadlineMs - nowMs) / 60000;
+      if (minutesLeft < needMinutes) {
+        await context.logger.log({
+          agent: NIGHT_AGENT,
+          event: "night.time_left",
+          job: job.id,
+          detail: { minutesLeft: Math.round(minutesLeft), needMinutes, jobId: job.id, attempt: 2 },
+        });
+        const needsHuman: StoredJobState = {
+          status: "needs_human",
+          attempt: 2,
+          reasons: [...reasons, "no time left for a retry"],
+        };
+        await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
+        await context.logger.log({
+          agent: NIGHT_AGENT,
+          event: "job.needs_human",
+          job: job.id,
+          detail: { attempts: 2, reasons: needsHuman.reasons },
+        });
+        return;
+      }
       const retry: StoredJobState = { status: "retry", attempt, reasons };
       await context.checkpoints.markStep(NIGHT_AGENT, job.id, "failed", undefined, retry);
       attempt = 2;
@@ -708,6 +778,18 @@ function readBudget(env: NodeJS.ProcessEnv, name: string, fallback: number): num
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0 || (name === "NIGHT_MAX_JOBS" && !Number.isInteger(value))) {
     throw new Error(`${name} must be a non-negative ${name === "NIGHT_MAX_JOBS" ? "integer" : "number"}`);
+  }
+  return value;
+}
+
+export function readVerifyMarginMinutes(env: NodeJS.ProcessEnv): number {
+  const raw = env.LAZARUS_VERIFY_MARGIN_MINUTES?.trim();
+  if (raw === undefined || raw === "") {
+    return DEFAULT_VERIFY_MARGIN_MINUTES;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || !Number.isInteger(value)) {
+    return DEFAULT_VERIFY_MARGIN_MINUTES;
   }
   return value;
 }

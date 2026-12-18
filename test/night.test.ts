@@ -285,7 +285,7 @@ describe("night runner", () => {
       return passingMerge(job);
     });
     const { result } = await execute(steps, {
-      env: { ...env, NIGHT_MAX_HOURS: "1" },
+      env: { ...env, NIGHT_MAX_HOURS: "1", LAZARUS_SURGEON_TIMEOUT_MINUTES: "50" },
       now: () => new Date(current),
     });
     expect(result).toMatchObject({ reason: "NIGHT_MAX_HOURS", jobsAttempted: 1, jobsMerged: 1 });
@@ -379,7 +379,7 @@ describe("runNight additional branches", () => {
       return passingMerge(job);
     });
     const { result } = await execute(steps, {
-      env: { ...env, NIGHT_MAX_HOURS: "1" },
+      env: { ...env, NIGHT_MAX_HOURS: "1", LAZARUS_SURGEON_TIMEOUT_MINUTES: "50" },
       now: () => new Date(current),
     });
     expect(result.reason).toBe("NIGHT_MAX_HOURS");
@@ -768,5 +768,39 @@ describe("runNight invalid env", () => {
     await expect(
       execute(steps, { env: { ...env, NIGHT_MAX_HOURS: "-1" } }),
     ).rejects.toThrow("NIGHT_MAX_HOURS must be a non-negative number");
+  });
+});
+
+// -- readVerifyMarginMinutes ---------------------------------------------------
+
+describe("readVerifyMarginMinutes", () => {
+  it("returns default when unset", async () => {
+    const { readVerifyMarginMinutes } = await import("../src/night.js");
+    expect(readVerifyMarginMinutes({})).toBe(8);
+  });
+
+  it("returns default when empty string", async () => {
+    const { readVerifyMarginMinutes } = await import("../src/night.js");
+    expect(readVerifyMarginMinutes({ LAZARUS_VERIFY_MARGIN_MINUTES: "" })).toBe(8);
+  });
+
+  it("returns default for non-numeric value", async () => {
+    const { readVerifyMarginMinutes } = await import("../src/night.js");
+    expect(readVerifyMarginMinutes({ LAZARUS_VERIFY_MARGIN_MINUTES: "abc" })).toBe(8);
+  });
+
+  it("returns default for negative value", async () => {
+    const { readVerifyMarginMinutes } = await import("../src/night.js");
+    expect(readVerifyMarginMinutes({ LAZARUS_VERIFY_MARGIN_MINUTES: "-5" })).toBe(8);
+  });
+
+  it("returns default for non-integer value", async () => {
+    const { readVerifyMarginMinutes } = await import("../src/night.js");
+    expect(readVerifyMarginMinutes({ LAZARUS_VERIFY_MARGIN_MINUTES: "3.5" })).toBe(8);
+  });
+
+  it("returns parsed value for valid positive integer", async () => {
+    const { readVerifyMarginMinutes } = await import("../src/night.js");
+    expect(readVerifyMarginMinutes({ LAZARUS_VERIFY_MARGIN_MINUTES: "15" })).toBe(15);
   });
 });
