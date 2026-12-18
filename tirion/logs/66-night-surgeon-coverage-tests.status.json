@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/66-night-surgeon-coverage-tests.md",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "started": "2026-12-18T10:06:25Z",
+  "finished": "2026-12-18T10:07:31Z",
+  "exit": 1,
+  "run_id": "50269699300"
+}
