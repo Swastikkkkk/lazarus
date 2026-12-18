@@ -57,6 +57,8 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 49 | Planner grouping tests | built by Nemotron (b4095d9) |
 | 50 | Fix 48: really re-run triage, re-measure at the job limit, absolute links | built by Nemotron (b15471d) |
 | 51 | Tests for 48 and 50 | built by Nemotron (0099e54), 576 tests, 93.7% lines |
+| 52 | Reuse Tirion sessions only within the same night, run id from LAZARUS_RUN_ID | built by Nemotron (ffa2034), 583 tests |
+| 53 | No em dashes or absolute paths in the morning report | built by Nemotron (2e7acc1) |
 
 ## Standing rules
 
