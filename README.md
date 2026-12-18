@@ -76,6 +76,16 @@ A hospital-style chart for the repo: build red to green, coverage before and aft
 
 Being built for the WeMakeDevs Night Shift hackathon (Dec 17 to 23, 2026). See [docs/PLAN.md](docs/PLAN.md).
 
+Dry runs on [our fork of request](https://github.com/Swastikkkkk/request), 3 jobs each, on a laptop runner:
+
+| Night | Time | Merged through the Sonar gate | Needs a human | Report |
+|---|---|---|---|---|
+| 2 | 43 min | 2 (karma, braces) | 1 | [morning report](reports/50186106401/morning-2026-12-17.md) |
+| 3 | 22 min | 2 (karma-phantomjs-launcher, taper) | 1 | [morning report](reports/50201848233/morning-2026-12-18.md) |
+| 4 | 37 min | 2 (nyc, taper) | 1 | [morning report](reports/50207681896/morning-2026-12-18.md) |
+
+Night 3 cut npm audit findings on the patient from 72 to 63. Each "needs a human" above traced back to a Lazarus bug (an old Tirion result reused, a policy false alarm), and each was fixed by a Tirion prompt the same morning.
+
 ## Tools used
 
 - Tirion (Sonar): writes the code in this repo and the fixes on the patient.
