@@ -221,18 +221,38 @@ export function runTirionCommand(
   });
 }
 
+/** Returns the environment for git commands: non-interactive, no credential prompts, fixed PATH. */
+export function gitCommandEnv(home: string | undefined): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    PATH: "/usr/local/bin:/usr/bin:/bin",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_ASKPASS: "",
+    SSH_ASKPASS: "",
+    GCM_INTERACTIVE: "never",
+  };
+  if (home !== undefined) {
+    env.HOME = home;
+  }
+  return env;
+}
+
 /** Default git runner. Non-zero exits are returned for the caller to handle. */
 export function runGitCommand(args: readonly string[], cwd: string): Promise<GitOutcome> {
-  const env: NodeJS.ProcessEnv = { PATH: "/usr/local/bin:/usr/bin:/bin" };
-  if (process.env.HOME !== undefined) {
-    env.HOME = process.env.HOME;
-  }
+  const env = gitCommandEnv(process.env.HOME);
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       "git",
       [...args],
-      { cwd, env, shell: false, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+      { cwd, env, shell: false, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 600000, killSignal: "SIGTERM" },
       (error, stdout, stderr) => {
+        if (error !== null && error.name === "Error" && error.message?.includes("timeout")) {
+          resolve({
+            exitCode: null,
+            stdout: typeof stdout === "string" ? stdout : String(stdout),
+            stderr: "git command timed out after 10 minutes\n",
+          });
+          return;
+        }
         const code = (error as NodeJS.ErrnoException | null)?.code;
         resolve({
           exitCode: error === null ? 0 : typeof code === "number" ? code : null,

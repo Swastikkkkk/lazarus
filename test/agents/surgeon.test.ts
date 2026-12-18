@@ -8,6 +8,7 @@ import {
   buildTirionEnv,
   commitChanges,
   DEFAULT_SURGEON_TIMEOUT_MINUTES,
+  gitCommandEnv,
   looksLikeInputPrompt,
   prepareWorktree,
   readSurgeonTimeoutMinutes,
@@ -775,6 +776,26 @@ describe("execFile runners", () => {
     inheritEnv: false as const,
     shell: false as const,
     timeoutMs,
+  });
+
+  it("gitCommandEnv returns non-interactive env without HOME", () => {
+    const env = gitCommandEnv(undefined);
+    expect(env.PATH).toBe("/usr/local/bin:/usr/bin:/bin");
+    expect(env.GIT_TERMINAL_PROMPT).toBe("0");
+    expect(env.GCM_INTERACTIVE).toBe("never");
+    expect(env.GIT_ASKPASS).toBe("");
+    expect(env.SSH_ASKPASS).toBe("");
+    expect(env.HOME).toBeUndefined();
+  });
+
+  it("gitCommandEnv includes HOME when provided", () => {
+    const env = gitCommandEnv("/home/x");
+    expect(env.HOME).toBe("/home/x");
+    expect(env.PATH).toBe("/usr/local/bin:/usr/bin:/bin");
+    expect(env.GIT_TERMINAL_PROMPT).toBe("0");
+    expect(env.GCM_INTERACTIVE).toBe("never");
+    expect(env.GIT_ASKPASS).toBe("");
+    expect(env.SSH_ASKPASS).toBe("");
   });
 
   it("captures and streams real execFile output without a shell or Tirion", async () => {
