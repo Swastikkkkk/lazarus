@@ -924,7 +924,8 @@ function describe(error: unknown): string {
 
 /**
  * Reads the last "run_outcome" event from a Tirion jsonl file and returns its reason.
- * Returns null if the file is missing, unreadable, or contains no run_outcome event.
+ * Returns null if the file is missing, unreadable, contains no run_outcome event,
+ * or the last run_outcome event carries no reason.
  */
 async function readRunOutcomeReason(jsonlPath: string): Promise<string | null> {
   try {
@@ -934,9 +935,10 @@ async function readRunOutcomeReason(jsonlPath: string): Promise<string | null> {
     for (const line of lines) {
       if (!line.trim()) continue;
       try {
-        const parsed = JSON.parse(line);
-        if (parsed.type === "run_outcome" && typeof parsed.reason === "string") {
-          reason = parsed.reason;
+        const parsed: unknown = JSON.parse(line);
+        const lineReason = runOutcomeReason(parsed);
+        if (lineReason !== undefined) {
+          reason = lineReason;
         }
       } catch {
         // Ignore malformed JSON lines
@@ -946,4 +948,26 @@ async function readRunOutcomeReason(jsonlPath: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Extracts the reason from one parsed jsonl line in the real Tirion shape:
+ * {"type":"run_outcome","data":{"outcome":{"status":"incomplete","reason":"..."}}}.
+ * Returns undefined for lines that are not run_outcome events; otherwise the
+ * reason string, or null when data.outcome.reason is missing or not a string.
+ */
+function runOutcomeReason(parsed: unknown): string | null | undefined {
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    (parsed as Record<string, unknown>).type !== "run_outcome"
+  ) {
+    return undefined;
+  }
+  const record = parsed as Record<string, unknown>;
+  const data = record.data;
+  const outcome = typeof data === "object" && data !== null ? (data as Record<string, unknown>).outcome : undefined;
+  const reason =
+    typeof outcome === "object" && outcome !== null ? (outcome as Record<string, unknown>).reason : undefined;
+  return typeof reason === "string" ? reason : null;
 }

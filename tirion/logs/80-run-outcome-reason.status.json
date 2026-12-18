@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/80-run-outcome-reason.md",
+  "model": "qwen/qwen4-35b-a3b",
+  "started": "2026-12-18T14:29:55Z",
+  "finished": "2026-12-18T14:39:03Z",
+  "exit": 0,
+  "run_id": "50315108615"
+}

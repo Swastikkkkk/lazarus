@@ -985,7 +985,9 @@ describe("runSurgeon", () => {
     it("commits changes and logs tirion.incomplete with reason from jsonl", async () => {
       const logger = openLogger();
       const checkpoints = await openCheckpoints();
-      const jsonlWithReason = '{"type":"summary","text":"working"}\n{"type":"run_outcome","reason":"done_condition_met"}\n';
+      const jsonlWithReason =
+        '{"type":"summary","text":"working"}\n' +
+        '{"type":"run_outcome","data":{"outcome":{"status":"incomplete","reason":"done_condition_met"}},"ts_unix_ms":1797561840081}\n';
 
       const command = fakeCommand({ exitCode: 2, duration: 50, jsonl: jsonlWithReason });
       const git = fakeGit({ status: " M package.json\n" });
@@ -1111,7 +1113,9 @@ describe("runSurgeon", () => {
     it("uses the last run_outcome reason when multiple exist", async () => {
       const logger = openLogger();
       const checkpoints = await openCheckpoints();
-      const jsonlWithMultiple = '{"type":"run_outcome","reason":"first"}\n{"type":"run_outcome","reason":"last"}\n';
+      const jsonlWithMultiple =
+        '{"type":"run_outcome","data":{"outcome":{"status":"incomplete","reason":"first"}},"ts_unix_ms":1797561840081}\n' +
+        '{"type":"run_outcome","data":{"outcome":{"status":"incomplete","reason":"last"}},"ts_unix_ms":1797561840082}\n';
 
       const command = fakeCommand({ exitCode: 2, duration: 50, jsonl: jsonlWithMultiple });
       const git = fakeGit({ status: " M package.json\n" });
@@ -1132,6 +1136,33 @@ describe("runSurgeon", () => {
       const incompleteEvent = events.find((e) => e.event === "tirion.incomplete");
       expect(incompleteEvent).toBeDefined();
       expect(incompleteEvent?.detail).toMatchObject({ exitCode: 2, reason: "last" });
+    });
+
+    it("logs reason as null when the run_outcome line has no reason", async () => {
+      const logger = openLogger();
+      const checkpoints = await openCheckpoints();
+      const jsonlWithoutReason =
+        '{"type":"run_outcome","data":{"outcome":{"status":"completed"}},"ts_unix_ms":1797561840081}\n';
+
+      const command = fakeCommand({ exitCode: 2, duration: 50, jsonl: jsonlWithoutReason });
+      const git = fakeGit({ status: " M package.json\n" });
+
+      const result = await runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: ENV,
+        logger,
+        checkpoints,
+        commandRunner: command.runner,
+        gitRunner: git.runner,
+      });
+
+      expect(result).toMatchObject({ status: "committed", exitCode: 2 });
+      const events = await readEvents(logger);
+      const incompleteEvent = events.find((e) => e.event === "tirion.incomplete");
+      expect(incompleteEvent).toBeDefined();
+      expect(incompleteEvent?.detail).toMatchObject({ exitCode: 2, reason: null });
     });
   });
 });
