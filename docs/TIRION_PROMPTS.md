@@ -65,6 +65,9 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 57 | Planner ignores npm audit fixes that would downgrade a package | built by Nemotron (35020b9), 619 tests |
 | 58 | Omega Planner retries once on LAZARUS_AGENT_FALLBACK_MODEL when its model stalls | built by Nemotron (2778003), 603 tests |
 | 59 | Git never waits for input (GIT_TERMINAL_PROMPT=0, 10 min timeout) | built by Nemotron (a63273a), 621 tests |
+| 60 | Surgeon coverage tests (input prompts, resume from checkpoints, session reuse) | built by Nemotron (a35ace0), 634 tests, surgeon.ts lines 80% to 90% |
+| 61 | Fix gate findings: fixed git PATH, Number.NaN | built by Nemotron (0c79e53), 634 tests |
+| 62 | Write the fixed PATH at the git call so Sonar can see it | built by Nemotron (a099e34), 634 tests, gate green again |
 
 ## Standing rules
 
