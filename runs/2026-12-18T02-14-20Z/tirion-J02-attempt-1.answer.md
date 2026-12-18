@@ -1,0 +1,1 @@
+Done. Upgraded `nyc` from `^14.1.1` to `^15.1.0` in `package.json`. This brings in `foreground-child@2.0.0` which uses `cross-spawn@7.1.2`, clearing the cross-spawn ReDoS and command injection advisories (GHSA-3xgq-45jj-v275, GHSA-ghv9-86vm-4v8m, GHSA-w3gc-668g-rf8f). `npm audit` no longer reports any advisories for cross-spawn.

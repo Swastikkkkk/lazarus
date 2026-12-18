@@ -1,0 +1,1 @@
+**Done.** The done condition holds: `npm audit` reports no advisories for `shelljs` (grep returns exit code 1 = no matches). The `package.json` already has `"standard": "^17.1.2"` in `devDependencies`, and `shelljs` is not present in the dependency tree (`npm ls shelljs` returns empty). No changes were needed.
