@@ -3,8 +3,7 @@
 name: kickoff
 
 on:
-  schedule:
-    - cron: "30 20 18 12 *"
+  # The Dec 18 2 AM schedule was turned off: the 6-hour run started early instead.
   workflow_dispatch:
 
 permissions:
