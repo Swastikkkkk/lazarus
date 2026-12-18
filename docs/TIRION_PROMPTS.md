@@ -52,9 +52,11 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 45 | Main mode scans with the patient's branch name, not the Lazarus ref | built by Nemotron (91021b5), 559 tests |
 | 46 | One job per shared fix, skip jobs already done before the Surgeon | built by Nemotron (147fd44), no tests |
 | 47 | Tests for 46 | every model failed, no code, split into 47b and 49 |
-| 47b | Pre-check tests with a fakeable command runner | running |
-| 48 | Re-measure vitals after the night, relative report links, count jobs once | queued |
-| 49 | Planner grouping tests | running |
+| 47b | Pre-check tests with a fakeable command runner | built by Nemotron (c3fe3e4), 566 tests |
+| 48 | Re-measure vitals after the night, relative report links, count jobs once | built by Nemotron (b634371), review found 3 bugs, no tests |
+| 49 | Planner grouping tests | built by Nemotron (b4095d9) |
+| 50 | Fix 48: really re-run triage, re-measure at the job limit, absolute links | built by Nemotron (b15471d) |
+| 51 | Tests for 48 and 50 | built by Nemotron (0099e54), 576 tests, 93.7% lines |
 
 ## Standing rules
 
