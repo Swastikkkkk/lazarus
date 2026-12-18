@@ -1,0 +1,118 @@
+{
+  "script": {
+    "patientName": "request",
+    "date": "2026-12-18",
+    "headline": "Two fixes merged, one needs your review",
+    "scenes": [
+      {
+        "id": "title",
+        "card": {
+          "kind": "title",
+          "title": "Patient: request",
+          "rows": [
+            "Retired npm library",
+            "Crew worked ~35 minutes",
+            "Short test shift"
+          ]
+        },
+        "lines": [
+          {
+            "speaker": "nurse",
+            "text": "The patient is request, a retired npm library; the crew worked about 35 minutes on a short test shift."
+          }
+        ]
+      },
+      {
+        "id": "vitals",
+        "card": {
+          "kind": "vitals",
+          "title": "Repository Vitals",
+          "rows": [
+            "npm audit findings  72 -> 36",
+            "Outdated packages  17 -> 14",
+            "Tests  1476 -> 1476 passing"
+          ]
+        },
+        "lines": [
+          {
+            "speaker": "triage",
+            "text": "npm audit findings dropped from 72 to 36. Outdated packages from 17 to 14. Tests hold at 1476 passing."
+          }
+        ]
+      },
+      {
+        "id": "merged",
+        "card": {
+          "kind": "merged",
+          "title": "Two Fixes Merged",
+          "rows": [
+            "J01: karma upgraded to 6.4.4",
+            "J02: nyc changed to 3.1.0",
+            "Both passed SonarQube gate"
+          ]
+        },
+        "lines": [
+          {
+            "speaker": "surgeon",
+            "text": "Two fixes merged. J01 upgraded karma to 6.4.4. J02 changed nyc to 3.1.0. Both passed the SonarQube gate."
+          }
+        ]
+      },
+      {
+        "id": "attention",
+        "card": {
+          "kind": "attention",
+          "title": "Needs Morning Review",
+          "rows": [
+            "J02 was a downgrade",
+            "Planner should not have picked it",
+            "Lazarus fixed since",
+            "nyc change needs human review"
+          ]
+        },
+        "lines": [
+          {
+            "speaker": "surgeon",
+            "text": "J02 was really a downgrade the planner should not have picked."
+          },
+          {
+            "speaker": "nurse",
+            "text": "Lazarus has been fixed since, and that nyc change needs a human review in the morning."
+          }
+        ]
+      }
+    ]
+  },
+  "audio": [
+    {
+      "sceneId": "title",
+      "lineIndex": 0,
+      "file": "title-0.wav",
+      "durationMs": 7616
+    },
+    {
+      "sceneId": "vitals",
+      "lineIndex": 0,
+      "file": "vitals-0.wav",
+      "durationMs": 8754
+    },
+    {
+      "sceneId": "merged",
+      "lineIndex": 0,
+      "file": "merged-0.wav",
+      "durationMs": 12446
+    },
+    {
+      "sceneId": "attention",
+      "lineIndex": 0,
+      "file": "attention-0.wav",
+      "durationMs": 4342
+    },
+    {
+      "sceneId": "attention",
+      "lineIndex": 1,
+      "file": "attention-1.wav",
+      "durationMs": 5503
+    }
+  ]
+}
