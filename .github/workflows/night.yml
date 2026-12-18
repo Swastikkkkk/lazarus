@@ -132,8 +132,10 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
-          # Stop starting new jobs early enough that a full Surgeon try still ends inside the limit.
-          export NIGHT_MAX_HOURS=$(awk -v m="${{ inputs.minutes }}" -v s="${{ inputs.surgeon_minutes }}" 'BEGIN { h = (m - s - 10) / 60; if (h < 0.1) h = 0.1; printf "%.2f", h }')
+          # night.ts reserves a full Surgeon try plus LAZARUS_VERIFY_MARGIN_MINUTES before it starts any try,
+          # so the deadline only leaves room for the closing vitals and the step itself.
+          export NIGHT_MAX_HOURS=$(awk -v m="${{ inputs.minutes }}" 'BEGIN { h = (m - 12) / 60; if (h < 0.1) h = 0.1; printf "%.2f", h }')
+          export LAZARUS_VERIFY_MARGIN_MINUTES=8
           export NIGHT_MAX_JOBS="${{ inputs.max_jobs }}"
           export LAZARUS_SURGEON_TIMEOUT_MINUTES="${{ inputs.surgeon_minutes }}"
           export LAZARUS_PATIENT_TEST_COMMAND="${{ inputs.test_command }}"
