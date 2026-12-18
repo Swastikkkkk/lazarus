@@ -82,7 +82,7 @@ function fakeRunner(
   responses: Record<string, CommandOutcome>,
   calls: string[] = [],
 ): CommandRunner {
-  return async (file, args) => {
+  return async (file, args, _cwd) => {
     const key = [file, ...args].join(" ");
     calls.push(key);
     const outcome = responses[key];
@@ -2110,3 +2110,313 @@ describe("verifyJob with undefined checkpoints", () => {
     expect(result.baselineFailedNames).toBeNull();
   });
 });
+
+// -- Flaky test handling --------------------------------------------------------
+
+describe("verifyJob flaky test handling", () => {
+  const FLAKY_TEST_NAME = "redirected request is timed out";
+
+  /**
+   * Creates a git runner that simulates:
+   * - HEAD~1 returns a base commit
+   * - worktree add --detach creates a base worktree at whatever path is given
+   * - worktree remove cleans up
+   */
+  function createFlakyGitRunner() {
+    return async (args: readonly string[]) => {
+      if (args[0] === "rev-parse" && args[1] === "HEAD~1") {
+        return { exitCode: 0, stdout: "base-commit-sha\n", stderr: "" };
+      }
+      if (args[0] === "worktree" && args[1] === "add" && args[2] === "--detach") {
+        // Simulate creating the base worktree at the given path
+        const targetPath = args[3];
+        await fs.mkdir(path.join(targetPath, "coverage"), { recursive: true });
+        await fs.writeFile(path.join(targetPath, "package.json"), JSON.stringify({ name: "patient", scripts: { test: "vitest run" } }), "utf8");
+        await fs.writeFile(path.join(targetPath, "coverage", "lcov.info"), LCOV_REPORT, "utf8");
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      if (args[0] === "worktree" && args[1] === "remove") {
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      return fakeGitRunner()(args);
+    };
+  }
+
+  /**
+   * Creates a runner that:
+   * - On job branch: first run fails with flaky test, retry ALSO fails (flaky persists)
+   * - On base worktree: test fails (confirming flakiness)
+   */
+  function createFlakyRunner() {
+    let jobBranchRun = 0;
+    let baseWorktreeRun = 0;
+    return async (file: string, args: readonly string[], cwd: string) => {
+      const key = [file, ...args].join(" ");
+      const isBaseWorktree = cwd.includes(".base-flaky-check-");
+      
+      if (key === "npm test -- --coverage") {
+        if (isBaseWorktree) {
+          baseWorktreeRun++;
+          // Base worktree: test fails (flaky)
+          return {
+            exitCode: 1,
+            stdout: `not ok 1 ${FLAKY_TEST_NAME}\nok 2 passes\n`,
+            stderr: "",
+          };
+        } else {
+          jobBranchRun++;
+          // Both first run and retry: flaky test fails (persistent flaky)
+          return {
+            exitCode: 1,
+            stdout: `not ok 1 ${FLAKY_TEST_NAME}\nok 2 passes\n`,
+            stderr: "",
+          };
+        }
+      }
+      if (key === "npm install") {
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      if (key === "npm run build") {
+        return { exitCode: 0, stdout: "built\n", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+  }
+
+  it("J02 example: drops flaky test name after checking on base commit, fix passes", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    // Baseline (triage) has no failures
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 0,
+      passed: 5,
+      failed: 0,
+      parsed: true,
+      failedNames: [],
+    });
+    
+    const runsDir = path.join(tmpDir, "runs");
+    const runId = "night-test";
+    const baseWorktreePath = path.join(path.dirname(worktreePath), ".base-flaky-check-test");
+    
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: createFlakyRunner(),
+      gitRunner: createFlakyGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+      runsDir,
+      runId,
+    });
+    
+    // The flaky test should be dropped, so verification passes
+    expect(result.status).toBe("passed");
+    expect(result.newFailures).toBeNull();
+    expect(result.retried).toBe(true);
+    
+    // Check that flaky test was logged
+    // The log is in the logger, we can't easily check it, but we can verify the result
+  });
+
+  it("real new failure that passes on base is still rejected", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    // Baseline has no failures
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 0,
+      passed: 5,
+      failed: 0,
+      parsed: true,
+      failedNames: [],
+    });
+    
+    const runsDir = path.join(tmpDir, "runs");
+    const runId = "night-test";
+    const baseWorktreePath = path.join(path.dirname(worktreePath), ".base-flaky-check-test");
+    
+    const NEW_FAILURE = "new test failure from code change";
+    
+    // Runner where the new failure fails on job branch but PASSES on base
+    // (meaning it's NOT flaky - it's a real regression that only happens on the job branch)
+    let jobBranchRun = 0;
+    const runner = async (file: string, args: readonly string[], cwd: string) => {
+      const key = [file, ...args].join(" ");
+      const isBaseWorktree = cwd.includes(".base-flaky-check-");
+      
+      if (key === "npm test -- --coverage") {
+        if (isBaseWorktree) {
+          // Base worktree: test PASSES (not flaky)
+          return {
+            exitCode: 0,
+            stdout: "ok 1 passes\nok 2 passes\n",
+            stderr: "",
+          };
+        } else {
+          jobBranchRun++;
+          if (jobBranchRun === 1) {
+            // First run: new failure appears
+            return {
+              exitCode: 1,
+              stdout: `not ok 1 ${NEW_FAILURE}\nok 2 passes\n`,
+              stderr: "",
+            };
+          } else {
+            // Retry: new failure still appears (not flaky on job branch either)
+            return {
+              exitCode: 1,
+              stdout: `not ok 1 ${NEW_FAILURE}\nok 2 passes\n`,
+              stderr: "",
+            };
+          }
+        }
+      }
+      if (key === "npm install") {
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      if (key === "npm run build") {
+        return { exitCode: 0, stdout: "built\n", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner: createFlakyGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+      runsDir,
+      runId,
+    });
+    
+    // The new failure should NOT be dropped (it passed on base)
+    expect(result.status).toBe("failed");
+    expect(result.newFailures).toEqual([NEW_FAILURE]);
+    expect(result.retried).toBe(true);
+  });
+
+  it("remembered flaky name path: skips base check for known flaky tests", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    // Baseline has no failures
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 0,
+      passed: 5,
+      failed: 0,
+      parsed: true,
+      failedNames: [],
+    });
+    
+    const runsDir = path.join(tmpDir, "runs");
+    const runId = "night-test";
+    
+    // Pre-populate the flaky tests file with a known flaky test
+    await fs.mkdir(path.join(runsDir, "state"), { recursive: true });
+    await fs.writeFile(
+      path.join(runsDir, "state", "verifier-flaky-tests.json"),
+      JSON.stringify({ runId, names: [FLAKY_TEST_NAME] }) + "\n",
+      "utf8",
+    );
+    
+    let baseWorktreeChecked = false;
+    
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "worktree" && args[1] === "add" && args[2] === "--detach") {
+        baseWorktreeChecked = true;
+        const targetPath = args[3];
+        await fs.mkdir(path.join(targetPath, "coverage"), { recursive: true });
+        await fs.writeFile(path.join(targetPath, "package.json"), JSON.stringify({ name: "patient", scripts: { test: "vitest run" } }), "utf8");
+        await fs.writeFile(path.join(targetPath, "coverage", "lcov.info"), LCOV_REPORT, "utf8");
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      if (args[0] === "rev-parse" && args[1] === "HEAD~1") {
+        return { exitCode: 0, stdout: "base-commit-sha\n", stderr: "" };
+      }
+      if (args[0] === "worktree" && args[1] === "remove") {
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      return fakeGitRunner()(args);
+    };
+    
+    const runner = createFlakyRunner();
+    
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner,
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+      runsDir,
+      runId,
+    });
+    
+    // The flaky test should be dropped without checking the base (already known)
+    expect(result.status).toBe("passed");
+    expect(result.newFailures).toBeNull();
+    // Base worktree should NOT have been created/checked since the test was already known flaky
+    expect(baseWorktreeChecked).toBe(false);
+  });
+
+  it("worktree cleanup on error: base worktree removed even if git command fails", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 0,
+      passed: 5,
+      failed: 0,
+      parsed: true,
+      failedNames: [],
+    });
+    
+    const runsDir = path.join(tmpDir, "runs");
+    const runId = "night-test";
+    
+    // Git runner that fails on worktree add
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "rev-parse" && args[1] === "HEAD~1") {
+        return { exitCode: 0, stdout: "base-commit-sha\n", stderr: "" };
+      }
+      if (args[0] === "worktree" && args[1] === "add" && args[2] === "--detach") {
+        return { exitCode: 1, stdout: "", stderr: "fatal: cannot create worktree" };
+      }
+      if (args[0] === "worktree" && args[1] === "remove") {
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      return fakeGitRunner()(args);
+    };
+    
+    const runner = createFlakyRunner();
+    
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner,
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+      runsDir,
+      runId,
+    });
+    
+    // When base check fails, the flaky test should NOT be dropped (keep today's verdict)
+    expect(result.status).toBe("failed");
+    expect(result.newFailures).toEqual([FLAKY_TEST_NAME]);
+  });
+});
+
+

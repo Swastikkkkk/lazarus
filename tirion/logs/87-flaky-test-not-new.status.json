@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/87-flaky-test-not-new.md",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-18T19:33:37Z",
+  "finished": "2026-12-18T19:50:41Z",
+  "exit": 0,
+  "run_id": "50372289051"
+}

@@ -22,6 +22,11 @@ import {
 } from "./triage.js";
 import { runGitCommand, type GitRunner } from "./surgeon.js";
 import { checkCodegenPolicy, type CodegenPolicyInput, type PolicyResult } from "../policy/codegen-policy.js";
+import {
+  checkFlakyOnBase,
+  loadFlakyTests,
+  saveFlakyTests,
+} from "./flaky-tests.js";
 
 /** The checkpoint namespace for verifier results. */
 export const VERIFIER_AGENT = "verifier";
@@ -103,6 +108,10 @@ export interface VerifierOptions {
   doneConditionChecker?: DoneConditionChecker;
   /** Night-runner attempt (1 or 2), used to isolate this attempt's durable result. */
   attempt?: number;
+  /** Directory where run artifacts (logs, state) are stored. */
+  runsDir?: string;
+  /** Night run id (e.g., night-2026-12-19), used to scope flaky test memory. */
+  runId?: string;
 }
 
 export interface LcovCoverage {
@@ -200,7 +209,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   let retried = false;
   let newFailures: string[] = [];
   
-  if (baselineFailedNames !== null && baselineFailedNames.length > 0) {
+  if (baselineFailedNames !== null) {
     // Count-based name comparison: a name is a new failure when it fails more times
     // now than in the baseline. On retry, keep for each name the smaller count of
     // the two runs before comparing.
@@ -268,6 +277,74 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     }
   }
   
+  // After retry, if there are still new failures, check them against the base commit
+  // to identify flaky tests (tests that fail on the untouched base code).
+  let checkedOnBase = false;
+  if (newFailures.length > 0 && options.runsDir && options.runId) {
+    // Load previously remembered flaky test names for this night
+    const rememberedFlaky = await loadFlakyTests(options.runsDir, options.runId);
+    
+    // Filter out names already known to be flaky
+    const namesToCheck = newFailures.filter((name) => !rememberedFlaky.has(name));
+    
+    if (namesToCheck.length > 0) {
+      // Check the remaining names on the base commit
+      const flakyMap = await checkFlakyOnBase(
+        worktreePath,
+        testCommand,
+        namesToCheck,
+        runner,
+        options.gitRunner ?? runGitCommand,
+        env,
+        2, // maxRuns = 2
+      );
+      
+      // Collect names that failed on base (flaky)
+      const newlyFlaky: string[] = [];
+      for (const [name, isFlaky] of flakyMap) {
+        if (isFlaky) {
+          newlyFlaky.push(name);
+        }
+      }
+      
+      if (newlyFlaky.length > 0) {
+        // Remember these flaky names for the rest of the night
+        const updatedFlaky = new Set(rememberedFlaky);
+        for (const name of newlyFlaky) {
+          updatedFlaky.add(name);
+        }
+        await saveFlakyTests(options.runsDir, options.runId, updatedFlaky);
+        
+        // Remove flaky names from newFailures
+        const flakySet = new Set(newlyFlaky);
+        newFailures = newFailures.filter((name) => !flakySet.has(name));
+        
+        // Log the flaky tests that were dropped
+        await logger?.log({
+          agent: VERIFIER_AGENT,
+          event: "verifier.flaky_tests",
+          job: job.id,
+          detail: { names: newlyFlaky, checkedOnBase: true },
+        });
+      }
+      
+      checkedOnBase = true;
+    }
+    
+    // If all remaining new failures were already known flaky, log that too
+    // Only clear newFailures if they were all known flaky (not just skipped)
+    if (!checkedOnBase && namesToCheck.length === 0 && newFailures.length > 0) {
+      await logger?.log({
+        agent: VERIFIER_AGENT,
+        event: "verifier.flaky_tests",
+        job: job.id,
+        detail: { names: newFailures, checkedOnBase: false },
+      });
+      // These were already known flaky, so drop them
+      newFailures = [];
+    }
+  }
+  
   const tests: VerificationTestResult = {
     command: testCommand.command,
     exitCode: testOutcome.exitCode,
@@ -296,8 +373,10 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   }
   if (testOutcome.exitCode === null) {
     reasons.push(`${testCommand.command} could not run: ${testOutcome.stderr.trim() || "unknown error"}`);
-  } else if (baselineFailedNames !== null && baselineFailedNames.length > 0) {
-    // Name-based verdict: fail only if there are new failures not in baseline
+  } else if (baselineFailedNames !== null) {
+    // Name-based verdict: fail only if there are new failures not in baseline.
+    // This applies even when baseline has zero failures (empty array) -- any failure
+    // is new unless filtered out by the flaky test check.
     if (newFailures.length > 0) {
       const sample = newFailures.slice(0, 5).join(", ");
       reasons.push(`${testCommand.command} has ${newFailures.length} new failing test(s) not in baseline: ${sample}${newFailures.length > 5 ? " ..." : ""}`);
@@ -305,7 +384,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   } else if (counts === undefined && testOutcome.exitCode !== 0) {
     reasons.push(`${testCommand.command} exited with code ${testOutcome.exitCode} and reported no test counts`);
   } else if (tests.failed !== null && (baselineFailed === null ? tests.failed > 0 : tests.failed > baselineFailed)) {
-    // Fallback to count-based when no baseline names
+    // Fallback to count-based when no baseline names were recorded (baselineFailedNames is null)
     reasons.push(
       baselineFailed === null
         ? `${testCommand.command} failed ${tests.failed} tests with no recorded baseline`
