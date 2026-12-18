@@ -1,0 +1,33 @@
+# Starts the 6-hour night on GitHub's runner at a set time, so nobody has to be awake.
+# 20:30 UTC on Dec 18 is 2:00 AM IST on Dec 19. GitHub can start scheduled runs a few minutes late.
+name: kickoff
+
+on:
+  schedule:
+    - cron: "30 20 18 12 *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  start-night:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the 6-hour night
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run night.yml --repo "${{ github.repository }}" --ref main \
+            -f target_repo_url=https://github.com/Swastikkkkk/request.git \
+            -f target_branch=master \
+            -f sonar_project_key=Swastikkkkk_request \
+            -f push_patient=false \
+            -f runner=ubuntu-latest \
+            -f minutes=345 \
+            -f fresh=true \
+            -f plan_concerns=build,security,deps,smells,bugs \
+            -f sonar_sources=index.js,request.js,lib \
+            -f sonar_tests=tests
+          echo "night started"
