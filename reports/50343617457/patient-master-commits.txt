@@ -1,0 +1,2 @@
+9f9815a merge job J01: Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more (gate passed)
+2709eaf job J01: Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more
