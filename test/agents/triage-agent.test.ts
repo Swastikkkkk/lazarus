@@ -7,6 +7,7 @@ import {
   createTriageAgent,
   diagnoseWithAgent,
   deterministicDiagnosis,
+  omegaRunner,
   TRIAGE_AGENT_ID,
   TRIAGE_SYSTEM_PROMPT,
   READ_VITALS_TOOL_NAME,
@@ -15,6 +16,13 @@ import {
 import type { PatientVitals } from "../../src/agents/triage.js";
 import { JsonlLogger } from "../../src/log/jsonl-logger.js";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
+
+// The runner factory is not injectable through TriageAgentOptions; mock the
+// module so its factory-failure fallbacks are reachable without the SDK.
+vi.mock("../../src/agents/planner-agent.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/agents/planner-agent.js")>();
+  return { ...actual, omegaRunner: vi.fn() };
+});
 
 let tmpDir: string;
 let previousOmegaHome: string | undefined;
@@ -170,6 +178,35 @@ describe("deterministicDiagnosis", () => {
     const uniqueFocus = Array.from(new Set(diag.focus));
     expect(diag.focus).toEqual(uniqueFocus);
   });
+
+  it("treats null test counts as no failures", () => {
+    const vitals = healthyVitals();
+    vitals.tests = { command: "npm test", exitCode: null, passed: null, failed: null, parsed: false };
+    const diag = deterministicDiagnosis(vitals);
+    expect(diag.summary).toBe("All vitals are healthy.");
+    expect(diag.risks).toEqual([]);
+    expect(diag.focus).toEqual([]);
+  });
+
+  it("treats missing Sonar metrics as no findings", () => {
+    const vitals = healthyVitals();
+    vitals.sonar = {
+      status: "ok",
+      metrics: { bugs: null, vulnerabilities: null, codeSmells: null, securityHotspots: null, coverage: null },
+    };
+    const diag = deterministicDiagnosis(vitals);
+    expect(diag.summary).toBe("All vitals are healthy.");
+    expect(diag.focus).toEqual([]);
+  });
+
+  it("reports audit advisories when only high findings exist", () => {
+    const vitals = healthyVitals();
+    vitals.audit = { counts: { info: 0, low: 0, moderate: 0, high: 3, critical: 0 }, packages: ["pkg1"] };
+    const diag = deterministicDiagnosis(vitals);
+    expect(diag.summary).toContain("audit advisories");
+    expect(diag.risks).toContain("0 critical, 3 high audit advisories");
+    expect(diag.focus).toContain("security");
+  });
 });
 
 describe("diagnoseWithAgent", () => {
@@ -251,6 +288,153 @@ describe("diagnoseWithAgent", () => {
     expect(path).toBe("fallback");
     expect(reason).toContain("omega runner failed");
     expect(diagnosis.summary).toContain("install failed");
+  });
+
+  it("joins text parts of a content array and ignores parts without text", async () => {
+    const runner = vi.fn(async () => ({
+      content: [
+        { type: "event", name: "progress", payload: {} },
+        { type: "text", text: JSON.stringify(validDiagnosis) },
+      ],
+      traceId: "trace-parts",
+    }));
+    const { diagnosis, path, reason, traceId } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" }, runAgent: runner },
+    );
+    expect(path).toBe("agent");
+    expect(reason).toBe("model diagnosis accepted");
+    expect(diagnosis).toEqual(validDiagnosis);
+    expect(traceId).toBe("trace-parts");
+  });
+
+  it("falls back with the bare invalid-JSON reason when content is undefined", async () => {
+    const runner = vi.fn(async () => ({ content: undefined, traceId: "trace-none" }));
+    const { diagnosis, path, reason } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" }, runAgent: runner },
+    );
+    expect(path).toBe("fallback");
+    expect(reason).toBe("model output was not valid JSON");
+    expect(diagnosis.summary).toContain("install failed");
+  });
+
+  it("parses JSON embedded in prose before and after the object", async () => {
+    const runner = fakeRunner(`Sure, here it is: ${JSON.stringify(validDiagnosis)} Hope that helps.`);
+    const { diagnosis, path } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" }, runAgent: runner },
+    );
+    expect(path).toBe("agent");
+    expect(diagnosis).toEqual(validDiagnosis);
+  });
+
+  it("parses the contents of a fence that never closes", async () => {
+    const runner = fakeRunner(`\`\`\`json\n${JSON.stringify(validDiagnosis)}`);
+    const { diagnosis, path } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" }, runAgent: runner },
+    );
+    expect(path).toBe("agent");
+    expect(diagnosis).toEqual(validDiagnosis);
+  });
+
+  it("falls back when a fence has no newline after it", async () => {
+    const runner = fakeRunner(`\`\`\`json${JSON.stringify(validDiagnosis)}`);
+    const { path, reason } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" }, runAgent: runner },
+    );
+    expect(path).toBe("fallback");
+    expect(reason).toContain("model output was not valid JSON");
+  });
+
+  it("falls back on plain prose with no braces", async () => {
+    const runner = fakeRunner("I could not diagnose the patient.");
+    const { path, reason } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" }, runAgent: runner },
+    );
+    expect(path).toBe("fallback");
+    expect(reason).toContain("model output was not valid JSON: I could not diagnose the patient.");
+  });
+
+  it("falls back when prose around the object still leaves invalid JSON", async () => {
+    const runner = fakeRunner("Diagnosis: {summary: nope} done.");
+    const { path, reason } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" }, runAgent: runner },
+    );
+    expect(path).toBe("fallback");
+    expect(reason).toContain("model output was not valid JSON");
+  });
+
+  it("falls back when the whole reply is one unparseable object", async () => {
+    const runner = fakeRunner("{summary: nope}");
+    const { path, reason } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" }, runAgent: runner },
+    );
+    expect(path).toBe("fallback");
+    expect(reason).toContain("model output was not valid JSON");
+  });
+
+  it.each([
+    ["diagnosis is an array", "[]", "diagnosis is not an object"],
+    ["diagnosis is null", "null", "diagnosis is not an object"],
+    ["diagnosis is a number", "42", "diagnosis is not an object"],
+    ["summary is missing", JSON.stringify({ risks: [], focus: [] }), "summary is missing or not a string"],
+    ["summary is blank", JSON.stringify({ summary: "   ", risks: [], focus: [] }), "summary is missing or not a string"],
+    ["summary is too long", JSON.stringify({ summary: "a".repeat(401), risks: [], focus: [] }), "summary exceeds 400 characters (401)"],
+    ["risks is not an array", JSON.stringify({ summary: "s", risks: "none", focus: [] }), "risks is not an array"],
+    ["risks has too many items", JSON.stringify({ summary: "s", risks: ["1", "2", "3", "4", "5", "6"], focus: [] }), "risks has 6 items, maximum is 5"],
+    ["a risk is not a string", JSON.stringify({ summary: "s", risks: ["ok", 7], focus: [] }), "risks[1] is not a string"],
+    ["a risk is too long", JSON.stringify({ summary: "s", risks: ["a".repeat(161)], focus: [] }), "risks[0] exceeds 160 characters (161)"],
+    ["focus is not an array", JSON.stringify({ summary: "s", risks: [], focus: "build" }), "focus is not an array"],
+    ["a focus entry is not a string", JSON.stringify({ summary: "s", risks: [], focus: ["build", 3] }), "focus[1] is not a string"],
+    ["a focus entry is unknown", JSON.stringify({ summary: "s", risks: [], focus: ["build", "networking"] }), "focus[1] is not a known concern: networking"],
+  ])("falls back when the model reply %s", async (_label, reply, expectedReason) => {
+    const runner = fakeRunner(reply);
+    const { diagnosis, path, reason } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" }, runAgent: runner },
+    );
+    expect(path).toBe("fallback");
+    expect(reason).toBe(`validation failed: ${expectedReason}`);
+    expect(diagnosis.summary).toContain("install failed");
+  });
+
+  it("falls back with the no-key reason when the runner factory reports a missing key", async () => {
+    vi.mocked(omegaRunner).mockRejectedValue(new Error("NVIDIA_API_KEY is not set; the agent planner has no model provider"));
+    const { diagnosis, path, reason } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" } },
+    );
+    expect(path).toBe("fallback");
+    expect(reason).toBe("no NVIDIA_API_KEY; using deterministic diagnosis");
+    expect(diagnosis.summary).toContain("install failed");
+    expect(omegaRunner).toHaveBeenCalledWith({ NVIDIA_API_KEY: "nvapi-test" });
+  });
+
+  it("falls back when the runner factory fails for another reason", async () => {
+    vi.mocked(omegaRunner).mockRejectedValue(new Error("provider bootstrap failed"));
+    const { path, reason } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { NVIDIA_API_KEY: "nvapi-test" } },
+    );
+    expect(path).toBe("fallback");
+    expect(reason).toBe("omega runner failed: provider bootstrap failed");
+  });
+
+  it("skips the model under PLANNER_MODE=deterministic", async () => {
+    const runner = fakeRunner(JSON.stringify(validDiagnosis));
+    const { path, reason } = await diagnoseWithAgent(
+      { vitals: sickVitals() },
+      { env: { PLANNER_MODE: "deterministic", NVIDIA_API_KEY: "nvapi-test" }, runAgent: runner },
+    );
+    expect(path).toBe("fallback");
+    expect(reason).toBe("agents disabled by PLANNER_MODE=deterministic");
+    expect(runner).not.toHaveBeenCalled();
   });
 
   it("logs triage.diagnosis event", async () => {
