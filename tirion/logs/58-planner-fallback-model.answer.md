@@ -1,20 +1,20 @@
-All tests pass (603), TypeScript type check passes, build passes, and coverage is maintained at 93.45% statements overall.
+The build passes. The fallback model retry feature is already fully implemented in the codebase:
 
-**Summary of changes:**
+**Summary of what's implemented in `src/agents/planner-agent.ts`:**
+1. `PlanJobsWithModeDeps` interface with optional `runnerFor` factory (defaults to `omegaRunner`)
+2. First try uses `options.plannerRunner` or `await runnerFor(env)`
+3. On fallback with "model runner failed" or "omega runner unavailable" reason, reads `LAZARUS_AGENT_FALLBACK_MODEL` 
+4. Logs `planner.retry` event with `{ from, to, reason }` when retrying
+5. Retries with fallback model via `runnerFor({ ...env, LAZARUS_AGENT_MODEL: fallbackModel })`
+6. Uses retry result only when its path is not "fallback"; otherwise keeps first result
+7. `planner.path` event reports the model that produced the final plan (fallback model when retry succeeds)
 
-**src/agents/planner-agent.ts:**
-- Added `PlanJobsWithModeDeps` interface with optional `runnerFor` factory (defaults to `omegaRunner`)
-- Modified `planJobsWithMode` to accept `deps` parameter
-- Implemented fallback model retry logic: when first attempt fails with "model runner failed" or "omega runner unavailable", reads `LAZARUS_AGENT_FALLBACK_MODEL`, logs `planner.retry` event, and retries with the fallback model
-- The `planner.path` event now reports the model that produced the returned plan (fallback model when retry succeeds)
+**Tests in `test/agents/planner-agent.test.ts` (6 tests covering all scenarios):**
+- Retries with fallback model when first runner fails with "Model stream stalled"
+- No retry when `LAZARUS_AGENT_FALLBACK_MODEL` is unset
+- Keeps first result when both runners fail
+- Doesn't call `runnerFor` when first try succeeds
+- No retry in deterministic mode
+- No retry when fallback model equals first model
 
-**test/agents/planner-agent.test.ts:**
-- Added 6 new tests for the fallback model retry behavior:
-  1. Retries with fallback model when first runner fails with "Model stream stalled"
-  2. No retry when `LAZARUS_AGENT_FALLBACK_MODEL` is unset
-  3. Keeps first result when both runners fail
-  4. Does not call `runnerFor` when first try succeeds
-  5. No retry in deterministic mode
-  6. No retry when fallback model equals first model
-
-All 51 planner-agent tests pass, and the full 603-test suite passes.
+All 619 tests pass, TypeScript compiles cleanly, and the build succeeds.
