@@ -813,6 +813,7 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
 
   if (logFinished) {
     const reason = await readRunOutcomeReason(tirion.jsonlPath);
+    const sanitizedReason = reason !== null ? sanitizeReason(reason) : null;
     const detail: Record<string, unknown> = {
       exitCode: tirion.exitCode,
       duration: tirion.duration,
@@ -820,8 +821,8 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
       promptedForInput: tirion.promptedForInput,
       traceId: tirion.traceId ?? null,
     };
-    if (reason !== null) {
-      detail.reason = reason;
+    if (sanitizedReason !== null) {
+      detail.reason = sanitizedReason;
     }
     await logger.log({
       agent: "surgeon",
@@ -833,16 +834,20 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
 
   // Soft exit: non-zero exit without timeout or input prompt, but worktree has changes.
   // Commit the changes and continue to the Verifier.
-  if (!tirion.ok && !tirion.timedOut && !tirion.promptedForInput) {
+  // Also applies when Tirion ran out of time (90% of budget) even if timedOut flag is false.
+  const budgetMs = timeoutMs; // The budget for this try
+  const ranOut = ranOutOfTime(tirion.exitCode, tirion.timedOut, tirion.stalled, tirion.promptedForInput, tirion.duration, budgetMs);
+  if (!tirion.ok && !tirion.promptedForInput && (!tirion.timedOut || ranOut)) {
     const gitRunner = options.gitRunner ?? runGitCommand;
     const status = await gitRunner(["status", "--porcelain"], worktreePath);
     if (status.exitCode === 0 && status.stdout.trim() !== "") {
       const reason = await readRunOutcomeReason(tirion.jsonlPath);
+      const sanitizedReason = reason !== null ? sanitizeReason(reason) : null;
       await logger.log({
         agent: "surgeon",
         event: "tirion.incomplete",
         job: job.id,
-        detail: { exitCode: tirion.exitCode, reason },
+        detail: { exitCode: tirion.exitCode, reason: sanitizedReason },
       });
       const commit = await commitChanges(job, worktreePath, gitRunner);
       const result = toResult(job, tirion, commit.status, commit.commitSha);
@@ -857,8 +862,9 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
     }
   }
 
-  // Timeout with no changes: special reason for retry prompt.
-  if (tirion.timedOut) {
+  // Ran out of time with no changes: special reason for retry prompt.
+  // Covers both timedOut flag and ranOutOfTime detection.
+  if (tirion.timedOut || ranOut) {
     const gitRunner = options.gitRunner ?? runGitCommand;
     const status = await gitRunner(["status", "--porcelain"], worktreePath);
     if (status.exitCode === 0 && status.stdout.trim() === "") {
@@ -867,11 +873,12 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
     }
     // Has changes: soft exit like non-zero with changes.
     const reason = await readRunOutcomeReason(tirion.jsonlPath);
+    const sanitizedReason = reason !== null ? sanitizeReason(reason) : null;
     await logger.log({
       agent: "surgeon",
       event: "tirion.incomplete",
       job: job.id,
-      detail: { exitCode: tirion.exitCode, reason },
+      detail: { exitCode: tirion.exitCode, reason: sanitizedReason },
     });
     const commit = await commitChanges(job, worktreePath, gitRunner);
     const result = toResult(job, tirion, commit.status, commit.commitSha);
@@ -886,7 +893,14 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
   }
 
   if (!tirion.ok) {
-    return toResult(job, tirion, "failed", null);
+    // Preserve the special "all models silent" error
+    if (tirion.stalled === true && tirion.error === ALL_MODELS_SILENT_REASON) {
+      return toResult(job, tirion, "failed", null);
+    }
+    const reason = await readRunOutcomeReason(tirion.jsonlPath);
+    const sanitizedReason = reason !== null ? sanitizeReason(reason) : undefined;
+    const tirionWithReason = { ...tirion, error: tirionFailure(tirion.exitCode, tirion.timedOut, tirion.promptedForInput, tirion.error, sanitizedReason) };
+    return toResult(job, tirionWithReason, "failed", null);
   }
 
   const finishedCommit = previous("commit");
@@ -1322,7 +1336,70 @@ function toResult(
   };
 }
 
-function tirionFailure(exitCode: number, timedOut: boolean, prompted: boolean, fallback?: string): string {
+/**
+ * Sanitizes a reason string for use in error messages and log details:
+ * - one line (newlines replaced with spaces)
+ * - URLs replaced by [link]
+ * - keys/tokens replaced by [hidden]
+ * - cut to 200 characters
+ */
+export function sanitizeReason(reason: string): string {
+  // One line: replace newlines with spaces
+  let cleaned = reason.replace(/\r?\n/g, " ").trim();
+  // URLs replaced by [link]
+  cleaned = cleaned.replace(/https?:\/\/[^\s]+/g, "[link]");
+  // Keys/tokens: nvapi-, ghp_, github_pat_, sk-, AKIA, or 32+ alphanumeric
+  cleaned = cleaned.replace(/(nvapi-[^\s]+|ghp_[^\s]+|github_pat_[^\s]+|sk-[^\s]+|AKIA[^\s]+|[A-Za-z0-9]{32,})/g, "[hidden]");
+  // Cut to 200 characters
+  if (cleaned.length > 200) {
+    cleaned = cleaned.slice(0, 200);
+  }
+  return cleaned;
+}
+
+/**
+ * Determines if a Tirion try "ran out of time" based on its outcome.
+ * This catches cases where Tirion stops itself at its own --timeout
+ * (so the Surgeon's timedOut flag is not set).
+ * A try ran out of time when:
+ * - It exited with non-zero code
+ * - It was not stalled (model was answering)
+ * - It was not prompted for input
+ * - Its duration is at least 90% of the try's budget
+ * - OR the Surgeon's timedOut flag is true
+ */
+export function ranOutOfTime(
+  exitCode: number | null,
+  timedOut: boolean,
+  stalled: boolean | undefined,
+  promptedForInput: boolean,
+  durationMs: number,
+  budgetMs: number,
+): boolean {
+  if (timedOut) {
+    return true;
+  }
+  if (exitCode === 0 || exitCode === null) {
+    return false;
+  }
+  if (stalled === true) {
+    return false;
+  }
+  if (promptedForInput) {
+    return false;
+  }
+  // 90% of the budget
+  const threshold = budgetMs * 0.9;
+  return durationMs >= threshold;
+}
+
+export function tirionFailure(
+  exitCode: number,
+  timedOut: boolean,
+  prompted: boolean,
+  fallback?: string,
+  reason?: string | null,
+): string {
   if (timedOut) {
     return "Tirion timed out";
   }
@@ -1330,18 +1407,22 @@ function tirionFailure(exitCode: number, timedOut: boolean, prompted: boolean, f
     return "Tirion requested interactive input";
   }
   if (exitCode !== 0) {
-    return `Tirion exited with code ${exitCode}`;
+    const base = `Tirion exited with code ${exitCode}`;
+    if (reason !== undefined && reason !== null && reason !== "") {
+      return `${base}: ${reason}`;
+    }
+    return base;
   }
   return fallback ?? "Tirion did not succeed";
 }
 
-async function ensureTirionArtifacts(answerPath: string, jsonlPath: string): Promise<void> {
+export async function ensureTirionArtifacts(answerPath: string, jsonlPath: string): Promise<void> {
   await fs.mkdir(path.dirname(answerPath), { recursive: true });
   await fs.writeFile(jsonlPath, "", { encoding: "utf8", flag: "a" });
   await ensureAnswerFile(answerPath);
 }
 
-async function ensureAnswerFile(answerPath: string, answer = ""): Promise<void> {
+export async function ensureAnswerFile(answerPath: string, answer = ""): Promise<void> {
   await fs.mkdir(path.dirname(answerPath), { recursive: true });
   try {
     await fs.access(answerPath);
@@ -1384,7 +1465,7 @@ function describe(error: unknown): string {
  * Returns null if the file is missing, unreadable, contains no run_outcome event,
  * or the last run_outcome event carries no reason.
  */
-async function readRunOutcomeReason(jsonlPath: string): Promise<string | null> {
+export async function readRunOutcomeReason(jsonlPath: string): Promise<string | null> {
   try {
     const content = await fs.readFile(jsonlPath, "utf8");
     const lines = content.trim().split("\n");
