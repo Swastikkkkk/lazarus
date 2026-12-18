@@ -1,0 +1,6 @@
+f8a1349 merge job J05: Upgrade standard to 17.1.2 in package.json, which clears shelljs (gate passed)
+af673e6 job J05: Upgrade standard to 17.1.2 in package.json, which clears shelljs
+df33840 merge job J04: Upgrade taper to 0.4.0 in package.json, which clears minimist, uglify-js (gate passed)
+bae4d91 job J04: Upgrade taper to 0.4.0 in package.json, which clears minimist, uglify-js
+7028282 merge job J01: Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more (gate passed)
+b70e2fd job J01: Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more
