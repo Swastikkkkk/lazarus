@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runNight, type NightOptions, type NightSteps } from "../src/night.js";
+import { runNight, type NightOptions, type NightSteps, withFailureReasons } from "../src/night.js";
 import type { Job, Plan } from "../src/agents/planner.js";
 import type { PatientVitals } from "../src/agents/triage.js";
 import type { GateResult, MergeResult } from "../src/agents/gate.js";
@@ -802,5 +802,34 @@ describe("readVerifyMarginMinutes", () => {
   it("returns parsed value for valid positive integer", async () => {
     const { readVerifyMarginMinutes } = await import("../src/night.js");
     expect(readVerifyMarginMinutes({ LAZARUS_VERIFY_MARGIN_MINUTES: "15" })).toBe(15);
+  });
+});
+
+describe("withFailureReasons", () => {
+  const baseJob: Job = {
+    id: "J01",
+    concern: "security",
+    title: "Upgrade tough-cookie",
+    doneCondition: "npm audit reports no advisories for tough-cookie",
+    branch: "lazarus/job-J01",
+    tirionPrompt: "Fix tough-cookie\nDone when npm audit is clean.",
+  };
+
+  it("adds failure reasons to retry prompt", () => {
+    const retryJob = withFailureReasons(baseJob, ["Tirion exited with code 1", "Some other error"]);
+    expect(retryJob.tirionPrompt).toContain("The previous attempt failed for these reasons:");
+    expect(retryJob.tirionPrompt).toContain("- Tirion exited with code 1");
+    expect(retryJob.tirionPrompt).toContain("- Some other error");
+    expect(retryJob.tirionPrompt).toContain("Fix these failures in this retry; do not ask a human for input.");
+  });
+
+  it("adds special line when reason contains ran out of time", () => {
+    const retryJob = withFailureReasons(baseJob, ["Tirion ran out of time before changing anything"]);
+    expect(retryJob.tirionPrompt).toContain("Last try ran out of time. Make the package.json change first, install once, then check.");
+  });
+
+  it("does not add special line for other timeout reasons", () => {
+    const retryJob = withFailureReasons(baseJob, ["Tirion timed out"]);
+    expect(retryJob.tirionPrompt).not.toContain("Last try ran out of time. Make the package.json change first, install once, then check.");
   });
 });

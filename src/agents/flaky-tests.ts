@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseFailedTestNames, patientInstallCommand } from "./triage.js";
+import type { GitRunner } from "./surgeon.js";
 
 /**
  * File name for the night's flaky test names, stored under the runs state directory
@@ -71,7 +72,7 @@ export async function checkFlakyOnBase(
   testCommand: { file: string; args: readonly string[]; command: string },
   names: string[],
   runner: (file: string, args: readonly string[], cwd: string) => Promise<{ exitCode: number | null; stdout: string; stderr: string }>,
-  gitRunner: (args: readonly string[], cwd: string) => Promise<{ exitCode: number; stdout: string; stderr: string }>,
+  gitRunner: GitRunner,
   env: NodeJS.ProcessEnv,
   maxRuns: number = 2,
 ): Promise<Map<string, boolean>> {

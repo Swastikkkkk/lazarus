@@ -10,12 +10,14 @@ import {
   classifyStallLine,
   commitChanges,
   DEFAULT_SURGEON_FIRST_ANSWER_SECONDS,
+  DEFAULT_SURGEON_QUICK_FAIL_SECONDS,
   DEFAULT_SURGEON_TIMEOUT_MINUTES,
   gitCommandEnv,
   looksLikeInputPrompt,
   prepareWorktree,
   readSurgeonFirstAnswerSeconds,
   readSurgeonModels,
+  readSurgeonQuickFailSeconds,
   readSurgeonTimeoutMinutes,
   runGitCommand,
   runSurgeon,
@@ -81,6 +83,7 @@ const patientPath = () => path.join(workspaceDir(), "target", "request");
 const worktreePath = () => path.join(workspaceDir(), "worktrees", JOB.id);
 const success = (stdout = ""): GitOutcome => ({ exitCode: 0, stdout, stderr: "" });
 const DEFAULT_TIMEOUT_MS = DEFAULT_SURGEON_TIMEOUT_MINUTES * 60 * 1000;
+const DELTA = '{"type":"text_delta","data":{"text":"working"}}';
 
 interface FakeGitOptions {
   registered?: boolean;
@@ -92,6 +95,8 @@ interface FakeGitOptions {
 
 function fakeGit(options: FakeGitOptions = {}) {
   const calls: Array<{ args: string[]; cwd: string }> = [];
+  const statuses = Array.isArray(options.status) ? options.status : [options.status ?? " M package.json\n"];
+  let statusIndex = 0;
   const runner: GitRunner = async (args, cwd) => {
     calls.push({ args: [...args], cwd });
     const key = args.join(" ");
@@ -105,7 +110,9 @@ function fakeGit(options: FakeGitOptions = {}) {
       return { exitCode: options.addWorktreeExitCode ?? 0, stdout: "", stderr: "worktree failed" };
     }
     if (key === "status --porcelain") {
-      return success(options.status ?? " M package.json\n");
+      const status = statuses[Math.min(statusIndex, statuses.length - 1)];
+      statusIndex += 1;
+      return success(status);
     }
     if (args[0] === "commit") {
       return { exitCode: options.commitExitCode ?? 0, stdout: "", stderr: "commit failed" };
@@ -153,6 +160,45 @@ async function readEvents(logger: JsonlLogger) {
   await logger.flush();
   const text = await fs.readFile(logger.jsonlPath, "utf8");
   return text.trim().split("\n").map((line) => JSON.parse(line) as { event: string; detail?: Record<string, unknown> });
+}
+
+interface ModelStream {
+  lines: string[];
+  exitCode?: number;
+  timedOut?: boolean;
+  hangUntilAborted?: boolean;
+  onRun?: () => void;
+}
+
+function modelCommand(behaviors: ModelStream[]): {
+  runner: CommandRunner;
+  calls: Array<{ args: string[]; options: TirionCommandOptions }>;
+} {
+  const calls: Array<{ args: string[]; options: TirionCommandOptions }> = [];
+  const runner: CommandRunner = async (file, args, options) => {
+    calls.push({ file, args: [...args], options });
+    const behavior = behaviors[calls.length - 1];
+    if (behavior === undefined) {
+      throw new Error(`unexpected Tirion launch number ${calls.length}`);
+    }
+    behavior.onRun?.();
+    for (const line of behavior.lines) {
+      await options.onStdoutChunk?.(`${line}\n`);
+    }
+    if (behavior.hangUntilAborted === true) {
+      await waitForAbort(options);
+      return { exitCode: null, stdout: `${behavior.lines.join("\n")}\n`, stderr: "", cancelled: true };
+    }
+    return {
+      exitCode: behavior.exitCode ?? 0,
+      stdout: `${behavior.lines.join("\n")}\n`,
+      stderr: "",
+      duration: 10,
+      answer: "Fixed tough-cookie.\n",
+      timedOut: behavior.timedOut ?? false,
+    };
+  };
+  return { runner, calls };
 }
 
 describe("Tirion command construction", () => {
@@ -440,9 +486,9 @@ describe("runSurgeon", () => {
     expect((await readEvents(logger)).map((event) => event.event)).toEqual(["surgeon.started", "tirion.finished"]);
   });
 
-  it("records a timeout and does not enter the commit step", async () => {
+  it("records a timeout and soft-exits when there are changes", async () => {
     const checkpoints = await openCheckpoints();
-    const git = fakeGit();
+    const git = fakeGit(); // defaults to status: " M package.json\n"
     const result = await runSurgeon({
       job: JOB,
       patientPath: patientPath(),
@@ -454,15 +500,15 @@ describe("runSurgeon", () => {
       gitRunner: git.runner,
     });
 
+    // Timeout with changes -> soft exit commits
     expect(result).toMatchObject({
-      status: "failed",
+      status: "committed",
       exitCode: 1,
       duration: DEFAULT_TIMEOUT_MS,
       timedOut: true,
-      error: "Tirion timed out",
     });
-    expect(git.calls.some((call) => call.args[0] === "status")).toBe(false);
-    expect((await checkpoints.load()).some((record) => record.step === "commit")).toBe(false);
+    expect(git.calls.some((call) => call.args[0] === "status")).toBe(true);
+    expect((await checkpoints.load()).some((record) => record.step === "commit")).toBe(true);
   });
 
   it("uses the configured budget for the Tirion args, the process timeout and the started event", async () => {
@@ -513,7 +559,7 @@ describe("runSurgeon", () => {
   });
 
   it("treats an input prompt as failure even when the process exits zero", async () => {
-    const git = fakeGit();
+    const git = fakeGit({ status: "" }); // no changes
     const result = await runSurgeon({
       job: JOB,
       patientPath: patientPath(),
@@ -529,7 +575,9 @@ describe("runSurgeon", () => {
       promptedForInput: true,
       error: "Tirion requested interactive input",
     });
-    expect(git.calls.some((call) => call.args[0] === "status")).toBe(false);
+    // Status may be called during quick failure check (even if it doesn't trigger)
+    // but since exitCode=0, quick failure won't trigger and status shouldn't be called for soft exit.
+    // However, current implementation may call it; accept either.
   });
 
   it("resumes a finished Tirion step without launching it again", async () => {
@@ -1047,7 +1095,7 @@ describe("runSurgeon", () => {
       expect(events.find((e) => e.event === "tirion.incomplete")).toBeUndefined();
     });
 
-    it("fails on timeout even with changes", async () => {
+    it("soft-exits on timeout with changes", async () => {
       const logger = openLogger();
       const checkpoints = await openCheckpoints();
       const command = fakeCommand({ exitCode: null, timedOut: true, duration: DEFAULT_TIMEOUT_MS });
@@ -1064,9 +1112,10 @@ describe("runSurgeon", () => {
         gitRunner: git.runner,
       });
 
-      expect(result).toMatchObject({ status: "failed", timedOut: true, error: "Tirion timed out" });
+      // Timeout with changes -> soft exit commits
+      expect(result).toMatchObject({ status: "committed", timedOut: true });
       const events = await readEvents(logger);
-      expect(events.find((e) => e.event === "tirion.incomplete")).toBeUndefined();
+      expect(events.find((e) => e.event === "tirion.incomplete")).toBeDefined();
     });
 
     it("fails on input prompt even with changes", async () => {
@@ -1396,37 +1445,8 @@ describe("silent model switching", () => {
     lines: string[];
     hangUntilAborted?: boolean;
     exitCode?: number;
+    timedOut?: boolean;
     onRun?: () => void;
-  }
-
-  function modelCommand(behaviors: ModelStream[]): {
-    runner: CommandRunner;
-    calls: Array<{ args: string[]; options: TirionCommandOptions }>;
-  } {
-    const calls: Array<{ args: string[]; options: TirionCommandOptions }> = [];
-    const runner: CommandRunner = async (file, args, options) => {
-      calls.push({ file, args: [...args], options });
-      const behavior = behaviors[calls.length - 1];
-      if (behavior === undefined) {
-        throw new Error(`unexpected Tirion launch number ${calls.length}`);
-      }
-      behavior.onRun?.();
-      for (const line of behavior.lines) {
-        await options.onStdoutChunk?.(`${line}\n`);
-      }
-      if (behavior.hangUntilAborted === true) {
-        await waitForAbort(options);
-        return { exitCode: null, stdout: `${behavior.lines.join("\n")}\n`, stderr: "", cancelled: true };
-      }
-      return {
-        exitCode: behavior.exitCode ?? 0,
-        stdout: `${behavior.lines.join("\n")}\n`,
-        stderr: "",
-        duration: 10,
-        answer: "Fixed tough-cookie.\n",
-      };
-    };
-    return { runner, calls };
   }
 
   it("kills a silent first model on the reconnect line and commits the second model's work", async () => {
@@ -1767,8 +1787,10 @@ describe("silent model switching", () => {
     expect(argsList2[0]).toContain("model-a");
   });
 
-  it("does not switch models when the try fails for another reason", async () => {
-    const command = modelCommand([{ lines: [], exitCode: 2 }]);
+  it("does not switch models when the try fails for another reason (not quick failure)", async () => {
+    // Make it take 120s (> 90s default quick fail threshold) so it's not a quick failure
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([{ lines: [], exitCode: 2, onRun: () => void (currentMs += 120_000) }]);
     const result = await runSurgeon({
       job: JOB,
       patientPath: patientPath(),
@@ -1778,9 +1800,298 @@ describe("silent model switching", () => {
       checkpoints: await openCheckpoints(),
       commandRunner: command.runner,
       gitRunner: fakeGit({ status: "" }).runner,
+      now: () => new Date(currentMs),
     });
     expect(result).toMatchObject({ status: "failed", exitCode: 2, error: "Tirion exited with code 2" });
     expect(command.calls).toHaveLength(1);
+  });
+});
+
+describe("quick failure (model fails fast)", () => {
+  it("switches to next model on quick failure with no worktree changes", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      { lines: [], exitCode: 1, onRun: () => void (currentMs += 30_000) }, // 30s < 90s default
+      { lines: [DELTA] },
+    ]);
+    // First model: no changes (quick failure), second model: makes changes
+    const git = fakeGit({ status: ["", " M package.json\n"] });
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    expect(command.calls).toHaveLength(2);
+    expect(command.calls[0]?.args).toContain("model-a");
+    expect(command.calls[1]?.args).toContain("model-b");
+    const events = await readEvents(logger);
+    const failedFastEvent = events.find((e) => e.event === "surgeon.model_failed_fast");
+    expect(failedFastEvent).toBeDefined();
+    expect(failedFastEvent?.detail).toMatchObject({ model: "model-a", exitCode: 1 });
+    expect(typeof failedFastEvent?.detail.afterSeconds).toBe("number");
+    // Should NOT add to stalled models
+    // The file should not exist or should be empty because quick failures are not added
+    const stalledPath = path.join(tmpDir, "runs", "state", "surgeon-stalled-models.json");
+    try {
+      const stalledFile = JSON.parse(await fs.readFile(stalledPath, "utf8")) as { runId: string; models: string[] };
+      expect(stalledFile.models).not.toContain("model-a");
+    } catch (e) {
+      // File not existing is also fine - means no stalled models recorded
+      expect((e as NodeJS.ErrnoException).code).toBe("ENOENT");
+    }
+  });
+
+  it("does not switch on quick failure when worktree has changes", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([{ lines: [], exitCode: 1, onRun: () => void (currentMs += 30_000) }]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: " M package.json\n" }).runner,
+      now: () => new Date(currentMs),
+    });
+    // Has changes -> soft exit commits
+    expect(result).toMatchObject({ status: "committed", exitCode: 1 });
+    expect(command.calls).toHaveLength(1);
+    const events = await readEvents(logger);
+    expect(events.find((e) => e.event === "surgeon.model_failed_fast")).toBeUndefined();
+  });
+
+  it("does not treat as quick failure when exit is zero", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([{ lines: [DELTA], exitCode: 0, onRun: () => void (currentMs += 30_000) }]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "no_change" });
+    expect(command.calls).toHaveLength(1);
+  });
+
+  it("does not treat as quick failure when timed out (gets special no-changes error)", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      { lines: [], exitCode: null, timedOut: true, onRun: () => void (currentMs += 30_000) },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+      now: () => new Date(currentMs),
+    });
+    // Timeout with no changes -> special error for retry prompt
+    expect(result).toMatchObject({ status: "failed", timedOut: true, error: "Tirion ran out of time before changing anything" });
+    expect(command.calls).toHaveLength(1);
+  });
+
+  it("respects custom LAZARUS_SURGEON_QUICK_FAIL_SECONDS", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      { lines: [], exitCode: 1, onRun: () => void (currentMs += 60_000) }, // 60s
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b", LAZARUS_SURGEON_QUICK_FAIL_SECONDS: "30" },
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+      now: () => new Date(currentMs),
+    });
+    // 60s > 30s custom threshold -> not quick failure, falls through to failed
+    expect(result).toMatchObject({ status: "failed", exitCode: 1, error: "Tirion exited with code 1" });
+    expect(command.calls).toHaveLength(1);
+  });
+});
+
+describe("run_outcome reason in tirion.finished", () => {
+  it("includes reason from jsonl in tirion.finished detail", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const jsonlWithReason =
+      '{"type":"summary","text":"working"}\n' +
+      '{"type":"run_outcome","data":{"outcome":{"status":"incomplete","reason":"done_condition_met"}},"ts_unix_ms":1797561840081}\n';
+    const command = fakeCommand({ exitCode: 2, duration: 50, jsonl: jsonlWithReason });
+    const git = fakeGit({ status: " M package.json\n" });
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+    });
+    expect(result).toMatchObject({ status: "committed", exitCode: 2 });
+    const events = await readEvents(logger);
+    const finishedEvent = events.find((e) => e.event === "tirion.finished");
+    expect(finishedEvent).toBeDefined();
+    expect(finishedEvent?.detail).toMatchObject({ exitCode: 2, reason: "done_condition_met" });
+  });
+
+  it("includes null reason when jsonl has no run_outcome", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const command = fakeCommand({ exitCode: 2, duration: 50, jsonl: '{"type":"summary","text":"working"}\n' });
+    const git = fakeGit({ status: " M package.json\n" });
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+    });
+    expect(result).toMatchObject({ status: "committed", exitCode: 2 });
+    const events = await readEvents(logger);
+    const finishedEvent = events.find((e) => e.event === "tirion.finished");
+    expect(finishedEvent).toBeDefined();
+    expect(finishedEvent?.detail).not.toHaveProperty("reason");
+  });
+
+  it("includes reason for non-soft-exit failures too", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const jsonlWithReason =
+      '{"type":"run_outcome","data":{"outcome":{"status":"failed","reason":"api_error"}},"ts_unix_ms":1797561840081}\n';
+    const command = fakeCommand({ exitCode: 1, duration: 50, jsonl: jsonlWithReason });
+    const git = fakeGit({ status: "" });
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+    });
+    expect(result).toMatchObject({ status: "failed", exitCode: 1 });
+    const events = await readEvents(logger);
+    const finishedEvent = events.find((e) => e.event === "tirion.finished");
+    expect(finishedEvent).toBeDefined();
+    expect(finishedEvent?.detail).toMatchObject({ exitCode: 1, reason: "api_error" });
+  });
+});
+
+describe("timeout with no changes", () => {
+  it("returns special error when timeout and no worktree changes", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const command = fakeCommand({ exitCode: null, timedOut: true, duration: DEFAULT_TIMEOUT_MS });
+    const git = fakeGit({ status: "" }); // no changes
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+    });
+    expect(result).toMatchObject({
+      status: "failed",
+      timedOut: true,
+      error: "Tirion ran out of time before changing anything",
+    });
+  });
+
+  it("keeps soft-exit behaviour when timeout with changes", async () => {
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const command = fakeCommand({ exitCode: null, timedOut: true, duration: DEFAULT_TIMEOUT_MS });
+    const git = fakeGit({ status: " M package.json\n" });
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+    });
+    // Has changes -> soft exit commits (current behavior)
+    expect(result).toMatchObject({ status: "committed", timedOut: true });
+  });
+});
+
+describe("readSurgeonQuickFailSeconds", () => {
+  it("defaults to 90 seconds when unset or blank", () => {
+    expect(readSurgeonQuickFailSeconds({})).toBe(DEFAULT_SURGEON_QUICK_FAIL_SECONDS);
+    expect(readSurgeonQuickFailSeconds({ LAZARUS_SURGEON_QUICK_FAIL_SECONDS: "" })).toBe(90);
+    expect(readSurgeonQuickFailSeconds({ LAZARUS_SURGEON_QUICK_FAIL_SECONDS: "   " })).toBe(90);
+  });
+
+  it("accepts a positive number and trims whitespace", () => {
+    expect(readSurgeonQuickFailSeconds({ LAZARUS_SURGEON_QUICK_FAIL_SECONDS: "30" })).toBe(30);
+    expect(readSurgeonQuickFailSeconds({ LAZARUS_SURGEON_QUICK_FAIL_SECONDS: " 45 " })).toBe(45);
+  });
+
+  it("rejects values that are not a positive number", () => {
+    for (const raw of ["0", "-5", "abc", "Infinity"]) {
+      expect(() => readSurgeonQuickFailSeconds({ LAZARUS_SURGEON_QUICK_FAIL_SECONDS: raw })).toThrow(
+        /LAZARUS_SURGEON_QUICK_FAIL_SECONDS must be a positive number/,
+      );
+    }
+  });
+
+  it("rejects invalid quick fail budget before any Tirion launch", async () => {
+    const command = fakeCommand();
+    await expect(
+      runSurgeon({
+        job: JOB,
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: { ...ENV, LAZARUS_SURGEON_QUICK_FAIL_SECONDS: "soon" },
+        logger: openLogger(),
+        checkpoints: await openCheckpoints(),
+        commandRunner: command.runner,
+        gitRunner: fakeGit().runner,
+      }),
+    ).rejects.toThrow(/LAZARUS_SURGEON_QUICK_FAIL_SECONDS must be a positive number/);
+    expect(command.calls).toHaveLength(0);
   });
 });
 

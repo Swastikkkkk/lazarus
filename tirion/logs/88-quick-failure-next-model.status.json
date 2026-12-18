@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/88-quick-failure-next-model.md",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-18T19:52:30Z",
+  "finished": "2026-12-18T20:15:47Z",
+  "exit": 0,
+  "run_id": "50375741820"
+}
