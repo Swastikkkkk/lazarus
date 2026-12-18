@@ -224,7 +224,7 @@ export function runTirionCommand(
 /** Returns the environment for git commands: non-interactive, no credential prompts, fixed PATH. */
 export function gitCommandEnv(home: string | undefined): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
-    PATH: "/usr/local/bin:/usr/bin:/bin",
+    PATH: "/usr/bin:/bin",
     GIT_TERMINAL_PROMPT: "0",
     GIT_ASKPASS: "",
     SSH_ASKPASS: "",

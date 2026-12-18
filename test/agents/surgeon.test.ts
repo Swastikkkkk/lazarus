@@ -991,7 +991,7 @@ describe("execFile runners", () => {
 
   it("gitCommandEnv returns non-interactive env without HOME", () => {
     const env = gitCommandEnv(undefined);
-    expect(env.PATH).toBe("/usr/local/bin:/usr/bin:/bin");
+    expect(env.PATH).toBe("/usr/bin:/bin");
     expect(env.GIT_TERMINAL_PROMPT).toBe("0");
     expect(env.GCM_INTERACTIVE).toBe("never");
     expect(env.GIT_ASKPASS).toBe("");
@@ -1002,7 +1002,7 @@ describe("execFile runners", () => {
   it("gitCommandEnv includes HOME when provided", () => {
     const env = gitCommandEnv("/home/x");
     expect(env.HOME).toBe("/home/x");
-    expect(env.PATH).toBe("/usr/local/bin:/usr/bin:/bin");
+    expect(env.PATH).toBe("/usr/bin:/bin");
     expect(env.GIT_TERMINAL_PROMPT).toBe("0");
     expect(env.GCM_INTERACTIVE).toBe("never");
     expect(env.GIT_ASKPASS).toBe("");
@@ -1011,7 +1011,7 @@ describe("execFile runners", () => {
 
   it("gitCommandEnv returns fixed PATH and non-interactive flags", () => {
     const env = gitCommandEnv(undefined);
-    expect(env.PATH).toBe("/usr/local/bin:/usr/bin:/bin");
+    expect(env.PATH).toBe("/usr/bin:/bin");
     expect(env.GIT_TERMINAL_PROMPT).toBe("0");
     expect(env.GCM_INTERACTIVE).toBe("never");
     expect(env.GIT_ASKPASS).toBe("");

@@ -211,7 +211,7 @@ export function parseAudit(raw: string): AuditResult {
 function firstNumber(version: string): number {
   const stripped = version.trim().replace(/^[\s^~>=v]+/, "");
   const match = stripped.match(/^(\d+)/);
-  return match ? Number(match[1]) : NaN;
+  return match ? Number(match[1]) : Number.NaN;
 }
 
 /**
