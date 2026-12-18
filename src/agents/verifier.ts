@@ -211,6 +211,8 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   
   let retried = false;
   let newFailures: string[] = [];
+  let newFailuresBeforeFlakyCheck = 0;
+  let hadFlakyDrops = false;
   
   if (baselineFailedNames !== null) {
     // Count-based name comparison: a name is a new failure when it fails more times
@@ -280,6 +282,9 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     }
   }
   
+  // Save count before flaky check for the silent-pass guard
+  newFailuresBeforeFlakyCheck = newFailures.length;
+  
   // After retry, if there are still new failures, check them against the base commit
   // to identify flaky tests (tests that fail on the untouched base code).
   let checkedOnBase = false;
@@ -325,6 +330,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
         // Remove flaky names from newFailures
         const flakySet = new Set(newlyFlaky);
         newFailures = newFailures.filter((name) => !flakySet.has(name));
+        hadFlakyDrops = true;
         
         // Log the flaky tests that were dropped
         await logger?.log({
@@ -357,6 +363,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
       });
       // These were already known flaky, so drop them
       newFailures = [];
+      hadFlakyDrops = true;
     }
   }
   
@@ -395,6 +402,22 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     if (newFailures.length > 0) {
       const sample = newFailures.slice(0, 5).join(", ");
       reasons.push(`${testCommand.command} has ${newFailures.length} new failing test(s) not in baseline: ${sample}${newFailures.length > 5 ? " ..." : ""}`);
+    } else if (
+      testOutcome.exitCode !== 0 &&
+      counts !== undefined &&
+      counts.failed !== null &&
+      failedNames.length === 0 &&
+      counts.failed - (newFailuresBeforeFlakyCheck - newFailures.length) > (baselineFailed ?? 0)
+    ) {
+      // Silent-pass guard: tests failed and effective failures (total minus
+      // flaky-check drops) exceed baseline, but parseFailedTestNames read no names.
+      reasons.push(`${testCommand.command} failed ${counts.failed} tests but their names could not be read (baseline: ${baselineFailed ?? 0})`);
+    } else if (testOutcome.exitCode !== 0 && counts === undefined && failedNames.length === 0 && !hadFlakyDrops) {
+      // Silent-pass guard (no counts): tests failed but no test counts could be parsed
+      // AND no failure names could be parsed either.
+      // Only trigger if no flaky drops occurred (otherwise flaky check handled it).
+      // Use existing reason for consistency with the count-based fallback path.
+      reasons.push(`${testCommand.command} exited with code ${testOutcome.exitCode} and reported no test counts`);
     }
   } else if (counts === undefined && testOutcome.exitCode !== 0) {
     reasons.push(`${testCommand.command} exited with code ${testOutcome.exitCode} and reported no test counts`);

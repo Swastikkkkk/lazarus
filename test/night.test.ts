@@ -833,3 +833,181 @@ describe("withFailureReasons", () => {
     expect(retryJob.tirionPrompt).not.toContain("Last try ran out of time. Make the package.json change first, install once, then check.");
   });
 });
+
+describe("runNight flaky test integration", () => {
+  it("drops flaky test after base commit check and merges job", async () => {
+    const jobPlan = plan(1);
+    const job = jobPlan.jobs[0];
+    
+    // Track verifier calls to verify it receives runsDir, runId, targetBranch
+    let verifierCalls: Array<{ runsDir?: string; runId?: string; targetBranch?: string }> = [];
+    let verifierFlakyTestsLogged = false;
+    
+    // Use the real verifyJob but with mocked runner and gitRunner
+    const { verifyJob } = await import("../../src/agents/verifier.js");
+    
+    // Track git worktree creation for base check
+    let baseWorktreeCreated = false;
+    
+    const fakeRunner = (responses: Record<string, { exitCode: number | null; stdout: string; stderr: string }>) =>
+      async (file: string, args: readonly string[], cwd: string) => {
+        const key = [file, ...args].join(" ");
+        const isBaseWorktree = cwd.includes(".base-flaky-check-");
+        
+        if (key === "npm test -- --coverage") {
+          if (isBaseWorktree) {
+            // Base worktree: flaky test fails (confirms flakiness)
+            // Provide both TAP count format and name format
+            return {
+              exitCode: 1,
+              stdout: "# pass 2\n# fail 1\nnot ok 1 - redirected request is timed\nok 2 passes\n",
+              stderr: "",
+            };
+          } else {
+            // Job branch: both runs fail with the new failure
+            // Provide both TAP count format and name format
+            return {
+              exitCode: 1,
+              stdout: "# pass 3\n# fail 2\nnot ok 1 - baseline flaky test\nnot ok 2 - redirected request is timed\nok 3 passes\n",
+              stderr: "",
+            };
+          }
+        }
+        if (key === "npm install") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        if (key === "npm run build") {
+          return { exitCode: 0, stdout: "built\n", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      };
+    
+    const fakeGitRunner = vi.fn(async (args: readonly string[], cwd: string) => {
+      if (args[0] === "merge-base" && args[1] === "HEAD" && args[2] === "main") {
+        return { exitCode: 0, stdout: "base-commit-sha\n", stderr: "" };
+      }
+      if (args[0] === "worktree" && args[1] === "add" && args[2] === "--detach") {
+        baseWorktreeCreated = true;
+        const targetPath = args[3];
+        await fs.mkdir(path.join(targetPath, "coverage"), { recursive: true });
+        await fs.writeFile(path.join(targetPath, "package.json"), JSON.stringify({ name: "patient", scripts: { test: "vitest run" } }), "utf8");
+        await fs.writeFile(path.join(targetPath, "coverage", "lcov.info"), "SF:test.js\nDA:1,1\nend_of_record\n", "utf8");
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      if (args[0] === "worktree" && args[1] === "remove") {
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    
+    // Create a custom verifier step that calls the real verifyJob
+    const runsDir = path.join(tmpDir, "runs");
+    const runId = "night-test";
+    
+    // Pre-populate flaky tests file (empty for this run)
+    await fs.mkdir(path.join(runsDir, "state"), { recursive: true });
+    await fs.writeFile(path.join(runsDir, "state", "verifier-flaky-tests.json"), JSON.stringify({ runId, names: [] }) + "\n", "utf8");
+    
+    const realVerifierStep = async (options: { job: Job; commitSha: string; workspaceDir: string; env: NodeJS.ProcessEnv; logger: JsonlLogger; checkpoints: CheckpointStore; gitRunner: (args: readonly string[], cwd: string) => Promise<{ exitCode: number | null; stdout: string; stderr: string }>; attempt?: number; runsDir: string; runId: string; targetBranch: string }) => {
+      // Capture the options for verification
+      verifierCalls.push({
+        runsDir: options.runsDir,
+        runId: options.runId,
+        targetBranch: options.targetBranch,
+      });
+      
+      // Create a wrapped logger to capture flaky_tests log
+      const originalLog = options.logger.log.bind(options.logger);
+      options.logger.log = vi.fn(async (entry: { agent: string; event: string; job: string; detail?: unknown }) => {
+        if (entry.event === "verifier.flaky_tests") {
+          verifierFlakyTestsLogged = true;
+        }
+        return originalLog(entry);
+      });
+      
+      // Call the real verifyJob with mocked runner
+      return verifyJob({
+        job: options.job,
+        commitSha: options.commitSha,
+        workspaceDir: options.workspaceDir,
+        env: options.env,
+        logger: options.logger,
+        checkpoints: options.checkpoints,
+        gitRunner: options.gitRunner,
+        attempt: options.attempt,
+        runsDir: options.runsDir,
+        runId: options.runId,
+        targetBranch: options.targetBranch,
+        runner: fakeRunner({}),
+      });
+    };
+    
+    // Set up worktree with package.json
+    const worktreePath = path.join(tmpDir, "workspace", "worktrees", job.id);
+    await fs.mkdir(path.join(worktreePath, "coverage"), { recursive: true });
+    await fs.writeFile(path.join(worktreePath, "package.json"), JSON.stringify({ name: "patient", scripts: { test: "vitest run", build: "echo built" } }), "utf8");
+    await fs.writeFile(path.join(worktreePath, "coverage", "lcov.info"), "SF:test.js\nDA:1,1\nend_of_record\n", "utf8");
+    
+    // Set up triage checkpoint with baseline failure
+    const checkpoints = await CheckpointStore.open({
+      statePath: path.join(runsDir, "state", "night.json"),
+      runId,
+      now: fixedNow,
+      onRecoveryIssue: () => {},
+    });
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 2,
+      failed: 1,
+      parsed: true,
+      failedNames: ["baseline flaky test"],
+    });
+    
+    // Run the night with custom verifier
+    const logger = new JsonlLogger({ runsDir, now: fixedNow });
+    const result = await runNight({
+      env: { ...env, LAZARUS_RUN_ID: runId },
+      workspaceDir: path.join(tmpDir, "workspace"),
+      runsDir,
+      runId,
+      now: fixedNow,
+      logger,
+      checkpoints,
+      gitRunner: fakeGitRunner,
+      steps: {
+        triage: vi.fn(async () => ({
+          patient: { repoUrl: env.TARGET_REPO_URL, branch: "main", repoPath: path.join(tmpDir, "workspace", "target") },
+          install: { command: "npm ci", exitCode: 0, ok: true },
+          build: { command: "npm run build", exitCode: 0, ok: true },
+          tests: { command: "npm test", exitCode: 1, passed: 2, failed: 1, parsed: true, failedNames: ["baseline flaky test"] },
+          audit: { counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, packages: [] },
+          outdated: { count: 0, names: [] },
+          sonar: { status: "missing_config", missing: [] },
+          recordedAt: NOW,
+        })),
+        planner: vi.fn(async () => jobPlan),
+        surgeon: vi.fn(async () => ({ jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" })),
+        verifier: realVerifierStep,
+        gate: vi.fn(async () => ({ jobId: job.id, branch: job.branch, status: "OK", projectStatus: "OK", passed: true, conditions: [], failingConditions: [], analysisUrl: null, reasons: [] })),
+        merge: vi.fn(async () => ({ jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, status: "merged", passed: true, merged: true, alreadyMerged: false, pushed: false, reasons: [] })),
+      },
+    });
+    
+    // Assertions - runNight returns NightSummary, not a merge result
+    expect(result.jobsMerged).toBe(1);
+    expect(result.jobsNeedsHuman).toBe(0);
+    
+    // Verify verifier received runsDir, runId, targetBranch
+    expect(verifierCalls.length).toBeGreaterThan(0);
+    expect(verifierCalls[0].runsDir).toBe(runsDir);
+    expect(verifierCalls[0].runId).toBe(runId);
+    expect(verifierCalls[0].targetBranch).toBe("main");
+    
+    // Verify base worktree was created (flaky check ran)
+    expect(baseWorktreeCreated).toBe(true);
+    
+    // Verify verifier.flaky_tests was logged
+    expect(verifierFlakyTestsLogged).toBe(true);
+  });
+});
