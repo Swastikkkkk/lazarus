@@ -1,0 +1,21 @@
+Night closed: 0 merged, 1 rejected, 0 need a human
+Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request.
+
+What changed:
+No measurable change.
+
+Fixed:
+No fixes were merged.
+
+What went wrong:
+- J01: J01 was rejected at surgeon: Tirion exited with code 1
+- J01: J01: Tirion exited with code 1
+- the log ends without night.finished: the night never closed cleanly
+- J01 (Upgrade karma to 6.4.4 in package.json, which clears braces, flatted, glob, karma, log4js and 3 more) failed: J01 was rejected at surgeon: Tirion exited with code 1; J01: Tirion exited with code 1.
+
+Needs you:
+Nothing needs you.
+
+Full report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50331260203
+Run log: https://github.com/Swastikkkkk/lazarus/actions/runs/50331260203
+Repo: https://github.com/Swastikkkkk/request.git
