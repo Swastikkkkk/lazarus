@@ -1,0 +1,10 @@
+The night overruns its time budget. NIGHT_MAX_HOURS only stops new jobs from starting; a job that starts just before the limit still gets a full Surgeon try, and if that try fails, a second full try. In a test run with a 20 minute Surgeon limit, J01's retry started at minute 32 of a 50 minute step, and GitHub killed the step before the Verifier, the gate or the morning summary could use its work. Make src/night.ts plan its time. Work only in src/night.ts and its tests.
+
+1. Keep a deadline: startedAt plus NIGHT_MAX_HOURS. Add a margin read from LAZARUS_VERIFY_MARGIN_MINUTES (a positive number; unset or invalid means 8) for the Verifier, gate and merge after a Surgeon try.
+2. Before a new job starts, it needs at least the Surgeon limit (readSurgeonTimeoutMinutes) plus the margin before the deadline. If not, finish the night with reason NIGHT_MAX_HOURS, as today.
+3. Before a retry (attempt 2) starts, apply the same check. If there is not enough time, do not retry: mark the job needs_human with its attempt 1 reasons plus "no time left for a retry", log job.needs_human as today, then finish the night with reason NIGHT_MAX_HOURS. Do not run the after-merge vitals when the night ended this way, as today for NIGHT_MAX_HOURS.
+4. Log one event night.time_left with { minutesLeft, needMinutes, jobId, attempt } whenever a job or retry is skipped for time, so the morning report can say why.
+5. Leave the precheck (already_done) as it is: it is fast and may run whenever a job would otherwise start.
+6. Tests with mocks and a fake clock: a job that fits runs; a job that does not fit stops the night with NIGHT_MAX_HOURS and no surgeon call; a failed attempt 1 with no time left gives needs_human with the extra reason and no second surgeon call; a failed attempt 1 with time left still retries; LAZARUS_VERIFY_MARGIN_MINUTES is read, with the default for unset and bad values.
+
+Run the changed tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests. Line coverage stays at or above 96%.
