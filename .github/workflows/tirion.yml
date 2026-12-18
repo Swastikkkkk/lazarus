@@ -107,7 +107,7 @@ jobs:
               --build-provider-profile nvidia --build-base-model "$MODEL" \
               --mode build --access auto --allow-network \
               --prompt-permission-mode allow-and-record \
-              --timeout 900 --format jsonl \
+              --timeout 1800 --format jsonl \
               -o "tirion/logs/$NAME.answer.md" > "/tmp/$NAME.jsonl" 2> "/tmp/$NAME.stderr"
             code=$?
             finished=$(date -u +%FT%TZ)
