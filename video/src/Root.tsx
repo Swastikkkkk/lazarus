@@ -1,11 +1,11 @@
-import { Composition, registerRoot } from "remotion";
+import { Composition, AnyZodObject } from "remotion";
 import { Props } from "./types";
 import { computeTimeline } from "./timeline";
 import { Handover } from "./Handover";
 
 export const Root: React.FC = () => {
   return (
-    <Composition<any, Props>
+    <Composition<AnyZodObject, Props >
       id="Handover"
       component={Handover}
       durationInFrames={1}
@@ -26,9 +26,6 @@ export const Root: React.FC = () => {
         return {
           durationInFrames: totalFrames,
         };
-      }}
-    />
+      }} />
   );
 };
-
-registerRoot(Root);

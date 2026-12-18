@@ -1,3 +1,4 @@
+import { registerRoot } from "remotion";
 import { Root } from "./Root";
 
-export { Root };
+registerRoot(Root);
