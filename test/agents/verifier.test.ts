@@ -2118,13 +2118,13 @@ describe("verifyJob flaky test handling", () => {
 
   /**
    * Creates a git runner that simulates:
-   * - HEAD~1 returns a base commit
+   * - merge-base HEAD main returns a base commit
    * - worktree add --detach creates a base worktree at whatever path is given
    * - worktree remove cleans up
    */
   function createFlakyGitRunner() {
     return async (args: readonly string[]) => {
-      if (args[0] === "rev-parse" && args[1] === "HEAD~1") {
+      if (args[0] === "merge-base" && args[1] === "HEAD" && args[2] === "main") {
         return { exitCode: 0, stdout: "base-commit-sha\n", stderr: "" };
       }
       if (args[0] === "worktree" && args[1] === "add" && args[2] === "--detach") {
@@ -2211,6 +2211,7 @@ describe("verifyJob flaky test handling", () => {
       env: NIGHT_ENV,
       runsDir,
       runId,
+      targetBranch: "main",
     });
     
     // The flaky test should be dropped, so verification passes
@@ -2295,6 +2296,7 @@ describe("verifyJob flaky test handling", () => {
       env: NIGHT_ENV,
       runsDir,
       runId,
+      targetBranch: "main",
     });
     
     // The new failure should NOT be dropped (it passed on base)
@@ -2330,6 +2332,9 @@ describe("verifyJob flaky test handling", () => {
     let baseWorktreeChecked = false;
     
     const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "merge-base" && args[1] === "HEAD" && args[2] === "main") {
+        return { exitCode: 0, stdout: "base-commit-sha\n", stderr: "" };
+      }
       if (args[0] === "worktree" && args[1] === "add" && args[2] === "--detach") {
         baseWorktreeChecked = true;
         const targetPath = args[3];
@@ -2337,9 +2342,6 @@ describe("verifyJob flaky test handling", () => {
         await fs.writeFile(path.join(targetPath, "package.json"), JSON.stringify({ name: "patient", scripts: { test: "vitest run" } }), "utf8");
         await fs.writeFile(path.join(targetPath, "coverage", "lcov.info"), LCOV_REPORT, "utf8");
         return { exitCode: 0, stdout: "", stderr: "" };
-      }
-      if (args[0] === "rev-parse" && args[1] === "HEAD~1") {
-        return { exitCode: 0, stdout: "base-commit-sha\n", stderr: "" };
       }
       if (args[0] === "worktree" && args[1] === "remove") {
         return { exitCode: 0, stdout: "", stderr: "" };
@@ -2360,6 +2362,7 @@ describe("verifyJob flaky test handling", () => {
       env: NIGHT_ENV,
       runsDir,
       runId,
+      targetBranch: "main",
     });
     
     // The flaky test should be dropped without checking the base (already known)
@@ -2386,7 +2389,7 @@ describe("verifyJob flaky test handling", () => {
     
     // Git runner that fails on worktree add
     const gitRunner = async (args: readonly string[]) => {
-      if (args[0] === "rev-parse" && args[1] === "HEAD~1") {
+      if (args[0] === "merge-base" && args[1] === "HEAD" && args[2] === "main") {
         return { exitCode: 0, stdout: "base-commit-sha\n", stderr: "" };
       }
       if (args[0] === "worktree" && args[1] === "add" && args[2] === "--detach") {
@@ -2411,6 +2414,7 @@ describe("verifyJob flaky test handling", () => {
       env: NIGHT_ENV,
       runsDir,
       runId,
+      targetBranch: "main",
     });
     
     // When base check fails, the flaky test should NOT be dropped (keep today's verdict)
