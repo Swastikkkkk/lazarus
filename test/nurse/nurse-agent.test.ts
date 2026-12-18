@@ -448,6 +448,20 @@ describe("runNurseAgent", () => {
     expect(result.path).toBe("fallback");
     expect(result.reason).toBe("NVIDIA_API_KEY is not set");
   });
+
+  it("the fallback headline matches an unclosed night", async () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(nightJsonl({ withFinish: false })),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: nurseEnv(),
+      jsonlPath: "runs/2026-12-19T21-04-11Z.jsonl",
+      runStamp: "2026-12-19T21-04-11Z",
+    });
+    const result = await runNurseAgent(model, { runAgent: runnerThrowing(new Error("down")) });
+    expect(result.path).toBe("fallback");
+    expect(result.note.headline).toContain("Night stopped early:");
+  });
 });
 
 describe("buildFallbackNote", () => {
@@ -492,6 +506,25 @@ describe("buildFallbackNote", () => {
     expect(note.headline).toMatch(/1 merged/);
     expect(note.headline).toMatch(/1 rejected/);
     expect(note.headline).toMatch(/1 need a human/);
+  });
+
+  it("keeps 'Night closed' when the night did finish", () => {
+    const note = buildFallbackNote(MODEL);
+    expect(note.headline).toBe("Night closed: 2 merged, 1 rejected, 1 need a human");
+  });
+
+  it("says the night stopped early when the log has no night.finished", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(nightJsonl({ withFinish: false })),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: nurseEnv(),
+      jsonlPath: "runs/2026-12-19T21-04-11Z.jsonl",
+      runStamp: "2026-12-19T21-04-11Z",
+    });
+    expect(model.dischargedAt).toBeNull();
+    const note = buildFallbackNote(model);
+    expect(note.headline).toBe("Night stopped early: 1 merged, 1 rejected, 1 need a human");
   });
 });
 

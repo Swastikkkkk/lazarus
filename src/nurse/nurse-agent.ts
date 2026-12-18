@@ -465,7 +465,9 @@ export function buildFallbackNote(model: MorningModel): NurseNote {
     else if (status === "needs_human") needsHuman++;
   }
 
-  const headline = `Night closed: ${merged} merged, ${rejected} rejected, ${needsHuman} need a human`;
+  // An unclosed log (no night.finished) is a night that stopped early; the
+  // headline must say so instead of claiming the night closed.
+  const headline = `${model.dischargedAt === null ? "Night stopped early" : "Night closed"}: ${merged} merged, ${rejected} rejected, ${needsHuman} need a human`;
 
   const rejectionReasons = model.complications
     .filter((c) => c.kind === "rejected fix")

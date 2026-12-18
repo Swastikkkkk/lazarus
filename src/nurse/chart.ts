@@ -46,8 +46,10 @@ export interface TreatmentEntry {
 
 /** One thing that went wrong, for the Complications section. */
 export interface Complication {
-  kind: "rejected fix" | "needs a human" | "crash";
+  kind: "rejected fix" | "needs a human" | "crash" | "skipped";
   job?: string;
+  /** The job's title when known, so plain reports can show it next to the job id. */
+  title?: string;
   text: string;
 }
 
@@ -126,7 +128,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     };
   });
 
-  const complications = collectComplications(ordered, finish === undefined);
+  const complications = collectComplications(ordered, finish === undefined, titles);
   const failures = plainFailures(titles, complications);
   const doctor = collectDoctor(ordered);
 
@@ -291,10 +293,15 @@ export function plannerTrace(ordered: readonly NightEvent[]): { traceId: string 
 
 /**
  * The complications, in the order the chart lists them: rejected fixes,
- * needs-human jobs, then crashes. One entry per (job, stage) rejection — the
- * last attempt's reasons, with the attempt count when it was retried.
+ * needs-human jobs, time skips, then crashes. One entry per (job, stage)
+ * rejection — the last attempt's reasons, with the attempt count when it was
+ * retried. Job complications carry the job's title when the log recorded one.
  */
-export function collectComplications(ordered: readonly NightEvent[], unclosed: boolean): Complication[] {
+export function collectComplications(
+  ordered: readonly NightEvent[],
+  unclosed: boolean,
+  titles: ReadonlyMap<string, string> = new Map(),
+): Complication[] {
   const complications: Complication[] = [];
 
   const rejections = new Map<string, { job: string; stage: string; reasons: string[]; count: number }>();
@@ -317,6 +324,7 @@ export function collectComplications(ordered: readonly NightEvent[], unclosed: b
     complications.push({
       kind: "rejected fix",
       job: rejection.job,
+      title: titles.get(rejection.job),
       text: `${rejection.job} was rejected at ${rejection.stage}${attempts}: ${rejection.reasons.join("; ") || "no reasons recorded"}`,
     });
   }
@@ -330,7 +338,22 @@ export function collectComplications(ordered: readonly NightEvent[], unclosed: b
     complications.push({
       kind: "needs a human",
       job: event.job,
+      title: event.job === undefined ? undefined : titles.get(event.job),
       text: `${event.job ?? "a job"} needs a human after ${attempts ?? 2} attempts: ${reasons.join("; ") || "no reasons recorded"}`,
+    });
+  }
+
+  // A job the night skipped because there was no time left for it. The plain
+  // reports turn this kind into "skipped: not enough time left in the night".
+  for (const event of ordered) {
+    if (event.event !== "night.time_left") {
+      continue;
+    }
+    complications.push({
+      kind: "skipped",
+      job: event.job,
+      title: event.job === undefined ? undefined : titles.get(event.job),
+      text: `${event.job === undefined ? "" : `${event.job}: `}not enough time left in the night`,
     });
   }
 
@@ -347,7 +370,12 @@ export function collectComplications(ordered: readonly NightEvent[], unclosed: b
     } else {
       const exitCode = detailNumber(event, "exitCode");
       if (exitCode !== undefined && exitCode !== 0) {
-        complications.push({ kind: "crash", job: event.job, text: `${job}Tirion exited with code ${exitCode}` });
+        complications.push({
+          kind: "crash",
+          job: event.job,
+          title: event.job === undefined ? undefined : titles.get(event.job),
+          text: `${job}Tirion exited with code ${exitCode}`,
+        });
       }
     }
   }
@@ -357,14 +385,14 @@ export function collectComplications(ordered: readonly NightEvent[], unclosed: b
   return complications;
 }
 
-/** "What failed", stated plainly: one sentence per job that had complications. */
+/** "What failed", stated plainly: one sentence per job that had complications. A job the night only skipped is not a failure. */
 export function plainFailures(
   titles: ReadonlyMap<string, string>,
   complications: readonly Complication[],
 ): string[] {
   const byJob = new Map<string, string[]>();
   for (const complication of complications) {
-    if (complication.job === undefined) {
+    if (complication.job === undefined || complication.kind === "skipped") {
       continue;
     }
     const list = byJob.get(complication.job) ?? [];

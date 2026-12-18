@@ -63,7 +63,8 @@ function makeModel(overrides: Partial<MorningModel> = {}): MorningModel {
     treatments: [makeTreatment(), makeTreatment({ jobId: "J02", title: "Update deps" })],
     complications: [
       makeComplication({ job: "J03", text: "J03 was rejected at surgeon: build failed" }),
-      makeComplication({ kind: "crash", text: "Tirion timed out after 300s" }),
+      // A crash without a job: the default J02 must not leak onto it.
+      makeComplication({ kind: "crash", job: undefined, text: "Tirion timed out after 300s" }),
     ],
     failures: ["J03 (Fix API) failed: J03 was rejected at surgeon: build failed.", "Tirion timed out after 300s."],
     doctor: ["J04 needs a human after 2 attempts: gate timeout", "the gate still reports on J05: Coverage 55.0 LT 80.0"],
@@ -99,8 +100,10 @@ describe("buildPlainSummary", () => {
     expect(text).toContain("code quality warnings: 20 to 15 (better)");
     expect(text).toContain("build: failing to passing (better)");
     expect(text).toContain("What went wrong:");
-    expect(text).toContain("- J03: J03 was rejected at surgeon: build failed");
+    // One line per job: the failure's title fills in, the job id is not repeated.
+    expect(text).toContain("- J03 (Fix API): rejected at surgeon: build failed");
     expect(text).toContain("- Tirion timed out after 300s");
+    expect(text).not.toContain("J03: J03");
     expect(text).toContain("Needs you:");
     expect(text).toContain("- J04 needs a human after 2 attempts: gate timeout");
     expect(text).toContain("- the gate still reports on J05: Coverage 55.0 LT 80.0");
@@ -166,6 +169,7 @@ describe("buildPlainSummary", () => {
     const wrongSection = text.split("What went wrong:")[1]?.split("Needs you:")[0] ?? "";
     const lines = wrongSection.trim().split("\n").filter((l) => l.startsWith("-"));
     expect(lines.length).toBe(5);
+    expect(text).toContain("and 2 more");
   });
 
   it("shows 'Nothing went wrong' when no complications or failures", () => {
@@ -200,6 +204,155 @@ describe("buildPlainSummary", () => {
     const model = makeModel();
     const { text } = buildPlainSummary(model, { nurseHeadline: "Custom headline" });
     expect(text.startsWith("Custom headline")).toBe(true);
+  });
+});
+
+describe("buildPlainSummary 'What went wrong'", () => {
+  function wrongLines(text: string): string[] {
+    const section = text.split("What went wrong:")[1]?.split("Needs you:")[0] ?? "";
+    return section.trim().split("\n").filter((line) => line.startsWith("-"));
+  }
+
+  it("the real test-night example: one line per job, plain reasons, no repeated job id", () => {
+    // The night that produced the complaint: J01 rejected at surgeon with a
+    // crashed Tirion, the same crash listed twice more, and no night.finished.
+    const model = makeModel({
+      treatments: [],
+      dischargedAt: null,
+      hoursOnShift: null,
+      complications: [
+        {
+          kind: "rejected fix",
+          job: "J01",
+          title: "Upgrade karma to the latest release and run the full test suite again",
+          text: "J01 was rejected at surgeon: Tirion exited with code 1",
+        },
+        { kind: "crash", job: "J01", text: "J01: Tirion exited with code 1" },
+        { kind: "crash", text: "the log ends without night.finished: the night never closed cleanly" },
+      ],
+      failures: [
+        "J01 (Upgrade karma ...) failed: J01 was rejected at surgeon: Tirion exited with code 1; J01: Tirion exited with code 1.",
+      ],
+    });
+    const { text } = buildPlainSummary(model, {
+      nurseHeadline: "Night stopped early: 0 merged, 1 rejected, 0 need a human",
+    });
+
+    // Night-level problem keeps its own line; the job gets exactly one line.
+    expect(wrongLines(text)).toEqual([
+      "- the log ends without night.finished: the night never closed cleanly",
+      "- J01 (Upgrade karma to the latest release and run the full test...): rejected at surgeon: Tirion stopped before finishing the change",
+    ]);
+    expect(wrongLines(text).filter((line) => line.includes("J01"))).toHaveLength(1);
+    expect(text).not.toContain("J01: J01");
+    expect(text).not.toContain("Tirion exited with code");
+    expect(text).toContain("Tirion stopped before finishing the change");
+    expect(text).toContain("Night stopped early: 0 merged, 1 rejected, 0 need a human");
+  });
+
+  it("keeps the final outcome as the one reason per job", () => {
+    const model = makeModel({
+      complications: [
+        { kind: "rejected fix", job: "J02", text: "J02 was rejected at verification: tests failed" },
+        { kind: "needs a human", job: "J02", text: "J02 needs a human after 2 attempts: tests failed" },
+      ],
+      failures: [],
+    });
+    const { text } = buildPlainSummary(model);
+    expect(wrongLines(text)).toEqual(["- J02: needs a human after 2 attempts: tests failed"]);
+  });
+
+  it("shows a job-level time skip in plain words", () => {
+    const model = makeModel({
+      complications: [
+        { kind: "skipped", job: "J07", title: "Bump eslint", text: "J07: not enough time left in the night" },
+      ],
+      failures: [],
+    });
+    const { text } = buildPlainSummary(model);
+    expect(wrongLines(text)).toEqual(["- J07 (Bump eslint): skipped: not enough time left in the night"]);
+  });
+
+  it("keeps a night-level time skip as its own plain line", () => {
+    const model = makeModel({
+      complications: [{ kind: "skipped", text: "not enough time left in the night" }],
+      failures: [],
+    });
+    const { text } = buildPlainSummary(model);
+    expect(wrongLines(text)).toEqual(["- skipped: not enough time left in the night"]);
+  });
+
+  it("keeps 'no time left for a retry' as it is", () => {
+    const model = makeModel({
+      complications: [
+        { kind: "rejected fix", job: "J04", text: "J04 was rejected at surgeon: no time left for a retry" },
+      ],
+      failures: [],
+    });
+    const { text } = buildPlainSummary(model);
+    expect(text).toContain("- J04: rejected at surgeon: no time left for a retry");
+  });
+
+  it("takes the title from whichever complication of the job carries one", () => {
+    const model = makeModel({
+      complications: [
+        { kind: "crash", job: "J05", text: "J05: Tirion exited with code 1" },
+        { kind: "rejected fix", job: "J05", title: "Harden the gate", text: "J05 was rejected at gate: quality gate failed" },
+      ],
+      failures: [],
+    });
+    const { text } = buildPlainSummary(model);
+    expect(wrongLines(text)).toEqual(["- J05 (Harden the gate): rejected at gate: quality gate failed"]);
+  });
+
+  it("shows a job that only has a failure line, once", () => {
+    const model = makeModel({
+      complications: [],
+      failures: ["J06 (Fix docs) failed: build failed"],
+    });
+    const { text } = buildPlainSummary(model);
+    expect(wrongLines(text)).toEqual(["- J06 (Fix docs): build failed"]);
+  });
+
+  it("ignores the 'Nothing failed.' placeholder", () => {
+    const model = makeModel({ complications: [], failures: ["Nothing failed."] });
+    const { text } = buildPlainSummary(model);
+    expect(text).toContain("Nothing went wrong.");
+  });
+
+  it("stays under 1800 characters and trims long job lists with 'and N more'", () => {
+    const treatments = Array.from({ length: 30 }, (_, i) =>
+      makeTreatment({
+        jobId: `J${String(i).padStart(2, "0")}`,
+        title: `Fix number ${i}: a rather long job title that takes up room in the morning message`,
+      }),
+    );
+    const complications = Array.from({ length: 10 }, (_, i) =>
+      makeComplication({
+        job: `J${String(i).padStart(2, "0")}`,
+        text: `J${String(i).padStart(2, "0")} was rejected at surgeon: Tirion exited with code 1`,
+      }),
+    );
+    const doctor = Array.from({ length: 12 }, (_, i) =>
+      `J${String(i).padStart(2, "0")} needs a human after 3 attempts: a quite long reason that repeats itself ${"why".repeat(12)}`,
+    );
+    const model = makeModel({ treatments, complications, failures: [], doctor });
+    const { text } = buildPlainSummary(model);
+    expect(text.length).toBeLessThan(1800);
+    expect(text).toMatch(/and \d+ more/);
+    // The longest lists are trimmed, not printed in full.
+    expect(text).not.toContain("Fix number 29");
+  });
+
+  it("never exceeds the budget even with one enormous line", () => {
+    const model = makeModel({
+      treatments: [],
+      complications: [{ kind: "crash", job: "J01", text: `J01: ${"x".repeat(2000)}` }],
+      failures: [],
+      doctor: [],
+    });
+    const { text } = buildPlainSummary(model);
+    expect(text.length).toBeLessThanOrEqual(1800);
   });
 });
 
