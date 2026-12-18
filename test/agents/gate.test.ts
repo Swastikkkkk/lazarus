@@ -10,11 +10,16 @@ import {
   buildSonarScannerArgs,
   extractAnalysisUrl,
   mergeJob,
+  pollQualityGate,
   redact,
   runGate,
+  runScannerCommand,
   type CommandOutcome,
   type GateResult,
   type MergeResult,
+  type QualityGatePollOptions,
+  type QualityGatePollResult,
+  type ScannerCommandOptions,
   type ScannerCommandRunner,
   type VerificationResult,
 } from "../../src/agents/gate.js";
@@ -1990,5 +1995,169 @@ describe("buildSonarScannerArgs projectVersion", () => {
     });
     expect(args).toContain("-Dsonar.branch.name=lazarus/job-J01");
     expect(args.some((a) => a.startsWith("-Dsonar.projectVersion="))).toBe(false);
+  });
+});
+
+// -- pollQualityGate ------------------------------------------------------------
+
+describe("pollQualityGate", () => {
+  const baseOptions: QualityGatePollOptions = {
+    projectKey: "test-org_request",
+    token: "test-token",
+    fetchImpl: vi.fn(),
+    baseUrl: "https://sonarcloud.io",
+    pollIntervalMs: 100,
+    timeoutMs: 1000,
+    now: () => Date.now(),
+    sleep: vi.fn().mockResolvedValue(undefined),
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("returns ERROR_HTTP immediately on 4xx (not 429) with error message from JSON body", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ errors: [{ msg: "Project not found" }] }), {
+        status: 404,
+        headers: { "content-type": "application/json" },
+      })
+    );
+    const result = await pollQualityGate({ ...baseOptions, fetchImpl });
+    expect(result.status).toBe("ERROR_HTTP");
+    expect(result.reasons[0]).toContain("HTTP 404");
+    expect(result.reasons[0]).toContain("Project not found");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns ERROR_HTTP immediately on 4xx without error message when body has no errors", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({}), { status: 400, headers: { "content-type": "application/json" } })
+    );
+    const result = await pollQualityGate({ ...baseOptions, fetchImpl });
+    expect(result.status).toBe("ERROR_HTTP");
+    expect(result.reasons[0]).toContain("HTTP 400");
+    expect(result.reasons[0]).not.toContain(":");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns ERROR_HTTP immediately on 4xx when body is not JSON", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response("Bad Request", { status: 400, headers: { "content-type": "text/plain" } })
+    );
+    const result = await pollQualityGate({ ...baseOptions, fetchImpl });
+    expect(result.status).toBe("ERROR_HTTP");
+    expect(result.reasons[0]).toContain("HTTP 400");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries on 429 and eventually times out with last error", async () => {
+    let callCount = 0;
+    const fetchImpl = vi.fn().mockImplementation(() => {
+      callCount++;
+      return new Response("Too Many Requests", { status: 429 });
+    });
+    const now = { value: Date.now() };
+    const sleep = vi.fn().mockImplementation(async () => { now.value += 100; });
+    const result = await pollQualityGate({ ...baseOptions, fetchImpl, now: () => now.value, sleep, timeoutMs: 500 });
+    expect(result.status).toBe("TIMEOUT");
+    // lastError is set to the HTTP status, not the response body
+    expect(result.reasons[0]).toContain("HTTP 429");
+    expect(callCount).toBeGreaterThan(1);
+  });
+
+  it("retries on 5xx and eventually times out with last error", async () => {
+    let callCount = 0;
+    const fetchImpl = vi.fn().mockImplementation(() => {
+      callCount++;
+      return new Response("Server Error", { status: 503 });
+    });
+    const now = { value: Date.now() };
+    const sleep = vi.fn().mockImplementation(async () => { now.value += 100; });
+    const result = await pollQualityGate({ ...baseOptions, fetchImpl, now: () => now.value, sleep, timeoutMs: 500 });
+    expect(result.status).toBe("TIMEOUT");
+    // lastError is set to the HTTP status, not the response body
+    expect(result.reasons[0]).toContain("HTTP 503");
+    expect(callCount).toBeGreaterThan(1);
+  });
+
+  it("returns SUCCESS when PENDING then OK", async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ projectStatus: { status: "PENDING", conditions: [] } }), { status: 200, headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ projectStatus: { status: "OK", conditions: [] } }), { status: 200, headers: { "content-type": "application/json" } }));
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const result = await pollQualityGate({ ...baseOptions, fetchImpl, sleep, pollIntervalMs: 10, timeoutMs: 5000 });
+    expect(result.status).toBe("OK");
+    expect(result.projectStatus).toBe("OK");
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns FAILED when status is FAILED", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ projectStatus: { status: "FAILED", conditions: [] } }), { status: 200, headers: { "content-type": "application/json" } })
+    );
+    const result = await pollQualityGate({ ...baseOptions, fetchImpl });
+    expect(result.status).toBe("FAILED");
+    expect(result.projectStatus).toBe("FAILED");
+  });
+
+  it("returns CANCELED when status is CANCELED", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ projectStatus: { status: "CANCELED", conditions: [] } }), { status: 200, headers: { "content-type": "application/json" } })
+    );
+    const result = await pollQualityGate({ ...baseOptions, fetchImpl });
+    expect(result.status).toBe("CANCELED");
+    expect(result.projectStatus).toBe("CANCELED");
+  });
+
+  it("returns the unknown status as-is (not ERROR_HTTP)", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ projectStatus: { status: "WEIRD_STATUS", conditions: [] } }), { status: 200, headers: { "content-type": "application/json" } })
+    );
+    const result = await pollQualityGate({ ...baseOptions, fetchImpl });
+    // The code returns the actual status string, not ERROR_HTTP
+    expect(result.status).toBe("WEIRD_STATUS");
+    expect(result.reasons[0]).toContain("SonarQube returned an invalid quality gate status");
+  });
+
+  it("retries when fetch throws", async () => {
+    const fetchImpl = vi.fn()
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ projectStatus: { status: "OK", conditions: [] } }), { status: 200, headers: { "content-type": "application/json" } }));
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const result = await pollQualityGate({ ...baseOptions, fetchImpl, sleep, pollIntervalMs: 10, timeoutMs: 5000 });
+    expect(result.status).toBe("OK");
+    expect(result.projectStatus).toBe("OK");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+});
+
+// -- runScannerCommand ---------------------------------------------------------
+
+describe("runScannerCommand", () => {
+  const baseOptions: ScannerCommandOptions = {
+    cwd: "/tmp",
+    env: {},
+    inheritEnv: false,
+    shell: false,
+  };
+
+  it("resolves with exitCode null when executable is missing (ENOENT)", async () => {
+    const result = await runScannerCommand("nonexistent-scanner-that-does-not-exist-12345", ["-X"], baseOptions);
+    expect(result.exitCode).toBeNull();
+    // stderr may be empty but exitCode should be null (not throwing)
+  });
+
+  it("resolves with non-zero exitCode when scanner fails", async () => {
+    // Use a command that fails reliably
+    const result = await runScannerCommand("sh", ["-c", "exit 42"], baseOptions);
+    expect(result.exitCode).toBe(42);
+  });
+
+  it("resolves with exitCode 0 when command succeeds", async () => {
+    const result = await runScannerCommand("sh", ["-c", "echo hello"], baseOptions);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("hello");
   });
 });

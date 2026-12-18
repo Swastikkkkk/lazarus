@@ -228,6 +228,226 @@ describe("runNurseAgent", () => {
     expect(result.note.notes[0]).toBe("x-y");
     expect(result.note.nextNight[0]).toBe("p-q-r");
   });
+
+  it("handles reply content as a plain string", async () => {
+    const stringRunner = vi.fn().mockResolvedValue({
+      content: JSON.stringify(VALID_NOTE),
+      traceId: "trace-string",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: stringRunner });
+    expect(result.path).toBe("agent");
+    expect(result.note.headline).toBe(VALID_NOTE.headline);
+  });
+
+  it("handles reply content as an array of text parts, ignoring non-text parts", async () => {
+    const partsRunner = vi.fn().mockResolvedValue({
+      content: [
+        { text: JSON.stringify(VALID_NOTE) },
+        { type: "other", data: 123 },
+        { text: "extra" },
+      ],
+      traceId: "trace-parts",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: partsRunner });
+    expect(result.path).toBe("agent");
+    expect(result.note.headline).toBe(VALID_NOTE.headline);
+  });
+
+  it("handles reply content as undefined (falls back to empty string)", async () => {
+    const undefinedRunner = vi.fn().mockResolvedValue({
+      content: undefined,
+      traceId: "trace-undefined",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: undefinedRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("model output was not valid JSON");
+  });
+
+  it("parses a fenced JSON reply that never closes", async () => {
+    const neverCloseRunner = vi.fn().mockResolvedValue({
+      content: "```json\n" + JSON.stringify(VALID_NOTE),
+      traceId: "trace-never-close",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: neverCloseRunner });
+    expect(result.path).toBe("agent");
+    expect(result.note.headline).toBe(VALID_NOTE.headline);
+  });
+
+  it("falls back when fence has no newline after it", async () => {
+    const noNewlineRunner = vi.fn().mockResolvedValue({
+      content: "```json" + JSON.stringify(VALID_NOTE),
+      traceId: "trace-no-newline",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: noNewlineRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("model output was not valid JSON");
+  });
+
+  it("parses prose around a single {...} object", async () => {
+    const proseRunner = vi.fn().mockResolvedValue({
+      content: "Here is the note: {\"headline\":\"test\",\"notes\":[],\"nextNight\":[]} and that's it",
+      traceId: "trace-prose",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: proseRunner });
+    expect(result.path).toBe("agent");
+    expect(result.note.headline).toBe("test");
+  });
+
+  it("falls back when prose has no braces", async () => {
+    const noBracesRunner = vi.fn().mockResolvedValue({
+      content: "This is just plain text with no JSON",
+      traceId: "trace-no-braces",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: noBracesRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("model output was not valid JSON");
+  });
+
+  it("falls back when fenced body is not valid JSON", async () => {
+    const invalidJsonRunner = vi.fn().mockResolvedValue({
+      content: "```json\nnot valid json\n```",
+      traceId: "trace-invalid-json",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: invalidJsonRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toBe("model output was not valid JSON");
+  });
+
+  it("falls back when note is not an object (array)", async () => {
+    const arrayRunner = vi.fn().mockResolvedValue({
+      content: JSON.stringify([]),
+      traceId: "trace-array",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: arrayRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toBe("note is not an object");
+  });
+
+  it("falls back when note is null", async () => {
+    const nullRunner = vi.fn().mockResolvedValue({
+      content: JSON.stringify(null),
+      traceId: "trace-null",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: nullRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toBe("note is not an object");
+  });
+
+  it("falls back when headline is missing", async () => {
+    const noHeadlineRunner = vi.fn().mockResolvedValue({
+      content: JSON.stringify({ notes: [], nextNight: [] }),
+      traceId: "trace-no-headline",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: noHeadlineRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("headline missing or exceeds 140 characters");
+  });
+
+  it("falls back when headline exceeds 140 characters", async () => {
+    const longHeadline = "a".repeat(141);
+    const note: NurseNote = { headline: longHeadline, notes: [], nextNight: [] };
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner(note) });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("headline missing or exceeds 140 characters");
+  });
+
+  it("falls back when notes is not an array", async () => {
+    const notArrayRunner = vi.fn().mockResolvedValue({
+      content: JSON.stringify({ headline: "test", notes: "not an array", nextNight: [] }),
+      traceId: "trace-notes-not-array",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: notArrayRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("notes must be an array of at most 5 items");
+  });
+
+  it("falls back when notes has more than 5 items", async () => {
+    const note: NurseNote = { headline: "ok", notes: ["1", "2", "3", "4", "5", "6"], nextNight: [] };
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner(note) });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("notes must be an array of at most 5 items");
+  });
+
+  it("falls back when a note exceeds 200 characters", async () => {
+    const longNote = "a".repeat(201);
+    const note: NurseNote = { headline: "ok", notes: [longNote], nextNight: [] };
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner(note) });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("each note must be a string of at most 200 characters");
+  });
+
+  it("falls back when a note is not a string", async () => {
+    const notStringRunner = vi.fn().mockResolvedValue({
+      content: JSON.stringify({ headline: "test", notes: [123], nextNight: [] }),
+      traceId: "trace-note-not-string",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: notStringRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("each note must be a string of at most 200 characters");
+  });
+
+  it("falls back when nextNight is not an array", async () => {
+    const notArrayRunner = vi.fn().mockResolvedValue({
+      content: JSON.stringify({ headline: "test", notes: [], nextNight: "not an array" }),
+      traceId: "trace-nextnight-not-array",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: notArrayRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("nextNight must be an array of at most 3 items");
+  });
+
+  it("falls back when nextNight has more than 3 items", async () => {
+    const note: NurseNote = { headline: "ok", notes: [], nextNight: ["1", "2", "3", "4"] };
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner(note) });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("nextNight must be an array of at most 3 items");
+  });
+
+  it("falls back when a nextNight item exceeds 160 characters", async () => {
+    const longItem = "a".repeat(161);
+    const note: NurseNote = { headline: "ok", notes: [], nextNight: [longItem] };
+    const result = await runNurseAgent(MODEL, { runAgent: fakeRunner(note) });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("each nextNight item must be a string of at most 160 characters");
+  });
+
+  it("falls back when a nextNight item is not a string", async () => {
+    const notStringRunner = vi.fn().mockResolvedValue({
+      content: JSON.stringify({ headline: "test", notes: [], nextNight: [123] }),
+      traceId: "trace-nextnight-not-string",
+    }) as unknown as OmegaAgentRunner;
+    const result = await runNurseAgent(MODEL, { runAgent: notStringRunner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain("each nextNight item must be a string of at most 160 characters");
+  });
+
+  it("falls back when unknown job id is mentioned in any field", async () => {
+    const badNote: NurseNote = {
+      headline: "Night closed with J99",
+      notes: ["J99 failed"],
+      nextNight: ["Fix J99"],
+    };
+    const runner = fakeRunner(badNote);
+    const result = await runNurseAgent(MODEL, { runAgent: runner });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toContain('unknown job id "J99"');
+  });
+
+  it("falls back when NVIDIA_API_KEY is not set", async () => {
+    delete process.env.NVIDIA_API_KEY;
+    const result = await runNurseAgent(MODEL, {});
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toBe("NVIDIA_API_KEY is not set");
+  });
+
+  it("falls back when omega runner factory throws", async () => {
+    delete process.env.NVIDIA_API_KEY;
+    // Even with a mock fetch, the runner factory throws because there's no API key
+    const throwingFetch = vi.fn();
+    const result = await runNurseAgent(MODEL, { fetch: throwingFetch as typeof fetch });
+    expect(result.path).toBe("fallback");
+    expect(result.reason).toBe("NVIDIA_API_KEY is not set");
+  });
 });
 
 describe("buildFallbackNote", () => {
