@@ -129,11 +129,21 @@ export function buildSonarScannerArgs(options: {
   lcovReportPath?: string;
   /** Optional project version for main mode; when set alongside a non-empty branch, both branch.name and projectVersion are used. */
   projectVersion?: string;
+  /** Optional sonar.sources value. When set and not blank after trim, adds -Dsonar.sources=<value>. */
+  sources?: string;
+  /** Optional sonar.tests value. When set and not blank after trim, adds -Dsonar.tests=<value>. */
+  tests?: string;
 }): string[] {
   const args = [
     `-Dsonar.projectKey=${options.projectKey}`,
     `-Dsonar.organization=${options.organization}`,
   ];
+  if (options.sources !== undefined && options.sources.trim() !== "") {
+    args.push(`-Dsonar.sources=${options.sources}`);
+  }
+  if (options.tests !== undefined && options.tests.trim() !== "") {
+    args.push(`-Dsonar.tests=${options.tests}`);
+  }
   if (options.projectVersion !== undefined && options.projectVersion.trim() !== "") {
     args.push(`-Dsonar.projectVersion=${options.projectVersion}`);
   }
@@ -200,6 +210,9 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
 
   const coverageExclusions = await readCoverageExclusions(worktreePath);
   const lcovReportPath = await findLcovReport(worktreePath);
+  // Read optional sonar.sources and sonar.tests from env (trimmed, blank means unset)
+  const sonarSources = env.LAZARUS_SONAR_SOURCES?.trim();
+  const sonarTests = env.LAZARUS_SONAR_TESTS?.trim();
   // In main mode, use the patient's main branch (TARGET_BRANCH, default "main") for sonar.branch.name
   // alongside projectVersion. In branch mode, use the job branch.
   const scannerBranch = gateMode === "main" ? (env.TARGET_BRANCH?.trim() || "main") : branch;
@@ -210,6 +223,8 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     projectVersion,
     ...(coverageExclusions === undefined ? {} : { coverageExclusions }),
     ...(lcovReportPath === undefined ? {} : { lcovReportPath }),
+    ...(sonarSources === undefined || sonarSources === "" ? {} : { sources: sonarSources }),
+    ...(sonarTests === undefined || sonarTests === "" ? {} : { tests: sonarTests }),
   });
   const runner = options.runner ?? runScannerCommand;
   let scanner: CommandOutcome;
@@ -450,6 +465,9 @@ async function runRestoreScan(options: RestoreScanOptions): Promise<RestoreScanR
   // In main mode, use the patient's main branch (TARGET_BRANCH, default "main") for sonar.branch.name
   // alongside projectVersion.
   const scannerBranch = env.TARGET_BRANCH?.trim() || "main";
+  // Read optional sonar.sources and sonar.tests from env (trimmed, blank means unset)
+  const sonarSources = env.LAZARUS_SONAR_SOURCES?.trim();
+  const sonarTests = env.LAZARUS_SONAR_TESTS?.trim();
   const args = buildSonarScannerArgs({
     projectKey,
     organization,
@@ -457,6 +475,8 @@ async function runRestoreScan(options: RestoreScanOptions): Promise<RestoreScanR
     projectVersion,
     coverageExclusions,
     lcovReportPath,
+    ...(sonarSources === undefined || sonarSources === "" ? {} : { sources: sonarSources }),
+    ...(sonarTests === undefined || sonarTests === "" ? {} : { tests: sonarTests }),
   });
 
   let scanner: CommandOutcome;

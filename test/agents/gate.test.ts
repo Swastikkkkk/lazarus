@@ -260,6 +260,68 @@ describe("buildSonarScannerArgs", () => {
   });
 });
 
+// -- buildSonarScannerArgs sources and tests ---------------------------------
+
+describe("buildSonarScannerArgs sources and tests", () => {
+  it("includes both sources and tests when both are set", () => {
+    const args = buildSonarScannerArgs({
+      projectKey: "test-org_request",
+      organization: "test-org",
+      branch: "lazarus/job-J01",
+      sources: "index.js,request.js,lib",
+      tests: "tests",
+    });
+    expect(args).toContain("-Dsonar.sources=index.js,request.js,lib");
+    expect(args).toContain("-Dsonar.tests=tests");
+    // They should appear right after organization arg
+    const sourcesIdx = args.findIndex((a) => a.startsWith("-Dsonar.sources="));
+    const testsIdx = args.findIndex((a) => a.startsWith("-Dsonar.tests="));
+    const orgIdx = args.findIndex((a) => a.startsWith("-Dsonar.organization="));
+    expect(sourcesIdx).toBe(orgIdx + 1);
+    expect(testsIdx).toBe(orgIdx + 2);
+  });
+
+  it("omits sources and tests when both are blank", () => {
+    const args = buildSonarScannerArgs({
+      projectKey: "test-org_request",
+      organization: "test-org",
+      branch: "lazarus/job-J01",
+      sources: "  ",
+      tests: "  ",
+    });
+    expect(args.some((a) => a.startsWith("-Dsonar.sources="))).toBe(false);
+    expect(args.some((a) => a.startsWith("-Dsonar.tests="))).toBe(false);
+    // Result should equal the base args without sources/tests
+    expect(args).toEqual([
+      "-Dsonar.projectKey=test-org_request",
+      "-Dsonar.organization=test-org",
+      "-Dsonar.branch.name=lazarus/job-J01",
+    ]);
+  });
+
+  it("omits sources when undefined but includes tests when set", () => {
+    const args = buildSonarScannerArgs({
+      projectKey: "test-org_request",
+      organization: "test-org",
+      branch: "lazarus/job-J01",
+      tests: "tests",
+    });
+    expect(args.some((a) => a.startsWith("-Dsonar.sources="))).toBe(false);
+    expect(args).toContain("-Dsonar.tests=tests");
+  });
+
+  it("includes sources when set but omits tests when undefined", () => {
+    const args = buildSonarScannerArgs({
+      projectKey: "test-org_request",
+      organization: "test-org",
+      branch: "lazarus/job-J01",
+      sources: "index.js,request.js,lib",
+    });
+    expect(args).toContain("-Dsonar.sources=index.js,request.js,lib");
+    expect(args.some((a) => a.startsWith("-Dsonar.tests="))).toBe(false);
+  });
+});
+
 // -- redact ------------------------------------------------------------------
 
 describe("redact", () => {
@@ -1480,6 +1542,81 @@ describe("runGate main mode", () => {
     expect(scannerCall.args.some((a) => a.startsWith("-Dsonar.projectVersion="))).toBe(false);
   });
 
+  it("runGate with LAZARUS_SONAR_SOURCES and LAZARUS_SONAR_TESTS passes both args", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_SOURCES: "index.js,request.js,lib", LAZARUS_SONAR_TESTS: "tests" },
+      runner: scanner.runner,
+      fetchImpl,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(result.passed).toBe(true);
+    const scannerCall = scanner.calls[0]!;
+    expect(scannerCall.args).toContain("-Dsonar.sources=index.js,request.js,lib");
+    expect(scannerCall.args).toContain("-Dsonar.tests=tests");
+    // They should appear right after organization arg
+    const sourcesIdx = scannerCall.args.findIndex((a) => a.startsWith("-Dsonar.sources="));
+    const testsIdx = scannerCall.args.findIndex((a) => a.startsWith("-Dsonar.tests="));
+    const orgIdx = scannerCall.args.findIndex((a) => a.startsWith("-Dsonar.organization="));
+    expect(sourcesIdx).toBe(orgIdx + 1);
+    expect(testsIdx).toBe(orgIdx + 2);
+  });
+
+  it("runGate without LAZARUS_SONAR_SOURCES and LAZARUS_SONAR_TESTS passes neither arg", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(result.passed).toBe(true);
+    const scannerCall = scanner.calls[0]!;
+    expect(scannerCall.args.some((a) => a.startsWith("-Dsonar.sources="))).toBe(false);
+    expect(scannerCall.args.some((a) => a.startsWith("-Dsonar.tests="))).toBe(false);
+  });
+
+  it("runGate with blank LAZARUS_SONAR_SOURCES and LAZARUS_SONAR_TESTS passes neither arg", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_SOURCES: "  ", LAZARUS_SONAR_TESTS: "  " },
+      runner: scanner.runner,
+      fetchImpl,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+    });
+
+    expect(result.passed).toBe(true);
+    const scannerCall = scanner.calls[0]!;
+    expect(scannerCall.args.some((a) => a.startsWith("-Dsonar.sources="))).toBe(false);
+    expect(scannerCall.args.some((a) => a.startsWith("-Dsonar.tests="))).toBe(false);
+  });
+
   it("main mode includes sonar.branch.name=TARGET_BRANCH and projectVersion", async () => {
     await writeWorktree();
     const scanner = fakeScanner({
@@ -1622,6 +1759,66 @@ describe("runGate main mode", () => {
     // Two scanner calls: initial + restore
     expect(scanner.calls).toHaveLength(2);
     const restoreCall = scanner.calls[1]!;
+    expect(restoreCall.cwd).toBe(targetPath);
+    expect(restoreCall.args).toContain("-Dsonar.projectVersion=run-J01-restore");
+    expect(restoreCall.args).toContain("-Dsonar.branch.name=main");
+
+    // gate.restored logged with ok true
+    await logger.flush();
+    const events = await readEvents(logger);
+    const restoredEvents = events.filter((e) => e.event === "gate.restored");
+    expect(restoredEvents).toHaveLength(1);
+    expect(restoredEvents[0]!.detail).toMatchObject({ ok: true, reason: "" });
+  });
+
+  it("main mode, restore scan with LAZARUS_SONAR_SOURCES and LAZARUS_SONAR_TESTS passes both args", async () => {
+    await writeWorktree();
+    const targetPath = path.join(workspaceDir(), "target");
+    await fs.mkdir(path.join(targetPath, ".scannerwork"), { recursive: true });
+    await fs.writeFile(path.join(targetPath, ".scannerwork", "report-task.txt"), "ceTaskId=RESTORE123\n", "utf8");
+
+    const scanner = fakeScanner({
+      stdout: "ANALYSIS SUCCESSFUL, you can browse https://sonarcloud.io/dashboard?id=test-org_request\n",
+    });
+    const { fetchImpl, calls } = fakeFetch(
+      // Initial quality gate poll (branch-based, no report-task.txt in worktree)
+      () => gateResponse("ERROR", [{ status: "ERROR", metricKey: "new_coverage", error: "Coverage low" }]),
+      // CE task poll for restore scan - PENDING
+      () => new Response(JSON.stringify({ task: { status: "PENDING" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // CE task poll for restore scan - SUCCESS
+      () => new Response(JSON.stringify({ task: { status: "SUCCESS", analysisId: "ANALYSIS_RESTORE" } }), { status: 200, headers: { "content-type": "application/json" } }),
+      // Quality gate poll for restore scan
+      () => gateResponse("OK", OK_CONDITIONS)
+    );
+    const logger = openLogger();
+    const sleeps: number[] = [];
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main", LAZARUS_SONAR_SOURCES: "index.js,request.js,lib", LAZARUS_SONAR_TESTS: "tests" },
+      runner: scanner.runner,
+      fetchImpl,
+      logger,
+      checkpoints: await openCheckpoints(),
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+
+    // Original gate result stays failed
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("ERROR");
+    expect(result.mode).toBe("main");
+
+    // Two scanner calls: initial + restore
+    expect(scanner.calls).toHaveLength(2);
+    const initialCall = scanner.calls[0]!;
+    const restoreCall = scanner.calls[1]!;
+    
+    // Both initial and restore calls should have sources and tests args
+    expect(initialCall.args).toContain("-Dsonar.sources=index.js,request.js,lib");
+    expect(initialCall.args).toContain("-Dsonar.tests=tests");
+    expect(restoreCall.args).toContain("-Dsonar.sources=index.js,request.js,lib");
+    expect(restoreCall.args).toContain("-Dsonar.tests=tests");
     expect(restoreCall.cwd).toBe(targetPath);
     expect(restoreCall.args).toContain("-Dsonar.projectVersion=run-J01-restore");
     expect(restoreCall.args).toContain("-Dsonar.branch.name=main");
