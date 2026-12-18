@@ -34,6 +34,8 @@ import {
   type SurgeonResult,
 } from "./agents/surgeon.js";
 import { verifyJob, type VerificationResult, type VerifierOptions } from "./agents/verifier.js";
+import { checkDoneCondition, type DoneConditionContext } from "./agents/verifier.js";
+import { patientInstallCommand, runCommand, fileExists } from "./agents/triage.js";
 import {
   mergeJob,
   MERGE_AGENT,
@@ -65,6 +67,7 @@ export interface NightSummary {
   jobsMerged: number;
   jobsNeedsHuman: number;
   jobsSkipped: number;
+  jobsAlreadyDone: number;
   runStamp: string;
 }
 
@@ -85,7 +88,7 @@ export interface NightOptions {
   steps?: Partial<NightSteps>;
 }
 
-type StoredJobStatus = "running" | "retry" | "merged" | "needs_human" | "skipped";
+type StoredJobStatus = "running" | "retry" | "merged" | "needs_human" | "skipped" | "already_done";
 
 interface StoredJobState {
   status: StoredJobStatus;
@@ -292,11 +295,84 @@ async function planOnce(context: NightContext, vitals: PatientVitals): Promise<P
   return plan;
 }
 
+/**
+ * Checks if a job's done condition is already satisfied in the patient checkout.
+ * Returns true if the condition passes (job is already done), false if it fails
+ * or errors (job needs to run), and throws only on unexpected errors.
+ */
+async function preCheckJob(job: Job, context: NightContext): Promise<boolean> {
+  const condition = job.doneCondition.trim();
+  const isAuditCondition = condition.startsWith("npm audit reports no advisories for");
+  const isOutdatedCondition = condition.startsWith("npm outdated no longer lists");
+  if (!isAuditCondition && !isOutdatedCondition) {
+    return false; // Not a pre-checkable condition
+  }
+
+  const worktreePath = context.patientPath;
+
+  // Run the patient install command in the patient checkout
+  const hasLockfile = await fileExists(path.join(worktreePath, "package-lock.json"));
+  const installCmd = patientInstallCommand(context.env, hasLockfile);
+  const installOutcome = await runCommand(installCmd.file, installCmd.args, worktreePath);
+  if (installOutcome.exitCode !== 0) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.install_failed",
+      job: job.id,
+      detail: { condition, exitCode: installOutcome.exitCode },
+    });
+    return false; // Install failed, run the job
+  }
+
+  // Build a minimal DoneConditionContext for checkDoneCondition
+  const doneConditionContext: DoneConditionContext = {
+    build: { command: null, exitCode: null, ok: true },
+    tests: { command: "npm test", exitCode: 0, passed: 0, failed: 0, coverage: null },
+    worktreePath,
+    runner: runCommand,
+    env: context.env,
+  };
+
+  try {
+    const result = await checkDoneCondition(job, doneConditionContext);
+    if (result.passed) {
+      await context.logger.log({
+        agent: NIGHT_AGENT,
+        event: "job.already_done",
+        job: job.id,
+        detail: { condition },
+      });
+      return true;
+    }
+  } catch (error) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.error",
+      job: job.id,
+      detail: { condition, error: error instanceof Error ? error.message : String(error) },
+    });
+    return false; // Error during check, run the job
+  }
+
+  return false; // Condition not met
+}
+
 async function runPlannedJob(
   job: Job,
   saved: StoredJobState | undefined,
   context: NightContext,
 ): Promise<void> {
+  // Pre-check for audit/outdated jobs: if the condition is already satisfied in the
+  // patient checkout (which has all previously merged jobs), skip the Surgeon.
+  if (saved === undefined) {
+    const alreadyDone = await preCheckJob(job, context);
+    if (alreadyDone) {
+      const done: StoredJobState = { status: "already_done", attempt: 1, reasons: [] };
+      await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, done);
+      return;
+    }
+  }
+
   let attempt = saved?.status === "retry" ? saved.attempt + 1 : (saved?.attempt ?? 1);
   let reasons = saved?.reasons ?? [];
   if (saved === undefined) {
@@ -544,12 +620,15 @@ function countJobs(records: CheckpointRecord[], plan: Plan): Omit<NightSummary, 
   let jobsMerged = 0;
   let jobsNeedsHuman = 0;
   let jobsSkipped = 0;
+  let jobsAlreadyDone = 0;
   for (const job of plan.jobs) {
     const state = storedJobState(records, job.id);
     if (state?.status === "needs_human") {
       jobsNeedsHuman += 1;
     } else if (state?.status === "skipped") {
       jobsSkipped += 1;
+    } else if (state?.status === "already_done") {
+      jobsAlreadyDone += 1;
     } else if (state?.status === "merged" || isTerminal(records, job.id)) {
       jobsMerged += 1;
     }
@@ -559,6 +638,7 @@ function countJobs(records: CheckpointRecord[], plan: Plan): Omit<NightSummary, 
     jobsMerged,
     jobsNeedsHuman,
     jobsSkipped,
+    jobsAlreadyDone,
   };
 }
 

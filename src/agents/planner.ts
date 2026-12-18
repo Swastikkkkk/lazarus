@@ -96,7 +96,42 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
   }
 
   // security — one job per package carrying npm audit advisories, sorted.
-  for (const name of [...vitals.audit.packages].sort(compareStrings)) {
+  // Group transitive packages that share the same fixAvailable { name, version } into one job.
+  const securityPackages = [...vitals.audit.packages].sort(compareStrings);
+  const fixGroups = new Map<string, string[]>(); // key: "name@version", value: package names
+  const soloPackages: string[] = []; // packages without a shareable fix
+
+  for (const name of securityPackages) {
+    const detail = vitals.audit.details?.[name];
+    if (detail && !detail.isDirect && detail.fixAvailable && typeof detail.fixAvailable === "object") {
+      const key = `${detail.fixAvailable.name}@${detail.fixAvailable.version}`;
+      const existing = fixGroups.get(key);
+      if (existing !== undefined) {
+        existing.push(name);
+      } else {
+        fixGroups.set(key, [name]);
+      }
+    } else {
+      soloPackages.push(name);
+    }
+  }
+
+  // Emit grouped jobs first (they come before solo packages to keep the fix upgrade early)
+  for (const [key, packages] of fixGroups) {
+    const [fixName, fixVersion] = key.split("@");
+    const firstPkg = packages[0];
+    const listed = packages.slice(0, 5).join(", ");
+    const more = packages.length > 5 ? ` and ${packages.length - 5} more` : "";
+    const title = `Upgrade ${fixName} to ${fixVersion} in package.json, which clears ${listed}${more}`;
+    const doneCondition = `npm audit reports no advisories for ${firstPkg}`;
+    const promptNote = packages.length > 1
+      ? `This job also clears advisories for: ${packages.slice(1).join(", ")}`
+      : undefined;
+    seeds.push({ concern: "security", title, doneCondition, promptNote });
+  }
+
+  // Emit solo packages (direct deps, no fixAvailable, or fixAvailable not an object)
+  for (const name of soloPackages) {
     const detail = vitals.audit.details?.[name];
     let title: string;
     if (!detail) {
@@ -105,6 +140,7 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
     } else if (detail.isDirect) {
       title = `Upgrade ${name} to clear its npm audit advisories`;
     } else if (detail.fixAvailable && typeof detail.fixAvailable === "object") {
+      // This shouldn't happen since we grouped them, but fallback.
       title = `Upgrade ${detail.fixAvailable.name} to ${detail.fixAvailable.version} in package.json, which clears ${name}`;
     } else {
       title = `Add an npm overrides entry in package.json that pins ${name} to the lowest version that clears the advisories, then install`;
