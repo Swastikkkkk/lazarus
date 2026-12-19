@@ -176,6 +176,18 @@ function openLogger() {
   return new JsonlLogger({ runsDir: path.join(tmpDir, "runs"), now: FIXED_NOW });
 }
 
+function createMemoryLogger() {
+  const logs: LogEvent[] = [];
+  const logger = {
+    logs,
+    log: async (event: LogEvent) => {
+      logs.push(event);
+    },
+    flush: async () => {},
+  };
+  return logger;
+}
+
 // -- parseFailedTestNames ----------------------------------------------------
 
 describe("parseFailedTestNames", () => {
@@ -1990,6 +2002,227 @@ describe("verifyJob changed-file parsing", () => {
       env: { ...NIGHT_ENV, LAZARUS_ALLOWED_PATHS: "src/" },
     });
 
+    expect(result.status).toBe("passed");
+  });
+});
+
+// -- Policy check with merge-base -----------------------------------------------
+
+describe("verifyJob policy check with merge-base", () => {
+  it("passes when retry reverts bad first commit and only safe changes remain (J32 case)", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    // Simulate: base branch has a file with eslint-disable comment
+    // First commit: adds suppression on existing line + reformats files (bad)
+    // Second commit (HEAD): reverts all bad changes, only package.json version bump remains
+    // The merge-base with targetBranch should be the commit before first commit
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "merge-base" && args[1] === "HEAD" && args[2] === "main") {
+        return { exitCode: 0, stdout: "abc-base", stderr: "" };
+      }
+      // diff from base (abc-base) to HEAD: only package.json change
+      if (args[0] === "diff" && args[1] === "abc-base" && args[2] === "HEAD") {
+        return { exitCode: 0, stdout: "diff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -1,3 +1,3 @@\n {\n   \"version\": \"1.0.0\",\n-  \"version\": \"1.0.0\"\n+  \"version\": \"1.0.1\"\n }\n", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "abc-base" && args[3] === "HEAD") {
+        return { exitCode: 0, stdout: "M\tpackage.json", stderr: "" };
+      }
+      if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only" && args[3] === "abc-base") {
+        return { exitCode: 0, stdout: "package.json\nsrc/lib/oauth.js", stderr: "" };
+      }
+      if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
+        return { exitCode: 0, stdout: "chore: bump version", stderr: "" };
+      }
+      // Fallback for any unexpected calls
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+      targetBranch: "main",
+    });
+
+    expect(result.status).toBe("passed");
+    expect(result.policy.find((p) => p.rule === "no-suppression")?.ok).toBe(true);
+    expect(result.policy.find((p) => p.rule === "diff-budget")?.ok).toBe(true);
+  });
+
+  it("fails when net diff against base really adds an eslint-disable line", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    // The net diff from base adds a real eslint-disable line
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "merge-base" && args[1] === "HEAD" && args[2] === "main") {
+        return { exitCode: 0, stdout: "abc-base", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "abc-base" && args[2] === "HEAD") {
+        return { exitCode: 0, stdout: "+// eslint-disable-next-line no-unused-vars\n+export function foo(): number { return 1; }", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "abc-base" && args[3] === "HEAD") {
+        return { exitCode: 0, stdout: "M\tsrc/example.ts", stderr: "" };
+      }
+      if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only" && args[3] === "abc-base") {
+        return { exitCode: 0, stdout: "src/example.ts\npackage.json", stderr: "" };
+      }
+      if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
+        return { exitCode: 0, stdout: "feat: add foo", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+      targetBranch: "main",
+    });
+
+    expect(result.status).toBe("failed");
+    const suppressionRule = result.policy.find((p) => p.rule === "no-suppression");
+    expect(suppressionRule?.ok).toBe(false);
+    expect(suppressionRule?.detail).toContain("eslint-disable");
+  });
+
+  it("fails when net diff against base really adds a private key header", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "merge-base" && args[1] === "HEAD" && args[2] === "main") {
+        return { exitCode: 0, stdout: "abc-base", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "abc-base" && args[2] === "HEAD") {
+        return { exitCode: 0, stdout: "+-----BEGIN PRIVATE KEY-----\n+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQD...", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "abc-base" && args[3] === "HEAD") {
+        return { exitCode: 0, stdout: "A\ttest/fixtures/key.pem", stderr: "" };
+      }
+      if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only" && args[3] === "abc-base") {
+        return { exitCode: 0, stdout: "package.json", stderr: "" };
+      }
+      if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
+        return { exitCode: 0, stdout: "feat: add key", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+      targetBranch: "main",
+    });
+
+    expect(result.status).toBe("failed");
+    const secretRule = result.policy.find((p) => p.rule === "no-secrets");
+    expect(secretRule?.ok).toBe(false);
+    expect(secretRule?.detail).toContain("BEGIN PRIVATE KEY");
+  });
+
+  it("falls back to HEAD~1 when merge-base fails and logs verifier.policy_base_fallback", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    let mergeBaseCalled = false;
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "merge-base" && args[1] === "HEAD" && args[2] === "main") {
+        mergeBaseCalled = true;
+        return { exitCode: 128, stdout: "", stderr: "fatal: unrelated histories" };
+      }
+      // Should fall back to HEAD~1
+      if (args[0] === "diff" && args[1] === "HEAD~1" && args[2] === "HEAD") {
+        return { exitCode: 0, stdout: "+export function foo(): number { return 1; }", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "HEAD~1" && args[3] === "HEAD") {
+        return { exitCode: 0, stdout: "M\tsrc/example.ts", stderr: "" };
+      }
+      if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only" && args[3] === "HEAD~1") {
+        return { exitCode: 0, stdout: "src/example.ts\npackage.json", stderr: "" };
+      }
+      if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
+        return { exitCode: 0, stdout: "feat: add foo", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = createMemoryLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+      targetBranch: "main",
+    });
+
+    expect(mergeBaseCalled).toBe(true);
+    expect(result.status).toBe("passed");
+    // The fallback should be logged - check logger was called with verifier.policy_base_fallback
+    const logs = logger.logs;
+    const fallbackLog = logs.find((l) => l.event === "verifier.policy_base_fallback");
+    expect(fallbackLog).toBeDefined();
+    expect(fallbackLog?.detail?.reason).toContain("merge-base");
+  });
+
+  it("falls back to HEAD~1 when targetBranch is not provided", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    let mergeBaseCalled = false;
+    const gitRunner = async (args: readonly string[]) => {
+      if (args[0] === "merge-base") {
+        mergeBaseCalled = true;
+        return { exitCode: 0, stdout: "abc-base", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "HEAD~1" && args[2] === "HEAD") {
+        return { exitCode: 0, stdout: "+export function foo(): number { return 1; }", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-status" && args[2] === "HEAD~1" && args[3] === "HEAD") {
+        return { exitCode: 0, stdout: "M\tsrc/example.ts", stderr: "" };
+      }
+      if (args[0] === "ls-tree" && args[1] === "-r" && args[2] === "--name-only" && args[3] === "HEAD~1") {
+        return { exitCode: 0, stdout: "src/example.ts\npackage.json", stderr: "" };
+      }
+      if (args[0] === "log" && args[1] === "-1" && args[2] === "--pretty=%B") {
+        return { exitCode: 0, stdout: "feat: add foo", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+      // targetBranch not provided
+    });
+
+    expect(mergeBaseCalled).toBe(false);
     expect(result.status).toBe("passed");
   });
 });

@@ -145,7 +145,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
 
   // Run codegen policy check before build
   const gitRunner = options.gitRunner ?? runGitCommand;
-  const policyResult = await runCodegenPolicyCheck(job, commitSha, worktreePath, env, gitRunner, logger, checkpoints, checkpointStep);
+  const policyResult = await runCodegenPolicyCheck(job, commitSha, worktreePath, env, gitRunner, logger, checkpoints, checkpointStep, options.targetBranch);
   const policyResults = policyResult.policyResults;
   if (!policyResult.passed) {
     return policyResult.result;
@@ -525,9 +525,29 @@ async function runCodegenPolicyCheck(
   logger: JsonlLogger | undefined,
   checkpoints: CheckpointStore | undefined,
   checkpointStep: string,
+  targetBranch?: string,
 ): Promise<{ passed: boolean; result: VerificationResult; policyResults: PolicyResult }> {
-  // Get the diff between the job branch and the target branch
-  const diffOutcome = await gitRunner(["diff", "HEAD~1", "HEAD"], worktreePath);
+  // Determine the base commit: prefer merge-base with targetBranch, fall back to HEAD~1
+  let baseRef = "HEAD~1";
+  let usedFallback = false;
+  let fallbackReason = "";
+  if (targetBranch !== undefined) {
+    const mergeBaseOutcome = await gitRunner(["merge-base", "HEAD", targetBranch], worktreePath);
+    if (mergeBaseOutcome.exitCode === 0 && mergeBaseOutcome.stdout.trim() !== "") {
+      baseRef = mergeBaseOutcome.stdout.trim();
+    } else {
+      usedFallback = true;
+      fallbackReason = mergeBaseOutcome.exitCode !== 0 ? `merge-base exited ${mergeBaseOutcome.exitCode}: ${mergeBaseOutcome.stderr.trim()}` : "merge-base returned empty";
+      await logger?.log({
+        agent: VERIFIER_AGENT,
+        event: "verifier.policy_base_fallback",
+        job: job.id,
+        detail: { reason: fallbackReason },
+      });
+    }
+  }
+  // Get the diff between the job branch and the base
+  const diffOutcome = await gitRunner(["diff", baseRef, "HEAD"], worktreePath);
   if (diffOutcome.exitCode !== 0) {
     const emptyPolicy: PolicyResult = [
         { rule: "allowed-paths", ok: false, detail: "git diff failed" },
@@ -559,11 +579,11 @@ async function runCodegenPolicyCheck(
   const diff = diffOutcome.stdout;
 
   // Get changed files with status
-  const nameStatusOutcome = await gitRunner(["diff", "--name-status", "HEAD~1", "HEAD"], worktreePath);
+  const nameStatusOutcome = await gitRunner(["diff", "--name-status", baseRef, "HEAD"], worktreePath);
   const changedFiles = parseNameStatus(nameStatusOutcome.stdout);
-	  
-	  // Files tracked in the patient at the job's base commit; the policy judges changes against this list.
-	  const lsTreeOutcome = await gitRunner(["ls-tree", "-r", "--name-only", "HEAD~1"], worktreePath);
+
+  // Files tracked in the patient at the job's base commit; the policy judges changes against this list.
+  const lsTreeOutcome = await gitRunner(["ls-tree", "-r", "--name-only", baseRef], worktreePath);
 	  if (lsTreeOutcome.exitCode !== 0) {
 	    return failedPolicyCheck(job, commitSha, "git ls-tree failed");
 	  }
