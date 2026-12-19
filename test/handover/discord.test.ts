@@ -155,6 +155,100 @@ describe("trimEmbedText (internal)", () => {
     expect(msg.embeds[0].description).toBe("Short");
   });
 
+  it("trims long title to 256 chars when total > 6000", () => {
+    const model = makeModel({
+      patientName: "a".repeat(300),
+    });
+    const msg = buildDiscordMessage(model);
+    expect(msg.embeds[0].title?.length).toBeLessThanOrEqual(256);
+    expect(msg.embeds[0].title?.endsWith("…")).toBe(true);
+  });
+
+  it("trims long description to 4096 chars when total > 6000", () => {
+    const model = makeModel();
+    const msg = buildDiscordMessage(model, { headline: "x".repeat(5000) });
+    expect(msg.embeds[0].description?.length).toBeLessThanOrEqual(4096);
+    expect(msg.embeds[0].description?.endsWith("…")).toBe(true);
+  });
+
+  it("trims field name to 256 and value to 1024 when total > 6000", () => {
+    const model = makeModel({
+      doctor: ["x".repeat(2000)],
+    });
+    const msg = buildDiscordMessage(model);
+    const needsYou = msg.embeds[0].fields?.find((f) => f.name === "Needs you");
+    expect(needsYou?.value.length).toBeLessThanOrEqual(1024);
+    expect(needsYou?.value.endsWith("…")).toBe(true);
+  });
+
+  it("trims total embed text to 6000 chars with many long fields", () => {
+    const model = makeModel({
+      treatments: Array.from({ length: 5 }, (_, i) => (
+        { jobId: `job-${i}`, title: "x".repeat(500), commitMessage: "", commitSha: "sha", commitLink: `https://github.com/commit/${i}`, sessionId: null, sessionLink: null, gateStatus: null, gateLink: null, gateConditions: [], traceIds: [] }
+      )),
+      complications: [],
+      doctor: ["y".repeat(1000), "z".repeat(1000)],
+    });
+    const msg = buildDiscordMessage(model);
+    const embed = msg.embeds[0];
+    let total = (embed.title?.length ?? 0) + (embed.description?.length ?? 0);
+    for (const field of embed.fields ?? []) {
+      total += field.name.length + field.value.length;
+    }
+    expect(total).toBeLessThanOrEqual(6000);
+  });
+
+  it("stops trimming fields when total reaches 6000", () => {
+    const model = makeModel({
+      treatments: Array.from({ length: 20 }, (_, i) => (
+        { jobId: `job-${i}`, title: "x".repeat(400), commitMessage: "", commitSha: "sha", commitLink: `https://github.com/commit/${i}`, sessionId: null, sessionLink: null, gateStatus: null, gateLink: null, gateConditions: [], traceIds: [] }
+      )),
+      complications: [],
+      doctor: [],
+    });
+    const msg = buildDiscordMessage(model);
+    const embed = msg.embeds[0];
+    let total = (embed.title?.length ?? 0) + (embed.description?.length ?? 0);
+    for (const field of embed.fields ?? []) {
+      total += field.name.length + field.value.length;
+    }
+    expect(total).toBeLessThanOrEqual(6000);
+  });
+
+  it("trims a long field value to fit remaining room at 6000 limit", () => {
+    const model = makeModel({
+      treatments: [
+        { jobId: "job-0", title: "x".repeat(100), commitMessage: "", commitSha: "sha", commitLink: "https://github.com/commit/0", sessionId: null, sessionLink: null, gateStatus: null, gateLink: null, gateConditions: [], traceIds: [] },
+        { jobId: "job-1", title: "y".repeat(5000), commitMessage: "", commitSha: "sha", commitLink: "https://github.com/commit/1", sessionId: null, sessionLink: null, gateStatus: null, gateLink: null, gateConditions: [], traceIds: [] },
+      ],
+      complications: [],
+      doctor: [],
+    });
+    const msg = buildDiscordMessage(model);
+    const embed = msg.embeds[0];
+    let total = (embed.title?.length ?? 0) + (embed.description?.length ?? 0);
+    for (const field of embed.fields ?? []) {
+      total += field.name.length + field.value.length;
+    }
+    expect(total).toBeLessThanOrEqual(6000);
+    // The second field should be trimmed
+    const fixedField = embed.fields?.find((f) => f.name === "Fixed");
+    expect(fixedField?.value.length).toBeLessThan(5000);
+  });
+
+  it("trims field name when it exceeds 256 chars", () => {
+    const model = makeModel({
+      patientName: "test-repo",
+      treatments: [],
+      complications: [],
+      doctor: [],
+      vitalsRows: [{ label: "a".repeat(300), before: "1", after: "2", arrow: "up", proofUrl: null }],
+    });
+    const msg = buildDiscordMessage(model);
+    const vitalsField = msg.embeds[0].fields?.find((f) => f.name === "Vitals");
+    expect(vitalsField?.name.length).toBeLessThanOrEqual(256);
+  });
+
   it("trims title to 256 chars when over 6000 total", () => {
     const model = makeModel({
       patientName: "a".repeat(300),
