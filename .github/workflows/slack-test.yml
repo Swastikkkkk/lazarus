@@ -1,0 +1,26 @@
+# Sends the newest committed morning report to Slack once, to test the Slack webhook.
+name: slack-test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  slack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Post the newest morning report to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then echo "No SLACK_WEBHOOK_URL secret yet."; exit 1; fi
+          f=$(ls -t reports/*/morning-*.txt | head -1)
+          echo "Posting $f"
+          payload=$(jq -Rs '{text: ("Lazarus test post\n\n" + .)}' "$f")
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -H 'Content-Type: application/json' -d "$payload" "$SLACK_WEBHOOK_URL") || code=000
+          echo "Slack answered $code"
+          [ "$code" = "200" ]

@@ -229,6 +229,19 @@ jobs:
           print("Morning report emailed.")
           EOF
 
+      - name: Post the morning report to Slack
+        if: always()
+        env:
+          # A Slack incoming webhook for the channel. Skipped when the secret is not set.
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then echo "No SLACK_WEBHOOK_URL secret, so no Slack post."; exit 0; fi
+          f=$(ls -t reports/morning-*.txt 2>/dev/null | head -1)
+          if [ -z "$f" ]; then echo "::warning::no morning report to post to Slack"; exit 0; fi
+          payload=$(jq -Rs '{text: .}' "$f")
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -H 'Content-Type: application/json' -d "$payload" "$SLACK_WEBHOOK_URL") || code=000
+          if [ "$code" = "200" ]; then echo "Slack: posted"; else echo "::warning::Slack post failed ($code)"; fi
+
       - name: Commit the night's logs
         if: always()
         env:
