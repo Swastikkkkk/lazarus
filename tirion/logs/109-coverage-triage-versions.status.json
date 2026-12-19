@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/109-coverage-triage-versions.md",
+  "model": "nvidia2/nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-19T13:33:42Z",
+  "finished": "2026-12-19T13:56:01Z",
+  "exit": 0,
+  "run_id": "50492716441"
+}
