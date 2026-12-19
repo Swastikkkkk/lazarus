@@ -113,6 +113,10 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 106 | Coverage: triage, flaky tests, discord | built (1097df5); 993 tests |
 | 108 | Update two tests that 104 changed on purpose | built (044766a); 955 tests at that point |
 | 109 | Tests for the version checks that decide whether a safe fix exists | built (013d8e5); 1033 tests, lines 96.3% |
+| 110 | Verifier checks for audit-chain and per-file Sonar done conditions, gate checks the rules are gone, planner sonarIssues | built (0d51f2c); its run ended before tests, finished in 113 |
+| 111 | Surgeon profile and model list, retry re-verifies existing branch work, policy false alarm on test-exclude | built on the second NVIDIA key (6e74570) |
+| 112 | Surgeon de-duplicates on profile and model, moves to the next entry when throttled | built on the second NVIDIA key (ae20ad0); 1089 tests, lines 97.4% |
+| 113 | Tests for 110 and the package name-list fix | built (4e84468); 1078 tests at that point |
 
 ## Standing rules
 
