@@ -166,12 +166,12 @@ Job limit 360 minutes on GitHub-hosted runners, 1440 on self-hosted.
 - TypeScript, Node 22+, ESM. Deps: `@future-agi/omega-core`, `omega-memory`, `omega-sdk`. Dev: TypeScript, Vitest with v8 coverage.
 - Layout, commands, workflows and secrets: see [AGENTS.md](AGENTS.md).
 - SonarQube: `sonar-project.properties` (`Swastikkkkk_lazarus`, org `swastikkkkk`, sources `src`, tests `test`, lcov from `coverage/`). Automatic analysis is off so CI analysis with coverage runs.
-- On main as of Dec 18 evening: 829 tests, about 96% line coverage, tsc clean, CI and the Sonar gate green.
+- On main as of Dec 19 morning: 885 tests, about 96% line coverage, tsc clean, CI and the Sonar gate green.
 - Secrets (names only): `NVIDIA_API_KEY`, `SONAR_TOKEN`, `DISCORD_WEBHOOK_URL`, `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `GMAIL_APP_PASSWORD` (unset).
 
 ## 8. How it was built
 
-Repo created Dec 16 (first commit `a19d96a`: README, license, plan, env template). The patient was picked and forked early on Dec 17 IST. From then on every code change was a numbered Tirion prompt run in GitHub Actions; prompts numbered 0 to 86 had landed on main by Dec 18 evening. The full list with commits, models, test counts and coverage is in [docs/TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md).
+Repo created Dec 16 (first commit `a19d96a`: README, license, plan, env template). The patient was picked and forked early on Dec 17 IST. From then on every code change was a numbered Tirion prompt run in GitHub Actions; prompts numbered 0 to 92 had landed on main by Dec 19 morning. The full list with commits, models, test counts and coverage is in [docs/TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md).
 
 Milestones:
 - Prompts 0 to 13: smoke test, scaffold, Triage, Planner, Surgeon, Verifier, Gate, night loop, Nurse, first Sonar fixes.
@@ -181,6 +181,7 @@ Milestones:
 - Prompts 60 to 67: coverage tests, pushing line coverage to about 96%.
 - Prompts 68 to 78: handover script, email digest, Discord post, the Remotion video (avatars, voice), plain-language summary.
 - Prompts 79 to 86: keep finished work when Tirion stops early, real run_outcome reasons, fast path for dependency jobs, time-aware night, honest summary, Surgeon model switch on stall, "skipped for time" kept apart from "rejected".
+- Prompts 87 to 92 (after the 6-hour run): a test that also fails on the base commit is treated as flaky, a quick Tirion failure moves to the next model, a try that uses its whole budget is named as a timeout, Tirion's own stop reason in the report, failures whose names can't be read are rejected, and the after vitals are always measured.
 
 Things that broke and got fixed, in order: no git identity on the runner, policy using Lazarus paths on the patient, stale Tirion session reused, Sonar coverage counting tests as source, a git push hanging on a credential prompt, the self-hosted laptop runner losing contact after about 4 hours (run 50246563345), the 135-minute job limit killing a night mid-surgery (run 50289033592), a karma job chasing every advisory, and a 35-minute test run too short to start a job.
 
@@ -201,17 +202,15 @@ The original plan used a self-hosted runner on Swastik's laptop (WSL, runner `sw
 | [50335714714](https://github.com/Swastikkkkk/lazarus/actions/runs/50335714714) | Dec 18 16:15 | 3 of 3 merged (karma, taper, standard), audit warnings 72 to 46, 21 min ([report](reports/50335714714/)) |
 | [50341737002](https://github.com/Swastikkkkk/lazarus/actions/runs/50341737002) | Dec 18 16:46 | 35-minute check: too short, job skipped for time |
 | [50343617457](https://github.com/Swastikkkkk/lazarus/actions/runs/50343617457) | Dec 18 16:56 | 50-minute check: karma merged, karma-phantomjs-launcher needs a human (extract-zip advisory) ([report](reports/50343617457/)) |
-| [50357761156](https://github.com/Swastikkkkk/lazarus/actions/runs/50357761156) | Dec 18 18:12 | **The official 6-hour run.** Started 11:44 PM IST, the night stops itself around 5:20 AM IST Dec 19, report and Discord post after. In progress when this was written: J01 karma, J02 nyc and J03 karma-phantomjs-launcher merged on retry, gate OK each |
+| [50357761156](https://github.com/Swastikkkkk/lazarus/actions/runs/50357761156) | Dec 18 18:12 | **The official 6-hour run.** 11:44 PM to 5:01 AM IST, 5.3 hours on shift. 22 jobs merged through the gate, 9 already done by earlier fixes, 5 need a human, 1 not started for time. Discord post landed. Measured by hand on the merged code (the report skipped it, fixed in prompt 92): npm audit 72 to 40 (critical 11 to 7, high 24 to 6), outdated packages 17 to 3 ([report](reports/50357761156/)) |
 
 Cancelled and failed runs are left in the Actions history as they happened.
 
 ## 10. Open items
 
-- Watch the 6-hour run to the end, then check `reports/50357761156/` and the Discord post.
-- Push the night's merges to [Swastikkkkk/request](https://github.com/Swastikkkkk/request) `master` from the bundle, so the fork shows the revived code.
+- Push the 6-hour run's 22 merges (47 commits, bundle in `reports/50357761156/`) to [Swastikkkkk/request](https://github.com/Swastikkkkk/request) `master`, waiting on Swastik's yes. Two of them change patient tests: the form-data upgrade deletes a test whose own comment said to remove it after form-data changed, and the timing fix allows 1 ms of clock rounding in a flaky test.
+- The 5 jobs that need a human from the 6-hour run: standard 17.1.2 (Tirion exited early twice), elliptic pin (no change), standard latest (the policy caught an eslint-disable and a diff over budget), tape (the policy caught a private key from a test fixture), Sonar code smells (every model stalled).
 - Make the Lazarus SonarQube project public with a passing gate on main before submission (kept private on Swastik's word for now).
-- Fixes from the 6-hour run on branch `fix/after-night`, to move to main once the run is over and they pass: `tirion.yml` works on any branch, prompt 87 (a flaky test on the base commit no longer blocks a job; not wired in yet and has a type error), prompt 88 (a quick Tirion failure moves to the next model), prompt 89 (wires 87 in properly).
-- Rows for prompts 86 onward in [docs/TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md).
 - Submission: repo, Sonar link, run log, demo video, feedback form, X and LinkedIn posts, star Omega.
 
 ## 11. Ground rules for anyone working on this

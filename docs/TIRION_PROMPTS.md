@@ -91,6 +91,13 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 83 | The night stops starting jobs when the time left is too short | built by Nemotron (be1e869); 772 tests |
 | 84 | Honest plain morning summary with no repeats | built by Qwen (25e7ba0); 798 tests |
 | 85 | Switch the Surgeon's model the moment it goes silent | built by Qwen (32dd82b); 827 tests, lines 96.05% |
+| 86 | A job skipped for time is not counted as rejected | built by Nemotron (2772b09); 829 tests, lines 96.13% |
+| 87 | A test that also fails on the base commit is flaky, not new | built by Nemotron (f02163e); not wired in and a type error, fixed in 88 and 89 |
+| 88 | A quick Tirion failure moves to the next model | built by Nemotron (6844cae); 850 tests, lines 96.12% |
+| 89 | Wire the flaky check into the night (merge-base, worktree, skip over 5 failures) | built by Nemotron (f9ee05c) |
+| 90 | Catch a try that uses its whole budget; say why Tirion stopped, cleaned | built by Nemotron (9c3197f); 879 tests, lines 96.05% |
+| 91 | Reject failures whose names can't be read; night-level flaky test | built by Nemotron (3f84bce); 883 tests, lines 96.04% |
+| 92 | Always measure the after vitals, even when the night runs out of time | built by Nemotron (fcea9e0); 885 tests, lines 96.03%, CI green |
 
 ## Standing rules
 
