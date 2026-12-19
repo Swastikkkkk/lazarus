@@ -1253,3 +1253,128 @@ describe("runNight flaky test integration", () => {
     expect(verifierFlakyTestsLogged).toBe(true);
   });
 });
+
+describe("time budgets, resume states and pre-check errors", () => {
+  it("rejects an invalid LAZARUS_AFTER_VITALS_MINUTES before any job starts", async () => {
+    const steps = fakeSteps(plan(1));
+    for (const raw of ["abc", "0", "1.5", "-2"]) {
+      await expect(
+        execute(steps, { env: { ...env, LAZARUS_AFTER_VITALS_MINUTES: raw } }),
+      ).rejects.toThrow("LAZARUS_AFTER_VITALS_MINUTES must be a positive integer");
+    }
+    expect(steps.triage).not.toHaveBeenCalled();
+    expect(steps.surgeon).not.toHaveBeenCalled();
+  });
+
+  it("stops before starting a job when the time left is under one job's need", async () => {
+    let current = new Date(NOW).getTime();
+    const steps = fakeSteps(plan(2));
+    steps.merge = vi.fn(async ({ job }: { job: Job }) => {
+      current += 10 * 60 * 1000; // the first job consumes ten minutes
+      return passingMerge(job);
+    });
+    // Deadline one hour out; needMinutes = 55 + 0 = 55. The first job starts with
+    // 60 minutes left; after its merge 50 remain, under the 55-minute need.
+    const { result, logger } = await execute(steps, {
+      env: { ...env, NIGHT_MAX_HOURS: "1", LAZARUS_SURGEON_TIMEOUT_MINUTES: "55", LAZARUS_VERIFY_MARGIN_MINUTES: "0" },
+      now: () => new Date(current),
+    });
+    expect(result).toMatchObject({ reason: "NIGHT_MAX_HOURS", jobsAttempted: 1, jobsMerged: 1 });
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    const timeLeft = (await events(logger)).find((event) => event.event === "night.time_left");
+    expect(timeLeft?.detail).toMatchObject({ minutesLeft: 50, needMinutes: 55, attempt: 1, jobId: "J02" });
+  });
+
+  it("ends the night when the deadline passes during the first attempt", async () => {
+    let current = new Date(NOW).getTime();
+    const steps = fakeSteps(plan(1));
+    steps.surgeon = vi.fn(async ({ job }: { job: Job }) => {
+      current += 61 * 60 * 1000; // the try runs one minute past the deadline
+      return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+    });
+    const { result, logger, checkpoints } = await execute(steps, {
+      env: { ...env, NIGHT_MAX_HOURS: "1", LAZARUS_SURGEON_TIMEOUT_MINUTES: "55", LAZARUS_VERIFY_MARGIN_MINUTES: "0" },
+      now: () => new Date(current),
+    });
+    expect(result).toMatchObject({ reason: "NIGHT_MAX_HOURS", jobsMerged: 0, jobsNeedsHuman: 1 });
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    const logged = await events(logger);
+    expect(logged.find((event) => event.event === "night.time_left")?.detail).toMatchObject({ minutesLeft: 0, attempt: 2 });
+    expect(logged.find((event) => event.event === "job.needs_human")?.detail).toMatchObject({ attempts: 2 });
+    const record = (await checkpoints.load()).find((entry) => entry.jobId === "night" && entry.step === "J01");
+    expect(record?.detail).toMatchObject({ status: "needs_human", attempt: 2, lastRejectionStage: "surgeon" });
+    expect((record?.detail as { reasons?: string[] }).reasons).toContain("no time left for a retry");
+  });
+
+  it("ends the night and skips the second pass when the time left drops under the need mid-job", async () => {
+    let current = new Date(NOW).getTime();
+    const steps = fakeSteps(plan(1));
+    steps.surgeon = vi.fn(async ({ job }: { job: Job }) => {
+      current += 10 * 60 * 1000; // the try consumes ten of the sixty minutes left
+      return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+    });
+    const { result, logger, checkpoints } = await execute(steps, {
+      env: { ...env, NIGHT_MAX_HOURS: "1", LAZARUS_SURGEON_TIMEOUT_MINUTES: "55", LAZARUS_VERIFY_MARGIN_MINUTES: "0" },
+      now: () => new Date(current),
+    });
+    expect(result).toMatchObject({ reason: "NIGHT_MAX_HOURS", jobsMerged: 0, jobsNeedsHuman: 1 });
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    const logged = await events(logger);
+    const timeLeftEvents = logged.filter((event) => event.event === "night.time_left");
+    expect(timeLeftEvents[0]?.detail).toMatchObject({ minutesLeft: 50, needMinutes: 55, attempt: 2 });
+    // The second pass refuses the retry too: 50 minutes left is under the 55-minute need.
+    expect(timeLeftEvents[1]?.detail).toMatchObject({ minutesLeft: 50, attempt: 3, jobId: "J01" });
+    expect(logged.find((event) => event.event === "night.second_pass.finished")?.detail)
+      .toMatchObject({ merged: 0, stillNeedsHuman: 0, skippedForTime: 1 });
+    const record = (await checkpoints.load()).find((entry) => entry.jobId === "night" && entry.step === "J01");
+    expect((record?.detail as { reasons?: string[] }).reasons).toContain("no time left for a retry");
+  });
+
+  it("counts a job skipped in the checkpoint as jobsSkipped", async () => {
+    const steps = fakeSteps(plan(2));
+    const checkpoints = await CheckpointStore.open({
+      statePath: path.join(tmpDir, "runs", "state", "night.json"),
+      runId: "night-test",
+      now: fixedNow,
+      onRecoveryIssue: () => {},
+    });
+    await checkpoints.markStep("night", "J01", "done", undefined, { status: "skipped", attempt: 1, reasons: [] });
+    const { result } = await execute(steps, { checkpoints });
+    expect(result).toMatchObject({ reason: "plan_complete", jobsAttempted: 2, jobsMerged: 1, jobsSkipped: 1, jobsNeedsHuman: 0 });
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(steps.surgeon.mock.calls[0][0].job.id).toBe("J02");
+  });
+
+  it("stops retrying a job whose saved attempt is beyond two", async () => {
+    const steps = fakeSteps(plan(1));
+    const checkpoints = await CheckpointStore.open({
+      statePath: path.join(tmpDir, "runs", "state", "night.json"),
+      runId: "night-test",
+      now: fixedNow,
+      onRecoveryIssue: () => {},
+    });
+    await checkpoints.markStep("night", "J01", "done", undefined, { status: "retry", attempt: 3, reasons: ["old failure"] });
+    const { result, logger } = await execute(steps, { checkpoints });
+    expect(result).toMatchObject({ jobsMerged: 0, jobsNeedsHuman: 1 });
+    expect(steps.surgeon).not.toHaveBeenCalled();
+    const needsHuman = (await events(logger)).find((event) => event.event === "job.needs_human");
+    expect(needsHuman?.detail).toMatchObject({ attempts: 2, reasons: ["old failure"] });
+  });
+
+  it("rethrows a patient checkout stat error that is not a missing file", async () => {
+    const { ensurePatientCheckout } = await import("../src/night.js");
+    const workspaceDir = path.join(tmpDir, "loop-workspace");
+    await fs.mkdir(workspaceDir, { recursive: true });
+    // A symlink that points at itself makes fs.stat fail with ELOOP instead of ENOENT.
+    await fs.symlink("target", path.join(workspaceDir, "target"));
+    const gitRunner = vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" }));
+    await expect(
+      ensurePatientCheckout({
+        config: { targetRepoUrl: env.TARGET_REPO_URL, targetBranch: "main" },
+        workspaceDir,
+        gitRunner,
+      }),
+    ).rejects.toThrow(/ELOOP/);
+    expect(gitRunner).not.toHaveBeenCalled();
+  });
+});

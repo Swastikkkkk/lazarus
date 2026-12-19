@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SubagentSessionRecord, SubagentSessionStore } from "@future-agi/omega-core";
 import type { Job } from "../../src/agents/planner.js";
 import {
   ALL_MODELS_SILENT_REASON,
@@ -2349,5 +2350,302 @@ describe("utility functions", () => {
     await fs.writeFile(jsonlPath, "not valid json\n", "utf8");
     const reason = await readRunOutcomeReason(jsonlPath);
     expect(reason).toBeNull();
+  });
+});
+
+describe("input prompt recognition", () => {
+  it("does not treat 'pressed ...' as a prompt", () => {
+    expect(looksLikeInputPrompt("pressed the enter key")).toBe(false);
+  });
+
+  it("matches 'press  to continue' with extra whitespace before the pattern", () => {
+    expect(looksLikeInputPrompt("press  to continue")).toBe(true);
+  });
+
+  it("stops scanning a press-to-continue line at the newline", () => {
+    expect(looksLikeInputPrompt("press x\ny")).toBe(false);
+  });
+
+  it("rejects 'to' without whitespace before 'continue'", () => {
+    expect(looksLikeInputPrompt("press  toX")).toBe(false);
+  });
+});
+
+describe("answer watch guards", () => {
+  it("ignores chunks fed after a stall already fired", () => {
+    const stalls: SurgeonStallReason[] = [];
+    const watch = new TirionAnswerWatch(60_000, (reason) => stalls.push(reason));
+    watch.arm();
+    watch.feed('{"type":"provider_retry","data":{"reason":"stream_reconnect"}}\n');
+    watch.feed('{"type":"provider_retry","data":{"reason":"stream_reconnect"}}\n');
+    watch.dispose();
+    expect(stalls).toEqual(["stream_reconnect"]);
+  });
+
+  it("fires only once when a re-armed first-answer timer runs after a stall", async () => {
+    const stalls: SurgeonStallReason[] = [];
+    const watch = new TirionAnswerWatch(20, (reason) => stalls.push(reason));
+    watch.arm();
+    watch.feed('{"type":"provider_retry","data":{"reason":"stream_reconnect"}}\n');
+    // Arming again replaces the disposed timer; when the stale one fires, the
+    // stall that already fired must not be reported a second time.
+    watch.arm();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    watch.dispose();
+    expect(stalls).toEqual(["stream_reconnect"]);
+  });
+});
+
+describe("stderr streaming", () => {
+  it("forwards stderr chunks through onStderrChunk", async () => {
+    const chunks: string[] = [];
+    const outcome = await runTirionCommand(
+      process.execPath,
+      ["-e", "process.stderr.write('warning line')"],
+      {
+        cwd: tmpDir,
+        env: { PATH: process.env.PATH ?? "", HOME: tmpDir },
+        inheritEnv: false,
+        shell: false,
+        timeoutMs: 1000,
+        onStderrChunk: (chunk) => {
+          chunks.push(chunk);
+        },
+      },
+    );
+    expect(outcome).toMatchObject({ exitCode: 0, stderr: "warning line" });
+    expect(chunks.join("")).toBe("warning line");
+  });
+});
+
+describe("git failure paths", () => {
+  it("fails the worktree step when show-ref errors with a hard code", async () => {
+    const git: GitRunner = async (args) => {
+      const key = args.join(" ");
+      if (key.startsWith("show-ref")) {
+        return { exitCode: 128, stdout: "", stderr: "fatal: bad revision" };
+      }
+      return success();
+    };
+    await expect(
+      prepareWorktree({
+        patientPath: patientPath(),
+        worktreePath: worktreePath(),
+        branch: JOB.branch,
+        targetBranch: "patient-main",
+        gitRunner: git,
+      }),
+    ).rejects.toThrow("git show-ref failed with code 128: fatal: bad revision");
+  });
+
+  it("fails the commit step when rev-parse returns an empty sha", async () => {
+    const git: GitRunner = async (args) => {
+      const key = args.join(" ");
+      if (key === "rev-parse HEAD") {
+        return success("   \n");
+      }
+      return success(" M package.json\n");
+    };
+    await expect(commitChanges(JOB, worktreePath(), git)).rejects.toThrow(
+      "git rev-parse returned an empty commit sha",
+    );
+  });
+});
+
+describe("timeout after an input prompt with changes", () => {
+  it("commits the changes through the ran-out-of-time branch", async () => {
+    const command = fakeCommand({
+      exitCode: 1,
+      timedOut: true,
+      stdout: '{"type":"summary","text":"done"}\nplease confirm [y/n] to continue\n',
+    });
+    const logger = openLogger();
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints: await openCheckpoints("timeout-prompted.json"),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: " M package.json\n" }).runner,
+    });
+    expect(result).toMatchObject({
+      status: "committed",
+      commitSha: "abc123def456",
+      exitCode: 1,
+      timedOut: true,
+      promptedForInput: true,
+    });
+    const events = await readEvents(logger);
+    expect(events.some((event) => event.event === "tirion.incomplete")).toBe(true);
+    expect(events.some((event) => event.event === "surgeon.committed")).toBe(true);
+  });
+});
+
+describe("session reuse and store failures", () => {
+  function successfulSessionRecord(args: readonly string[], extraMetadata: Record<string, unknown>): SubagentSessionRecord {
+    const result = {
+      id: "subagent_session_1",
+      profileId: "lazarus-surgeon-J01",
+      profileName: "Lazarus Surgeon J01",
+      runtime: "code-agent" as const,
+      status: "succeeded" as const,
+      command: "tirion",
+      args,
+      cwd: worktreePath(),
+      startedAt: "2026-12-19T21:04:11.000Z",
+      endedAt: "2026-12-19T21:05:00.000Z",
+      durationMs: 42,
+      exitCode: 0,
+      stdout: "",
+      stderr: "",
+      timedOut: false,
+      cancelled: false,
+      timeoutMs: 60_000,
+      summary: "",
+      evidence: {
+        commandLine: args,
+        sandboxMode: "local",
+        taskPreview: "",
+        stdoutPreview: "",
+        stderrPreview: "",
+        stdoutBytes: 0,
+        stderrBytes: 0,
+      },
+    };
+    return {
+      id: "subagent_session_1",
+      task: JOB.tirionPrompt,
+      profileId: "lazarus-surgeon-J01",
+      profileName: "Lazarus Surgeon J01",
+      runtime: "code-agent",
+      status: "succeeded",
+      createdAt: "2026-12-19T21:04:11.000Z",
+      updatedAt: "2026-12-19T21:05:00.000Z",
+      budget: { maxDurationMs: 60_000 },
+      result,
+      metadata: {
+        lazarusJobId: JOB.id,
+        lazarusRunId: "night-test",
+        lazarusAttempt: 1,
+        ...extraMetadata,
+      },
+    };
+  }
+
+  function sessionStore(records: readonly SubagentSessionRecord[]): SubagentSessionStore {
+    return {
+      save: async () => {},
+      update: async () => undefined,
+      get: async () => undefined,
+      list: async () => records,
+    };
+  }
+
+  it("reuses a stored successful session and takes the answer path from its args", async () => {
+    const reusedAnswerPath = path.join(tmpDir, "reused", "tirion-J01.answer.md");
+    const record = successfulSessionRecord(["--timeout", "5400", "-o", reusedAnswerPath], {});
+    const forbidden: CommandRunner = async () => {
+      throw new Error("a reusable session must not be relaunched");
+    };
+    const logger = openLogger();
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger,
+      checkpoints: await openCheckpoints("reuse.json"),
+      commandRunner: forbidden,
+      gitRunner: fakeGit({ registered: true, status: "" }).runner,
+      sessionStore: sessionStore([record]),
+    });
+    expect(result).toMatchObject({ status: "no_change", exitCode: 0, duration: 42, answerPath: reusedAnswerPath });
+    expect(await fs.access(reusedAnswerPath).then(() => true).catch(() => false)).toBe(true);
+    const events = await readEvents(logger);
+    expect(events.some((event) => event.event === "tirion.finished")).toBe(false);
+  });
+
+  it("closes the jsonl output and fails the step when the session store cannot save", async () => {
+    const store: SubagentSessionStore = {
+      save: async () => {
+        throw new Error("session store save failed");
+      },
+      update: async () => undefined,
+      get: async () => undefined,
+      list: async () => [],
+    };
+    const command = fakeCommand();
+    const checkpoints = await openCheckpoints("store-failure.json");
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger: openLogger(),
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+      sessionStore: store,
+    });
+    expect(result).toMatchObject({ status: "failed", exitCode: 1 });
+    expect(command.calls).toHaveLength(0);
+    const records = await checkpoints.load();
+    const tirionRecord = records.find((record) => record.jobId === "surgeon:J01" && record.step === "tirion");
+    expect(tirionRecord).toMatchObject({ status: "failed" });
+    expect((tirionRecord?.detail as { error?: string } | undefined)?.error).toContain("session store save failed");
+  });
+
+  it("fails the Tirion step when a required environment variable is missing", async () => {
+    const envWithoutModel: NodeJS.ProcessEnv = { ...ENV };
+    delete envWithoutModel.TIRION_BASE_MODEL;
+    const command = fakeCommand();
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints("missing-env.json");
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: envWithoutModel,
+      logger,
+      checkpoints,
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(result).toMatchObject({ status: "failed", exitCode: 1, error: "Tirion exited with code 1" });
+    expect(command.calls).toHaveLength(0);
+    const records = await checkpoints.load();
+    const tirionRecord = records.find((record) => record.jobId === "surgeon:J01" && record.step === "tirion");
+    expect(tirionRecord).toMatchObject({ status: "failed" });
+    expect((tirionRecord?.detail as { error?: string } | undefined)?.error).toContain(
+      "Missing required environment variable TIRION_BASE_MODEL",
+    );
+    const events = await readEvents(logger);
+    expect(events.some((event) => event.event === "tirion.finished")).toBe(true);
+  });
+});
+
+describe("corrupt stalled-models memory", () => {
+  it("treats a stalled-models file that is not an object as empty", async () => {
+    const runsDir = path.join(tmpDir, "runs");
+    await fs.mkdir(path.join(runsDir, "state"), { recursive: true });
+    const stalledPath = path.join(runsDir, "state", "surgeon-stalled-models.json");
+    await fs.writeFile(stalledPath, "42\n", "utf8");
+    const command = fakeCommand();
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a,model-b" },
+      logger: new JsonlLogger({ runsDir, now: FIXED_NOW }),
+      checkpoints: await openCheckpoints("stalled-corrupt.json"),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(result).toMatchObject({ status: "no_change", exitCode: 0 });
+    expect(command.calls).toHaveLength(1);
+    // No model stalled, so nothing is saved over the corrupt file.
+    expect(await fs.readFile(stalledPath, "utf8")).toBe("42\n");
   });
 });

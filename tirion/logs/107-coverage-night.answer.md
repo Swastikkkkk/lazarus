@@ -1,0 +1,10 @@
+All checks pass. Done.
+
+**What changed** — tests only, in `test/night.test.ts` and `test/agents/surgeon.test.ts` (21 new tests, 954 → 975):
+
+- **night.ts paths**: first-loop time-left check before starting a job; deadline passing during attempt 1 (needs-human with "no time left for a retry"); time dropping under the need mid-job, which also skips the second-pass retry; second-pass resume after a saved night; `jobsSkipped` counting; a saved attempt beyond two that must never retry; invalid `LAZARUS_AFTER_VITALS_MINUTES`; a non-ENOENT checkout stat error (self-referential symlink → ELOOP).
+- **surgeon.ts paths**: missing `TIRION_BASE_MODEL` fails the Tirion step as a checkpointed failure; prompt-recognition branches ("pressed…", double-space "press  to continue", newline scan limit, "to" without whitespace); `feed`/`fire` guards on `TirionAnswerWatch`; stderr chunk forwarding; `show-ref` hard-error and empty `rev-parse` sha; timeout-after-input-prompt with changes commits through the ran-out-of-time branch; session reuse reading the answer path from the stored session args; session-store save failure closing the jsonl output; a corrupt non-object stalled-models file treated as empty.
+
+**Results**: `npm run build`, `npx tsc --noEmit`, and `npm run test:coverage` all pass — 975 tests, 26 files, 0 failures. Repo line coverage 94.92% → **96.25%** (target 96%). `src/night.ts` 91.56% → **98.79%**, `src/agents/surgeon.ts` 93.56% → **99.61%** (both ≥ 96%).
+
+No `src/` change was needed — no bug surfaced. Remaining misses are unreachable/artifacts: night.ts:139 (the guard is mathematically dead after `path.resolve`), night.ts:180 (v8 counts the `await` statement on the following line), night.ts:481/487 (needs the real `checkDoneCondition` to throw), surgeon.ts:470-475 (the git 10-minute timeout branch, only reachable by waiting or mocking `child_process`).
