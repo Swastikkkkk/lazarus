@@ -24,7 +24,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 300
     env:
       TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
       MODELS: "nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash qwen/qwen4-35b-a3b moonshotai/kimi-k3.1-pro minimaxai/minimax-m3.1-flash"
@@ -77,6 +77,13 @@ jobs:
               code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
                 -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" \
                 -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}") || code="000"
+              if [ "$code" = "429" ]; then
+                # Rate limited: wait a minute and ask once more before giving up on this model.
+                sleep 60
+                code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
+                  -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" \
+                  -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}") || code="000"
+              fi
               echo "$m answered $code"
               [ "$code" = "200" ] && ok="$ok $m"
             fi
@@ -111,6 +118,21 @@ jobs:
               --timeout 1800 --format jsonl \
               -o "tirion/logs/$NAME.answer.md" > "/tmp/$NAME.jsonl" 2> "/tmp/$NAME.stderr"
             code=$?
+            # Tirion's own timeout (143) on a free endpoint that throttles: resume the same session
+            # once for another stretch instead of throwing the work away.
+            if [ "$code" = "143" ]; then
+              sess=$(grep -o 'tirion --resume sess_[a-z0-9]*' "/tmp/$NAME.stderr" | tail -n 1 | awk '{print $3}')
+              if [ -n "$sess" ]; then
+                echo "$MODEL hit the time limit; resuming $sess once"
+                tirion --resume "$sess" --prompt "Continue the task. Finish it and make the build, tests and coverage pass." \
+                  --build-provider-profile nvidia --build-base-model "$MODEL" \
+                  --mode build --access auto --allow-network \
+                  --prompt-permission-mode allow-and-record \
+                  --timeout 1800 --format jsonl \
+                  -o "tirion/logs/$NAME.answer.md" >> "/tmp/$NAME.jsonl" 2>> "/tmp/$NAME.stderr"
+                code=$?
+              fi
+            fi
             finished=$(date -u +%FT%TZ)
             echo "$MODEL exited $code"
             tail -n 5 "/tmp/$NAME.stderr"
