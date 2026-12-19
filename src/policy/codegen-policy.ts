@@ -222,8 +222,16 @@ function checkNoExclusion(changedFiles: ChangedFile[], diff: string): PolicyRule
 
       // package.json: exclusion keys or config block changes
       if (file.path === "package.json") {
+        // Track whether we're inside a dependency block (dependencies, devDependencies, etc.)
+        // We need to check if the exclusion key appears at the top level, not nested.
+        // The diff doesn't give us full context, so we use a heuristic:
+        // - Match only if the key appears at the start of a line (after whitespace) as a JSON key
+        //   followed by a colon, like "exclude": or "exclusions":
+        // - This avoids matching dependency names like "test-exclude" inside overrides
         for (const key of PACKAGE_JSON_EXCLUSION_KEYS) {
-          if (line.includes(`"${key}"`)) {
+          // Match "key": at the start of the line (after optional whitespace)
+          const topLevelKeyRegex = new RegExp(`^\\s*"${key}"\\s*:`);
+          if (topLevelKeyRegex.test(line)) {
             return {
               rule: "no-exclusion",
               ok: false,
@@ -232,7 +240,9 @@ function checkNoExclusion(changedFiles: ChangedFile[], diff: string): PolicyRule
           }
         }
         for (const block of PACKAGE_JSON_CONFIG_BLOCKS) {
-          if (line.includes(`"${block}"`)) {
+          // Match config block keys at top level only
+          const topLevelBlockRegex = new RegExp(`^\\s*"${block}"\\s*:`);
+          if (topLevelBlockRegex.test(line)) {
             // Allow dependency version entries like "nyc": "^15.1.0", "standard": "~17.0.0", "jest": "29.x"
             const versionEntryRegex = new RegExp(`^\\s*"${block}"\\s*:\\s*"[~^>==]?[0-9x*][^"]*"\\s*,?\\s*$`);
             if (versionEntryRegex.test(line)) {

@@ -40,6 +40,7 @@ import {
   type SurgeonStallReason,
   type TirionCommandOptions,
   type TirionStepResult,
+  type SurgeonModelEntry,
 } from "../../src/agents/surgeon.js";
 import { JsonlLogger } from "../../src/log/jsonl-logger.js";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
@@ -210,7 +211,7 @@ function modelCommand(behaviors: ModelStream[]): {
 
 describe("Tirion command construction", () => {
   it("builds the exact headless argv as an array", () => {
-    expect(buildTirionArgs(JOB, "/runs/test/answer.md", "test-model", ENV)).toEqual([
+    expect(buildTirionArgs(JOB, "/runs/test/answer.md", "test-model", "nvidia", ENV)).toEqual([
       "--prompt",
       JOB.tirionPrompt,
       "--build-provider-profile",
@@ -233,9 +234,9 @@ describe("Tirion command construction", () => {
     ]);
   });
 
-  it("requires the provider profile and a model", () => {
-    expect(() => buildTirionArgs(JOB, "/answer.md", "m", {})).toThrow(/TIRION_PROVIDER_PROFILE/);
-    expect(() => buildTirionArgs(JOB, "/answer.md", "", ENV)).toThrow(/no model/);
+  it("requires a model", () => {
+    expect(() => buildTirionArgs(JOB, "/answer.md", "m", "", {})).not.toThrow();
+    expect(() => buildTirionArgs(JOB, "/answer.md", "", "nvidia", ENV)).toThrow(/no model/);
     expect(() => readSurgeonModels({})).toThrow(/TIRION_BASE_MODEL/);
   });
 
@@ -291,7 +292,7 @@ describe("Tirion command construction", () => {
   });
 
   it("uses LAZARUS_SURGEON_TIMEOUT_MINUTES for the Tirion --timeout argument", () => {
-    const args = buildTirionArgs(JOB, "/runs/test/answer.md", "test-model", {
+    const args = buildTirionArgs(JOB, "/runs/test/answer.md", "test-model", "nvidia", {
       ...ENV,
       LAZARUS_SURGEON_TIMEOUT_MINUTES: "30",
     });
@@ -503,7 +504,7 @@ describe("runSurgeon", () => {
     });
     expect(command.calls).toHaveLength(1);
     expect(command.calls[0].file).toBe("tirion");
-    expect(command.calls[0].args).toEqual(buildTirionArgs(JOB, answerPath, "test-model", ENV));
+    expect(command.calls[0].args).toEqual(buildTirionArgs(JOB, answerPath, "test-model", "nvidia", ENV));
     expect(command.calls[0].options).toMatchObject({
       cwd: worktreePath(),
       env: buildTirionEnv(ENV),
@@ -1339,31 +1340,45 @@ describe("runSurgeon", () => {
 describe("Surgeon model list", () => {
   it("reads LAZARUS_SURGEON_MODELS as a comma or space list in order", () => {
     expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" })).toEqual([
-      "model-a",
-      "model-b",
+      { model: "model-a", profile: "nvidia" },
+      { model: "model-b", profile: "nvidia" },
     ]);
     expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "model-a model-b,model-c" })).toEqual([
-      "model-a",
-      "model-b",
-      "model-c",
+      { model: "model-a", profile: "nvidia" },
+      { model: "model-b", profile: "nvidia" },
+      { model: "model-c", profile: "nvidia" },
     ]);
     expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: " model-a ,, model-a, model-b " })).toEqual([
-      "model-a",
-      "model-b",
+      { model: "model-a", profile: "nvidia" },
+      { model: "model-b", profile: "nvidia" },
+    ]);
+  });
+
+  it("reads LAZARUS_SURGEON_MODELS with profile|model format", () => {
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "nvidia|model-a, groq|model-b" })).toEqual([
+      { model: "model-a", profile: "nvidia" },
+      { model: "model-b", profile: "groq" },
+    ]);
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "nvidia|model-a model-b" })).toEqual([
+      { model: "model-a", profile: "nvidia" },
+      { model: "model-b", profile: "nvidia" },
     ]);
   });
 
   it("falls back to TIRION_BASE_MODEL when the list is unset, empty or blank", () => {
-    expect(readSurgeonModels(ENV)).toEqual(["test-model"]);
-    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "" })).toEqual(["test-model"]);
-    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "   " })).toEqual(["test-model"]);
-    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: ",," })).toEqual(["test-model"]);
+    expect(readSurgeonModels(ENV)).toEqual([{ model: "test-model", profile: "nvidia" }]);
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "" })).toEqual([{ model: "test-model", profile: "nvidia" }]);
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "   " })).toEqual([{ model: "test-model", profile: "nvidia" }]);
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: ",," })).toEqual([{ model: "test-model", profile: "nvidia" }]);
   });
 
   it("does not need TIRION_BASE_MODEL when a model list is configured", () => {
     const env: NodeJS.ProcessEnv = { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" };
     delete env.TIRION_BASE_MODEL;
-    expect(readSurgeonModels(env)).toEqual(["model-a", "model-b"]);
+    expect(readSurgeonModels(env)).toEqual([
+      { model: "model-a", profile: "nvidia" },
+      { model: "model-b", profile: "nvidia" },
+    ]);
   });
 });
 
@@ -1730,7 +1745,7 @@ describe("silent model switching", () => {
     expect(result).toMatchObject({ status: "committed" });
     expect(command.calls).toHaveLength(1);
     const answerPath = path.join(logger.runsDir, logger.runStamp, "tirion-J01.answer.md");
-    expect(command.calls[0]?.args).toEqual(buildTirionArgs(JOB, answerPath, "test-model", ENV));
+    expect(command.calls[0]?.args).toEqual(buildTirionArgs(JOB, answerPath, "test-model", "nvidia", ENV));
     await expect(
       fs.readFile(path.join(logger.runsDir, logger.runStamp, "tirion-J01.jsonl"), "utf8"),
     ).resolves.toBe('{"type":"summary","text":"done"}\n');

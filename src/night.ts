@@ -32,6 +32,7 @@ import {
   type GitRunner,
   type SurgeonOptions,
   type SurgeonResult,
+  SURGEON_AUTHOR,
 } from "./agents/surgeon.js";
 import { verifyJob, type VerificationResult, type VerifierOptions } from "./agents/verifier.js";
 import { checkDoneCondition, type DoneConditionContext } from "./agents/verifier.js";
@@ -634,6 +635,45 @@ async function runAttempt(job: Job, attempt: number, context: NightContext): Pro
     });
   } catch (error) {
     return rejectAttempt(context, job, "surgeon", [describe(error)]);
+  }
+  // No-change after a rejected first try: if attempt 2+ and branch has commits beyond base,
+  // the work from the earlier try is still there - send it to verification instead of rejecting.
+  if (surgeon.status === "no_change" && surgeon.commitSha === null && attempt >= 2) {
+    const git = context.gitRunner;
+    const worktreePath = path.join(context.workspaceDir ?? "workspace", "worktrees", job.id);
+    const status = await git(["status", "--porcelain"], worktreePath);
+    if (status.exitCode === 0 && status.stdout.trim() !== "") {
+      // Has uncommitted changes - treat as soft exit
+      const commit = await context.gitRunner(["commit", "-m", `job ${job.id}: ${job.title}`, `--author=${SURGEON_AUTHOR}`], worktreePath);
+      // Need to get the commit sha
+      const head = await context.gitRunner(["rev-parse", "HEAD"], worktreePath);
+      const commitSha = head.stdout.trim();
+      surgeon = { ...surgeon, status: "committed", commitSha };
+      await context.logger.log({
+        agent: "surgeon",
+        event: "surgeon.committed",
+        job: job.id,
+        detail: { commitSha },
+      });
+    } else {
+      // Check if branch has commits beyond its base branch
+      const baseBranch = context.config.targetBranch;
+      const revList = await git(["rev-list", "--count", `${baseBranch}..${job.branch}`], context.patientPath);
+      if (revList.exitCode === 0 && revList.stdout.trim() !== "" && parseInt(revList.stdout.trim(), 10) > 0) {
+        const commitsAhead = parseInt(revList.stdout.trim(), 10);
+        await context.logger.log({
+          agent: NIGHT_AGENT,
+          event: "job.reverify_existing",
+          job: job.id,
+          detail: { jobId: job.id, attempt, commits: commitsAhead },
+        });
+        // Get the latest commit on the job branch
+        const head = await git(["rev-parse", job.branch], context.patientPath);
+        if (head.exitCode === 0 && head.stdout.trim() !== "") {
+          surgeon = { ...surgeon, status: "committed", commitSha: head.stdout.trim() };
+        }
+      }
+    }
   }
   if (surgeon.status !== "committed" || surgeon.commitSha === null) {
     const reason = surgeon.error ?? `Surgeon ended with status ${surgeon.status}`;

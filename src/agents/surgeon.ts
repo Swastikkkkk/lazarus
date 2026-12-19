@@ -41,22 +41,43 @@ export const ALL_MODELS_SILENT_REASON = "every Surgeon model was silent";
 
 /**
  * The models the Surgeon tries, in order: LAZARUS_SURGEON_MODELS is a comma or space
- * separated list of model ids; unset or empty means just TIRION_BASE_MODEL, so today's
- * behaviour holds. A repeated id is kept once, in its first position.
+ * separated list of model entries; unset or empty means just TIRION_BASE_MODEL, so today's
+ * behaviour holds. An entry without "|" uses TIRION_PROVIDER_PROFILE as today.
+ * An entry written as "profile|model" (for example "nvidia|nvidia/nemotron-3-ultra")
+ * uses that profile with --build-provider-profile. A repeated model id is kept once,
+ * in its first position.
  */
-export function readSurgeonModels(env: NodeJS.ProcessEnv = process.env): string[] {
+export interface SurgeonModelEntry {
+  model: string;
+  profile: string;
+}
+
+export function readSurgeonModels(env: NodeJS.ProcessEnv = process.env): SurgeonModelEntry[] {
   const raw = env.LAZARUS_SURGEON_MODELS?.trim();
   if (raw === undefined || raw === "") {
-    return [requiredEnv(env, "TIRION_BASE_MODEL")];
+    return [{ model: requiredEnv(env, "TIRION_BASE_MODEL"), profile: requiredEnv(env, "TIRION_PROVIDER_PROFILE") }];
   }
-  const models: string[] = [];
+  const models: SurgeonModelEntry[] = [];
+  const seenModels = new Set<string>();
   for (const part of raw.split(/[,\s]+/)) {
-    if (part !== "" && !models.includes(part)) {
-      models.push(part);
+    if (part === "") continue;
+    let model: string;
+    let profile: string;
+    const pipeIndex = part.indexOf("|");
+    if (pipeIndex >= 0) {
+      profile = part.slice(0, pipeIndex);
+      model = part.slice(pipeIndex + 1);
+    } else {
+      model = part;
+      profile = requiredEnv(env, "TIRION_PROVIDER_PROFILE");
+    }
+    if (model !== "" && !seenModels.has(model)) {
+      seenModels.add(model);
+      models.push({ model, profile });
     }
   }
   if (models.length === 0) {
-    return [requiredEnv(env, "TIRION_BASE_MODEL")];
+    return [{ model: requiredEnv(env, "TIRION_BASE_MODEL"), profile: requiredEnv(env, "TIRION_PROVIDER_PROFILE") }];
   }
   return models;
 }
@@ -492,7 +513,7 @@ export function runGitCommand(args: readonly string[], cwd: string): Promise<Git
 
 /** Copies only the variables Tirion is allowed to see. */
 export function buildTirionEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const allowed = new Set(["PATH", "HOME", "NVIDIA_API_KEY", "TIRION_SETTINGS_PATH"]);
+  const allowed = new Set(["PATH", "HOME", "NVIDIA_API_KEY", "NVIDIA_API_KEY_2", "GROQ_API_KEY", "TIRION_SETTINGS_PATH"]);
   const result: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value !== undefined && (allowed.has(name) || name.startsWith("TIRION_"))) {
@@ -507,10 +528,10 @@ export function buildTirionArgs(
   job: Pick<Job, "tirionPrompt">,
   answerPath: string,
   model: string,
+  profile: string,
   env: NodeJS.ProcessEnv = process.env,
   timeoutSeconds: number = readSurgeonTimeoutMinutes(env) * 60,
 ): string[] {
-  const providerProfile = requiredEnv(env, "TIRION_PROVIDER_PROFILE");
   if (model.trim() === "") {
     throw new Error("The Tirion Surgeon has no model to run");
   }
@@ -518,7 +539,7 @@ export function buildTirionArgs(
     "--prompt",
     job.tirionPrompt,
     "--build-provider-profile",
-    providerProfile,
+    profile,
     "--build-base-model",
     model,
     "--mode",
@@ -948,6 +969,8 @@ interface ExecuteTirionOptions {
   firstAnswerMs: number;
   /** The model this try runs with. */
   model: string;
+  /** The provider profile for this model. */
+  profile: string;
   commandRunner: CommandRunner;
   sessionStore?: SubagentSessionStore;
   sessionStorePath: string;
@@ -1014,7 +1037,7 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
 
   const models = readSurgeonModels(options.env);
   const stalledModels = await loadStalledModels(options.stalledModelsPath, options.runId);
-  let startIndex = models.findIndex((model) => !stalledModels.has(model));
+  let startIndex = models.findIndex((entry) => !stalledModels.has(entry.model));
   if (startIndex < 0) {
     // Every model stalled earlier tonight: start again from the top of the list.
     startIndex = 0;
@@ -1029,7 +1052,7 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
     if (budgetLeftMs <= 0) {
       break;
     }
-    const model = models[index];
+    const entry = models[index];
     const modelJsonlPath =
       models.length > 1 ? path.join(jsonlDir, `${jsonlBase}-m${index + 1}.jsonl`) : options.jsonlPath;
     lastJsonlPath = modelJsonlPath;
@@ -1042,7 +1065,8 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
       env: options.env,
       timeoutMs: budgetLeftMs,
       firstAnswerMs: options.firstAnswerMs,
-      model,
+      model: entry.model,
+      profile: entry.profile,
       commandRunner: options.commandRunner,
       sessionStore: options.sessionStore,
       sessionStorePath: options.sessionStorePath,
@@ -1071,7 +1095,7 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
             agent: "surgeon",
             event: "surgeon.model_failed_fast",
             job: options.job.id,
-            detail: { model, afterSeconds, exitCode: execution.detail.exitCode },
+            detail: { model: entry.model, profile: entry.profile, afterSeconds, exitCode: execution.detail.exitCode },
           });
           await cleanStalledWorktree(options.gitRunner, options.worktreePath);
           continue;
@@ -1084,14 +1108,15 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
       return execution;
     }
     // The model was silent: remember it, log it, drop its remains and try the next model.
-    stalledModels.add(model);
+    stalledModels.add(entry.model);
     await saveStalledModels(options.stalledModelsPath, options.runId, stalledModels);
     await options.logger.log({
       agent: "surgeon",
       event: "surgeon.model_stalled",
       job: options.job.id,
       detail: {
-        model,
+        model: entry.model,
+        profile: entry.profile,
         afterSeconds,
       },
     });
@@ -1121,6 +1146,7 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
     options.job,
     options.answerPath,
     options.model,
+    options.profile,
     options.env,
     Math.ceil(options.timeoutMs / 1000),
   );
