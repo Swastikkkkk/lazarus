@@ -250,10 +250,10 @@ describe("planJobs", () => {
     expect(security?.doneCondition).toBe("npm audit reports no advisories for deep-package");
   });
 
-  it("groups transitive packages with the same fixAvailable into one job naming both packages", () => {
+  it("groups transitive packages by direct parent", () => {
     const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b"], {
-      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false } },
-      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false } },
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false }, directParents: ["parent"], directParentsAreDev: false, severity: "high" },
+      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false }, directParents: ["parent"], directParentsAreDev: false, severity: "high" },
     });
     const plan = planJobs(vitals);
     const security = plan.jobs.filter((j) => j.concern === "security");
@@ -270,11 +270,11 @@ describe("planJobs", () => {
     expect(security[0].tirionPrompt).not.toContain("This job also clears advisories for");
   });
 
-  it("six packages sharing one fix: title ends with 'and N more'", () => {
+  it("six packages sharing one fix and parent: title ends with 'and N more'", () => {
     const packages = ["pkg-1", "pkg-2", "pkg-3", "pkg-4", "pkg-5", "pkg-6"];
-    const details: Record<string, { isDirect: boolean; via: string[]; fixAvailable: { name: string; version: string; isSemVerMajor: boolean } }> = {};
+    const details: Record<string, { isDirect: boolean; via: string[]; fixAvailable: { name: string; version: string; isSemVerMajor: boolean }; directParents: string[]; directParentsAreDev: boolean; severity: string }> = {};
     for (const pkg of packages) {
-      details[pkg] = { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false } };
+      details[pkg] = { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false }, directParents: ["parent"], directParentsAreDev: false, severity: "high" };
     }
     const vitals = vitalsWithAuditDetails(packages, details);
     const plan = planJobs(vitals);
@@ -312,20 +312,20 @@ describe("planJobs", () => {
 
   it("keeps ids, titles and done conditions unchanged for the same vitals", () => {
     const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b", "left-pad"], {
-      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false } },
-      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false } },
-      'left-pad': { isDirect: false, via: [], fixAvailable: false },
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false }, directParents: ["parent"], directParentsAreDev: false, severity: "high" },
+      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "karma", version: "6.4.4", isSemVerMajor: false }, directParents: ["parent"], directParentsAreDev: false, severity: "high" },
+      'left-pad': { isDirect: false, via: [], fixAvailable: false, directParents: [], directParentsAreDev: false, severity: "high", patchedVersionExists: true },
     });
     const plan = planJobs(vitals);
 
     expect(plan.jobs.map((job) => job.id)).toEqual(["J01", "J02"]);
     expect(plan.jobs.map((job) => job.title)).toEqual([
       "Upgrade karma to 6.4.4 in package.json, which clears pkg-a, pkg-b",
-      "Add an npm overrides entry in package.json that pins left-pad to the lowest version that clears the advisories, then install",
+      "Add an npm overrides entry in package.json that pins left-pad to the lowest patched version outside the advisory range, then install",
     ]);
     expect(plan.jobs.map((job) => job.doneCondition)).toEqual([
       "npm audit reports no advisories for pkg-a",
-      "npm audit reports no advisories for left-pad",
+      "npm audit reports no critical or high advisory for left-pad",
     ]);
   });
 
@@ -498,16 +498,15 @@ describe("planJobs", () => {
 describe("downgrade fixAvailable handling", () => {
   it("groups transitive packages with a downgrade fix into one job with 'do not downgrade' title", () => {
     const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b"], {
-      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "nyc", version: "3.1.0", isSemVerMajor: false, isDowngrade: true } },
-      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "nyc", version: "3.1.0", isSemVerMajor: false, isDowngrade: true } },
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "nyc", version: "3.1.0", isSemVerMajor: false, isDowngrade: true }, directParents: ["parent"], directParentsAreDev: false, severity: "critical" },
+      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "nyc", version: "3.1.0", isSemVerMajor: false, isDowngrade: true }, directParents: ["parent"], directParentsAreDev: false, severity: "critical" },
     });
     const plan = planJobs(vitals);
     const security = plan.jobs.filter((j) => j.concern === "security");
     expect(security).toHaveLength(1);
-    expect(security[0].title).toBe("Upgrade nyc in package.json to the newest version that clears pkg-a, pkg-b (npm audit suggests 3.1.0, an older major, so do not downgrade)");
-    expect(security[0].title).not.toContain("to 3.1.0 in package.json");
-    expect(security[0].doneCondition).toBe("npm audit reports no advisories for pkg-a");
-    expect(security[0].tirionPrompt).toContain("This job also clears advisories for: pkg-b");
+    expect(security[0].title).toBe("Clear the advisories reached through parent without downgrading it: add an npm overrides entry that moves pkg-a, pkg-b to a maintained version outside the advisory range, or replace parent if only a script the night's tests do not run uses it");
+    expect(security[0].doneCondition).toBe("npm audit reports no critical or high advisory for pkg-a, pkg-b");
+    expect(security[0].tirionPrompt).toContain("This job covers: pkg-a, pkg-b");
     expect(security[0].tirionPrompt).toContain(
       "Look up versions at most three times with npm view, then pick the newest version in the current major that clears the advisory.",
     );
@@ -536,17 +535,15 @@ describe("downgrade fixAvailable handling", () => {
     expect(security?.title).not.toContain("do not downgrade");
   });
 
-  it("mixed group: only packages with isDowngrade trigger the warning title", () => {
-    // This shouldn't happen in practice (same fixAvailable name@version but different isDowngrade),
-    // but we test the logic: if any package in the group has isDowngrade, the title changes.
+  it("mixed group: non-downgrade fix takes precedence for critical/high", () => {
     const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b"], {
-      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false, isDowngrade: true } },
-      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false, isDowngrade: false } },
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false, isDowngrade: true }, directParents: ["parent"], directParentsAreDev: false, severity: "critical" },
+      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false, isDowngrade: false }, directParents: ["parent"], directParentsAreDev: false, severity: "critical" },
     });
     const plan = planJobs(vitals);
     const security = plan.jobs.filter((j) => j.concern === "security");
     expect(security).toHaveLength(1);
-    expect(security[0].title).toContain("do not downgrade");
+    expect(security[0].title).toBe("Upgrade lodash to 4.17.21 in package.json, which clears pkg-a, pkg-b");
   });
 
   it("fixAvailable true/false or missing isDowngrade is treated as normal (not downgrade)", () => {

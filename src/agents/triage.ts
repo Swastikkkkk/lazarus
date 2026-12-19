@@ -402,7 +402,7 @@ function zeroCounts(): AuditCounts {
  * the `effects` field upward (effects lists the packages that depend on this one)
  * until reaching entries with `isDirect: true`. A direct package is its own parent.
  * Guards against cycles. When an effect name is not in the vulnerabilities map,
- * stops there and records that name.
+ * stops there and records that name. Returns unique direct parents (deduped).
  */
 export function findDirectParentsByEffects(
   vulnerabilities: Record<string, unknown>,
@@ -437,7 +437,8 @@ export function findDirectParentsByEffects(
     const effectParents = findDirectParentsByEffects(vulnerabilities, effect, new Set(visited));
     parents.push(...effectParents);
   }
-  return parents;
+  // Deduplicate while preserving order
+  return [...new Set(parents)];
 }
 
 /**
