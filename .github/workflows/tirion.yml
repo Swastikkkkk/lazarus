@@ -11,6 +11,9 @@ on:
       prompt:
         description: "File name under tirion/prompts/"
         required: true
+      prefer_key:
+        description: "NVIDIA key to try first (1 or 2), so two prompts can run side by side"
+        default: "1"
 
 permissions:
   contents: write
@@ -28,6 +31,8 @@ jobs:
     env:
       TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
       MODELS: "nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash qwen/qwen4-35b-a3b moonshotai/kimi-k3.1-pro minimaxai/minimax-m3.1-flash"
+      # Groq models in order of preference; when none of these is offered, any gpt-oss, kimi, qwen or llama model is tried.
+      GROQ_MODELS: "moonshotai/kimi-k2-instruct-0905 openai/gpt-oss-120b qwen/qwen3-32b llama-3.3-70b-versatile"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,38 +68,47 @@ jobs:
         id: model
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          PREFER_KEY: ${{ inputs.prefer_key || '1' }}
           NAME: ${{ steps.pick.outputs.name }}
         run: |
           # A pasted key can carry a trailing newline, which breaks the auth header.
-          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
-          test -n "$NVIDIA_API_KEY" || { echo "NVIDIA_API_KEY secret is missing"; exit 1; }
-          curl -fsS https://integrate.api.nvidia.com/v1/models -H "Authorization: Bearer $NVIDIA_API_KEY" \
-            | jq -r '.data[].id' | sort > /tmp/models.txt
-          cp /tmp/models.txt tirion/logs/available-models.txt
-          ok=""
-          # The free endpoint throttles while another run holds it, so try the whole list
-          # up to 6 rounds, 4 minutes apart, before giving up.
+          clean() { printf '%s' "$1" | tr -d '[:space:]'; }
+          K1=$(clean "$NVIDIA_API_KEY"); K2=$(clean "$NVIDIA_API_KEY_2"); KG=$(clean "$GROQ_API_KEY")
+          test -n "$K1$K2$KG" || { echo "no model API key secret is set"; exit 1; }
+          NV=https://integrate.api.nvidia.com/v1; GQ=https://api.groq.com/openai/v1
+          if [ "$PREFER_KEY" = "2" ]; then order="nvidia2 nvidia groq"; else order="nvidia nvidia2 groq"; fi
+          : > tirion/logs/available-models.txt
+          pairs=""
+          # The free endpoints throttle while another run holds them. Try every key and model
+          # up to 6 rounds, 4 minutes apart, and keep every pair that answers as a fallback list.
           for round in 1 2 3 4 5 6; do
-            for m in $MODELS; do
-              if grep -qx "$m" /tmp/models.txt; then
-                code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
-                  -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" \
+            for prof in $order; do
+              case "$prof" in
+                nvidia) key=$K1; base=$NV; want=$MODELS ;;
+                nvidia2) key=$K2; base=$NV; want=$MODELS ;;
+                groq) key=$KG; base=$GQ; want=$GROQ_MODELS ;;
+              esac
+              [ -n "$key" ] || continue
+              curl -fsS --max-time 30 "$base/models" -H "Authorization: Bearer $key" | jq -r '.data[].id' | sort > /tmp/models.txt || continue
+              [ "$round" = 1 ] && sed "s|^|$prof |" /tmp/models.txt >> tirion/logs/available-models.txt
+              cand=""
+              for m in $want; do grep -qx "$m" /tmp/models.txt && cand="$cand $m"; done
+              if [ -z "$cand" ] && [ "$prof" = "groq" ]; then cand=$(grep -E 'gpt-oss|kimi|qwen|llama' /tmp/models.txt | head -n 3 | tr '\n' ' '); fi
+              for m in $cand; do
+                case " $pairs " in *" $prof|$m "*) continue ;; esac
+                code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' "$base/chat/completions" \
+                  -H "Authorization: Bearer $key" -H "Content-Type: application/json" \
                   -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}") || code="000"
-                if [ "$code" = "429" ]; then
-                  # Rate limited: wait a minute and ask once more before giving up on this model.
-                  sleep 60
-                  code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
-                    -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" \
-                    -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}") || code="000"
-                fi
-                echo "$m answered $code"
-                [ "$code" = "200" ] && ok="$ok $m"
-              fi
+                echo "$prof $m answered $code"
+                [ "$code" = "200" ] && pairs="$pairs $prof|$m"
+              done
             done
-            [ -n "$ok" ] && break
+            [ -n "$pairs" ] && break
             echo "round $round: no model answered"; [ "$round" -lt 6 ] && sleep 240
           done
-          if [ -n "$ok" ]; then echo "models=$ok" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -n "$pairs" ]; then echo "models=$pairs" >> "$GITHUB_OUTPUT"; echo "using:$pairs"; exit 0; fi
           echo "no model answered"; exit 1
 
       - name: Install Tirion
@@ -106,19 +120,25 @@ jobs:
         id: run
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           FILE: ${{ steps.pick.outputs.file }}
           NAME: ${{ steps.pick.outputs.name }}
           MODEL_LIST: ${{ steps.model.outputs.models }}
         run: |
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
+          NVIDIA_API_KEY_2=$(printf '%s' "$NVIDIA_API_KEY_2" | tr -d '[:space:]'); export NVIDIA_API_KEY_2
+          GROQ_API_KEY=$(printf '%s' "$GROQ_API_KEY" | tr -d '[:space:]'); export GROQ_API_KEY
           set +e
           code=1
           # Standing rules go first, so every run gets them without repeating them in each prompt.
           FULL="/tmp/$NAME.full.md"; cat tirion/RULES.md "$FILE" > "$FULL"
-          for MODEL in $MODEL_LIST; do
+          # Each entry is profile|model: the first NVIDIA key, the second one, then Groq.
+          for PAIR in $MODEL_LIST; do
+            PROFILE=${PAIR%%|*}; MODEL=${PAIR#*|}
             started=$(date -u +%FT%TZ)
             tirion --prompt "@$FULL" \
-              --build-provider-profile nvidia --build-base-model "$MODEL" \
+              --build-provider-profile "$PROFILE" --build-base-model "$MODEL" \
               --mode build --access auto --allow-network \
               --prompt-permission-mode allow-and-record \
               --timeout 1800 --format jsonl \
@@ -131,7 +151,7 @@ jobs:
               if [ -n "$sess" ]; then
                 echo "$MODEL hit the time limit; resuming $sess once"
                 tirion --resume "$sess" --prompt "Continue the task. Finish it and make the build, tests and coverage pass." \
-                  --build-provider-profile nvidia --build-base-model "$MODEL" \
+                  --build-provider-profile "$PROFILE" --build-base-model "$MODEL" \
                   --mode build --access auto --allow-network \
                   --prompt-permission-mode allow-and-record \
                   --timeout 1800 --format jsonl \
@@ -140,7 +160,7 @@ jobs:
               fi
             fi
             finished=$(date -u +%FT%TZ)
-            echo "$MODEL exited $code"
+            echo "$PROFILE $MODEL exited $code"
             tail -n 5 "/tmp/$NAME.stderr"
             [ "$code" = "0" ] && break
             # On a throttled free endpoint Tirion can run out of time with most of the work done.
@@ -156,7 +176,7 @@ jobs:
           done
           gzip -c "/tmp/$NAME.jsonl" > "tirion/logs/$NAME.jsonl.gz"
           tail -c 20000 "/tmp/$NAME.stderr" > "tirion/logs/$NAME.stderr.txt"
-          jq -n --arg prompt "$FILE" --arg model "$MODEL" --arg started "$started" --arg finished "$finished" \
+          jq -n --arg prompt "$FILE" --arg model "$PROFILE/$MODEL" --arg started "$started" --arg finished "$finished" \
             --argjson exit "$code" --arg run "${{ github.run_id }}" \
             '{prompt:$prompt, model:$model, started:$started, finished:$finished, exit:$exit, run_id:$run}' \
             > "tirion/logs/$NAME.status.json"
@@ -167,18 +187,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           NAME: ${{ steps.pick.outputs.name }}
         run: |
-          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
           mkdir -p tirion/logs
           [ -f "tirion/logs/$NAME.status.json" ] || echo "{\"prompt\":\"$NAME\",\"exit\":-1,\"note\":\"failed before Tirion ran\",\"run_id\":\"${{ github.run_id }}\"}" > "tirion/logs/$NAME.status.json"
           git config user.name "Tirion (via GitHub Actions)"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          # Never commit the key, even if a tool printed it.
-          if [ -n "$NVIDIA_API_KEY" ] && git diff --cached -z --name-only | xargs -0 -r grep -lzF -- "$NVIDIA_API_KEY" 2>/dev/null | grep -q .; then
-            echo "key found in output, not committing"; git reset -q; exit 1
-          fi
+          # Never commit a key, even if a tool printed it.
+          for k in "$NVIDIA_API_KEY" "$NVIDIA_API_KEY_2" "$GROQ_API_KEY"; do
+            k=$(printf '%s' "$k" | tr -d '[:space:]')
+            if [ -n "$k" ] && git diff --cached -z --name-only | xargs -0 -r grep -lzF -- "$k" 2>/dev/null | grep -q .; then
+              echo "key found in output, not committing"; git reset -q; exit 1
+            fi
+          done
           git -c user.name="Tirion (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "tirion: $NAME" || { echo "nothing to commit"; exit 0; }
           # Commit back to the branch this run was started on (main unless dispatched on another branch).

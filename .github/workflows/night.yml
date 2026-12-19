@@ -51,6 +51,9 @@ on:
       sonar_tests:
         description: "Comma list of patient test paths for Sonar, counted as test code (empty keeps the scanner default)"
         default: ""
+      nvidia_key:
+        description: "NVIDIA key to try first (1 or 2); the other one is the fallback"
+        default: "1"
 
 permissions:
   contents: write
@@ -127,10 +130,18 @@ jobs:
       - name: Pick models that answer fast
         id: models
         env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          KEY_1: ${{ secrets.NVIDIA_API_KEY }}
+          KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
+          PREFER: ${{ inputs.nvidia_key || '1' }}
           CANDIDATES: "qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro"
         run: |
-          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
+          # Use the preferred NVIDIA key; if no model answers on it (throttled), use the other key.
+          if [ "$PREFER" = "2" ]; then keys="2 1"; else keys="1 2"; fi
+          for idx in $keys; do
+          if [ "$idx" = "2" ]; then NVIDIA_API_KEY=$KEY_2; else NVIDIA_API_KEY=$KEY_1; fi
+          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]')
+          [ -n "$NVIDIA_API_KEY" ] || continue
+          used=$idx
           # A real-sized prompt, timed end to end: a model that is slow or silent here
           # is the one that goes silent on the Surgeon later.
           filler=$(printf 'Line %s of a package.json review. ' $(seq 1 120))
@@ -143,6 +154,10 @@ jobs:
             set -- $out
             [ "$1" = "200" ] && echo "$2 $m" >> /tmp/ttfb.txt
           done
+          [ -s /tmp/ttfb.txt ] && break
+          echo "no model answered on NVIDIA key $idx"
+          done
+          echo "key=${used:-1}" >> "$GITHUB_OUTPUT"; echo "using NVIDIA key ${used:-1}"
           ordered=$(sort -n /tmp/ttfb.txt | awk '{print $2}' | tr '\n' ' ' | sed 's/ *$//')
           [ -n "$ordered" ] || ordered="qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash"
           echo "order: $ordered"
@@ -154,7 +169,8 @@ jobs:
         # Only this step gets the time limit, so a long last surgery can't take the report down with it.
         timeout-minutes: ${{ fromJSON(inputs.minutes) }}
         env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY: ${{ steps.models.outputs.key == '2' && secrets.NVIDIA_API_KEY_2 || secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
@@ -184,7 +200,8 @@ jobs:
       - name: Morning report
         if: always()
         env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY: ${{ steps.models.outputs.key == '2' && secrets.NVIDIA_API_KEY_2 || secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           # The plain summary goes to Discord when one of these is set; it is skipped otherwise.
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -245,7 +262,8 @@ jobs:
       - name: Commit the night's logs
         if: always()
         env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY: ${{ steps.models.outputs.key == '2' && secrets.NVIDIA_API_KEY_2 || secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           # Two runners can write the same day's report, so each run keeps its own copy.
@@ -260,7 +278,7 @@ jobs:
               && git -C "$T" log --format='%h %s' "origin/$B..$B" > "reports/${{ github.run_id }}/patient-$B-commits.txt"
           fi
           git add -A runs reports
-          for s in "$NVIDIA_API_KEY" "$SONAR_TOKEN"; do
+          for s in "$NVIDIA_API_KEY" "$NVIDIA_API_KEY_2" "$SONAR_TOKEN"; do
             s=$(printf '%s' "$s" | tr -d '[:space:]')
             if [ -n "$s" ] && git diff --cached -z --name-only | xargs -0 -r grep -lzF -- "$s" 2>/dev/null | grep -q .; then
               echo "a secret is in the logs, not committing"; git reset -q; exit 1
@@ -274,11 +292,12 @@ jobs:
         id: scan
         if: always()
         env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY: ${{ steps.models.outputs.key == '2' && secrets.NVIDIA_API_KEY_2 || secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           mkdir -p runs reports
-          for s in "$NVIDIA_API_KEY" "$SONAR_TOKEN"; do
+          for s in "$NVIDIA_API_KEY" "$NVIDIA_API_KEY_2" "$SONAR_TOKEN"; do
             s=$(printf '%s' "$s" | tr -d '[:space:]')
             if [ -n "$s" ] && grep -rlzF -- "$s" runs reports 2>/dev/null | grep -q .; then
               echo "a secret is in the night's files, not uploading"; exit 0

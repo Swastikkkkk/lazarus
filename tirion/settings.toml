@@ -8,5 +8,19 @@ base_url = "https://integrate.api.nvidia.com/v1"
 wire_api = "chat"
 authentication = { primary = { source = "environment", name = "NVIDIA_API_KEY" } }
 
+# A second NVIDIA key, used when the first one is throttled. Key from NVIDIA_API_KEY_2.
+[provider_profiles.nvidia2]
+service = "openai_compatible"
+base_url = "https://integrate.api.nvidia.com/v1"
+wire_api = "chat"
+authentication = { primary = { source = "environment", name = "NVIDIA_API_KEY_2" } }
+
+# Groq's free OpenAI-compatible API, the last fallback when both NVIDIA keys are throttled. Key from GROQ_API_KEY.
+[provider_profiles.groq]
+service = "openai_compatible"
+base_url = "https://api.groq.com/openai/v1"
+wire_api = "chat"
+authentication = { primary = { source = "environment", name = "GROQ_API_KEY" } }
+
 [update]
 channel = "release"
