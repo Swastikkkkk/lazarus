@@ -1,0 +1,7 @@
+Give "needs a human" jobs one more chance in the same night. Change src/night.ts and test/night.test.ts only.
+
+After the last planned job, if the night still has time for a full Surgeon try plus the verify margin (the same rule the main loop uses), go through the jobs whose state is needs_human and whose last rejection stage was surgeon or policy, oldest first, and run each once more through the normal attempt path (Surgeon, policy, Verifier, Gate, merge) with the earlier failure reasons in the prompt as a retry does. Use the next model in LAZARUS_SURGEON_MODELS after the one that failed it when that list has more than one model. Log night.second_pass.started { jobs } and night.second_pass.finished { merged, stillNeedsHuman, skippedForTime }. A job that merges now counts as merged in the night summary and leaves needs_human; one that fails again stays needs_human with the new reasons. Stop under the same time rule as the main loop and count the rest as skipped for time. Jobs that failed at verification or the gate are not retried here. The after-vitals re-measure still runs after the second pass.
+
+Tests with mocks: a second pass that merges one job and leaves another needs_human; a job rejected at verification is not retried; the pass stops when time runs short; the summary counts are right.
+
+Run the changed tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests.
