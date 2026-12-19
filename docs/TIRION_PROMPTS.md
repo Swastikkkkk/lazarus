@@ -98,6 +98,21 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 90 | Catch a try that uses its whole budget; say why Tirion stopped, cleaned | built by Nemotron (9c3197f); 879 tests, lines 96.05% |
 | 91 | Reject failures whose names can't be read; night-level flaky test | built by Nemotron (3f84bce); 883 tests, lines 96.04% |
 | 92 | Always measure the after vitals, even when the night runs out of time | built by Nemotron (fcea9e0); 885 tests, lines 96.03%, CI green |
+| 93 | Policy judges the job's whole branch against its base, not only the last commit | built (7c6e472); fixes the J32 and J33 false alarms |
+| 94 | Audit to zero, first try | built (d8b4a86); logic replaced by 97 and 98 |
+| 96 | Audit chains, combined | cancelled at 83 min, too big; split into 97 and 98 |
+| 97 | Record severity, vulnerable range, direct parents, dev-only parents, patched version in the vitals | built on the third try (caaf0b0, 779d1a9) |
+| 98 | Plan audit jobs by dependency chain | built (97f025f, 43840e3); partial work kept after a timeout, tests passed |
+| 99 | Dependency jobs never reformat code; first-answer wait 240 s to 420 s | built (bd54cd6) |
+| 100 | Second pass for needs-human jobs that failed at the Surgeon or policy stage | built (0784951); 905 tests |
+| 101 | SonarQube issues fetched per file; one job per file and type, at most 5 issues | built (a8aa6b1); 914 tests |
+| 102 | Coverage back up, singular job titles | built (ac23ba1, a5d39ba); 954 tests, lines 94.9% |
+| 103 | Fix 9 new Sonar issues in triage.ts (unawaited logs, backtracking regexes) | built on the second NVIDIA key (07bf0cd) |
+| 104 | Low or moderate findings whose only fix is a downgrade, or with no patched version, get no job and are listed in the report | built on the second NVIDIA key (e5bfe78) |
+| 105 | The last backtracking regex in triage.ts | built in 3 min on the second NVIDIA key (87f8851); Lazarus gate green |
+| 106 | Coverage: triage, flaky tests, discord | built (1097df5); 993 tests |
+| 108 | Update two tests that 104 changed on purpose | built (044766a); 955 tests at that point |
+| 109 | Tests for the version checks that decide whether a safe fix exists | built (013d8e5); 1033 tests, lines 96.3% |
 
 ## Standing rules
 
