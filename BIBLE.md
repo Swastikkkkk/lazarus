@@ -99,7 +99,7 @@ Two briefs for teammates and friends were written in the project files: `friends
 
 - [request/request](https://github.com/request/request): about 25k stars, Apache-2.0, deprecated Feb 2020, last real merge Nov 2018, around 14M npm downloads a week, 100+ open issues.
 - Why it: very famous, still used everywhere, nobody maintains it. Picked over requests-html, bower and phantomjs (checked Dec 16).
-- Our fork [Swastikkkkk/request](https://github.com/Swastikkkkk/request), branch `master`. Its `master` still ends at the 2020 upstream commit `3c0cddc`: every night so far ran with `push_patient=false`, so merges live in the night's checkout and in git bundles under `reports/<run id>/patient-master.bundle` (with a `patient-master-commits.txt` list). Pushing those to the fork is still open.
+- Our fork [Swastikkkkk/request](https://github.com/Swastikkkkk/request), branch `master`. Nights run with `push_patient=false`, so merges land in the night's checkout and in a git bundle under `reports/<run id>/patient-master.bundle` (with a `patient-master-commits.txt` list). On Dec 19 the 6-hour run's 22 merges (47 commits) were pushed from that bundle to the fork's `master`, which moved from the 2020 upstream commit `3c0cddc` to `a35c399`.
 - Baseline (patient-baseline run 50130932514): 1511 tests, 34 already failing on Node 22, lcov found, Sonar gate passed on `master`.
 - Vitals at the start of the 6-hour run (Triage): 34 of 1511 tests failing, npm audit 11 critical, 24 high, 30 moderate, 17 outdated packages, Sonar coverage 90.6%.
 - Sonar coverage jumped from 36.3% to 90.6% after the `tests/` folder was marked as test code (`sonar_tests=tests`, approved Dec 18), because tests had been counted as uncovered source.
@@ -208,7 +208,7 @@ Cancelled and failed runs are left in the Actions history as they happened.
 
 ## 10. Open items
 
-- Push the 6-hour run's 22 merges (47 commits, bundle in `reports/50357761156/`) to [Swastikkkkk/request](https://github.com/Swastikkkkk/request) `master`, waiting on Swastik's yes. Two of them change patient tests: the form-data upgrade deletes a test whose own comment said to remove it after form-data changed, and the timing fix allows 1 ms of clock rounding in a flaky test.
+- Done Dec 19: the 6-hour run's 22 merges are on the fork's `master` (`a35c399`). Two of them change patient tests: the form-data upgrade deletes a test whose own comment said to remove it after form-data changed, and the timing fix allows 1 ms of clock rounding in a flaky test.
 - The 5 jobs that need a human from the 6-hour run: standard 17.1.2 (Tirion exited early twice), elliptic pin (no change), standard latest (the policy caught an eslint-disable and a diff over budget), tape (the policy caught a private key from a test fixture), Sonar code smells (every model stalled).
 - Make the Lazarus SonarQube project public with a passing gate on main before submission (kept private on Swastik's word for now).
 - Submission: repo, Sonar link, run log, demo video, feedback form, X and LinkedIn posts, star Omega.
