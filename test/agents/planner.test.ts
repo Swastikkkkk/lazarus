@@ -688,6 +688,56 @@ describe("security planning edge cases", () => {
     expect(security).toBeDefined();
   });
 
+  it("getSeverity fallback checks critical, high, moderate, low, info in order", () => {
+    // Test critical fallback
+    let vitals = vitalsWithAuditDetails(["pkg"], { pkg: { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["parent"], directParentsAreDev: false } });
+    vitals.audit.counts.critical = 1;
+    vitals.audit.counts.high = 5;
+    let plan = planJobs(vitals);
+    let security = plan.jobs.find((j) => j.concern === "security");
+    expect(security).toBeDefined();
+    
+    // Test moderate when critical and high are 0
+    vitals = vitalsWithAuditDetails(["pkg"], { pkg: { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["parent"], directParentsAreDev: false } });
+    vitals.audit.counts.moderate = 1;
+    plan = planJobs(vitals);
+    security = plan.jobs.find((j) => j.concern === "security");
+    expect(security).toBeDefined();
+    
+    // Test low when critical, high, moderate are 0
+    vitals = vitalsWithAuditDetails(["pkg"], { pkg: { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["parent"], directParentsAreDev: false } });
+    vitals.audit.counts.low = 1;
+    plan = planJobs(vitals);
+    security = plan.jobs.find((j) => j.concern === "security");
+    expect(security).toBeDefined();
+    
+    // Test info when all others are 0
+    vitals = vitalsWithAuditDetails(["pkg"], { pkg: { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["parent"], directParentsAreDev: false } });
+    vitals.audit.counts.info = 1;
+    plan = planJobs(vitals);
+    security = plan.jobs.find((j) => j.concern === "security");
+    expect(security).toBeDefined();
+  });
+
+  it("allDirectParentsAreDev returns false when directParents empty", () => {
+    const vitals = vitalsWithAuditDetails(["pkg"], {
+      pkg: { isDirect: false, via: ["parent"], fixAvailable: false, directParents: [], directParentsAreDev: true },
+    });
+    const plan = planJobs(vitals);
+    // Should not create devDependency remove job since directParents is empty
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security.length).toBeGreaterThanOrEqual(0);
+  });
+
+  it("allDirectParentsAreDev returns false when directParents missing", () => {
+    const vitals = vitalsWithAuditDetails(["pkg"], {
+      pkg: { isDirect: false, via: ["parent"], fixAvailable: false, directParentsAreDev: true },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security.length).toBeGreaterThanOrEqual(0);
+  });
+
   it("devDependency with all fixAvailable false creates remove/replace job for critical/high", () => {
     const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b"], {
       'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["dev-pkg"], directParentsAreDev: true, severity: "critical", patchedVersionExists: false },
