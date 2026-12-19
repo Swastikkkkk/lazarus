@@ -17,6 +17,7 @@ import {
   runCommand,
   TRIAGE_STEPS,
   markAuditDowngrades,
+  findDirectParentsByEffects,
   type CommandOutcome,
   type CommandRunner,
   type AuditResult,
@@ -256,42 +257,50 @@ describe("parseAudit", () => {
     expect(result.packages).toEqual(["browserify", "deep-package", "elliptic", "lodash"]);
     expect(result.details).toBeDefined();
 
-    // Direct dependency with fixAvailable object
+    // Direct dependency with fixAvailable object - no effects field so directParents is empty
     expect(result.details?.lodash).toEqual({
       isDirect: true,
       via: [],
       fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false },
-      directParents: ["lodash"],
+      directParents: [],
+      directParentsAreDev: false,
+      severity: "high",
       vulnerableRange: "*",
       patchedVersionExists: "unknown",
     });
 
-    // Transitive with fixAvailable object pointing to parent
+    // Transitive with fixAvailable object pointing to parent - no effects field
     expect(result.details?.elliptic).toEqual({
       isDirect: false,
       via: ["browserify"],
       fixAvailable: { name: "browserify", version: "17.0.0", isSemVerMajor: true },
-      directParents: ["browserify"],
+      directParents: [],
+      directParentsAreDev: false,
+      severity: "critical",
       vulnerableRange: "*",
       patchedVersionExists: "unknown",
     });
 
-    // Transitive with fixAvailable false
+    // Transitive with fixAvailable false - no effects field
     expect(result.details?.browserify).toEqual({
       isDirect: false,
       via: [],
       fixAvailable: false,
-      directParents: ["browserify"],
+      directParents: [],
+      directParentsAreDev: false,
+      severity: "moderate",
       vulnerableRange: "*",
       patchedVersionExists: "unknown",
     });
 
-    // Transitive with fixAvailable true (boolean)
+    // Transitive with fixAvailable true (boolean) - no effects field
     expect(result.details?.['deep-package']).toEqual({
       isDirect: false,
       via: ["a", "b", "c"], // at most 3
       fixAvailable: true,
-      directParents: ["a"],
+      directParents: [],
+      directParentsAreDev: false,
+      severity: "low",
       vulnerableRange: "*",
       patchedVersionExists: "unknown",
     });
@@ -300,6 +309,157 @@ describe("parseAudit", () => {
   it("returns empty details for legacy advisories format", () => {
     const result = parseAudit(AUDIT_LEGACY);
     expect(result.details).toEqual({});
+  });
+
+  it("records each vulnerability's own severity on its audit detail", () => {
+    const result = parseAudit(AUDIT_V2_WITH_DETAILS);
+    expect(result.details?.lodash.severity).toBe("high");
+    expect(result.details?.elliptic.severity).toBe("critical");
+    expect(result.details?.browserify.severity).toBe("moderate");
+    expect(result.details?.['deep-package'].severity).toBe("low");
+  });
+
+  it("records the entry's top-level range as vulnerableRange", () => {
+    const auditJson = JSON.stringify({
+      vulnerabilities: {
+        "test-pkg": {
+          severity: "high",
+          isDirect: false,
+          range: ">=1.0.0 <2.0.0",
+          via: [{ source: 1, title: "Test", severity: "high" }],
+          fixAvailable: false,
+        },
+      },
+      metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 1, critical: 0, total: 1 } },
+    });
+    const result = parseAudit(auditJson);
+    expect(result.details?.['test-pkg'].vulnerableRange).toBe(">=1.0.0 <2.0.0");
+  });
+
+  it("uses entry's range when no advisory object has a range", () => {
+    const auditJson = JSON.stringify({
+      vulnerabilities: {
+        "test-pkg": {
+          severity: "high",
+          isDirect: false,
+          range: "*",
+          via: [{ source: 1, title: "Test", severity: "high" }, "parent-pkg"],
+          fixAvailable: false,
+        },
+      },
+      metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 1, critical: 0, total: 1 } },
+    });
+    const result = parseAudit(auditJson);
+    expect(result.details?.['test-pkg'].vulnerableRange).toBe("*");
+  });
+
+  it("computes directParents by walking effects upward", () => {
+    const auditJson = JSON.stringify({
+      vulnerabilities: {
+        "uglify-js": {
+          severity: "critical",
+          isDirect: false,
+          range: "<=2.5.0",
+          effects: ["burrito"],
+          via: [{ source: 1, title: "Test", severity: "critical" }],
+          fixAvailable: false,
+        },
+        "burrito": {
+          severity: "high",
+          isDirect: false,
+          range: ">=0.1.2",
+          effects: ["bunker"],
+          via: [{ source: 2, title: "Test", severity: "high" }, "uglify-js"],
+          fixAvailable: false,
+        },
+        "bunker": {
+          severity: "high",
+          isDirect: false,
+          range: "*",
+          effects: ["runforcover"],
+          via: [{ source: 3, title: "Test", severity: "high" }, "burrito"],
+          fixAvailable: false,
+        },
+        "runforcover": {
+          severity: "high",
+          isDirect: false,
+          range: "*",
+          effects: ["tap"],
+          via: [{ source: 4, title: "Test", severity: "high" }, "bunker"],
+          fixAvailable: false,
+        },
+        "tap": {
+          severity: "high",
+          isDirect: false,
+          range: "0.1.1 - 1.0.7",
+          effects: ["taper"],
+          via: [{ source: 5, title: "Test", severity: "high" }, "runforcover"],
+          fixAvailable: false,
+        },
+        "taper": {
+          severity: "high",
+          isDirect: true,
+          range: "*",
+          effects: [],
+          via: [{ source: 6, title: "Test", severity: "high" }, "tap"],
+          fixAvailable: false,
+        },
+      },
+      metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 5, critical: 1, total: 6 } },
+    });
+    const result = parseAudit(auditJson);
+    expect(result.details?.['uglify-js'].directParents).toEqual(["taper"]);
+    expect(result.details?.['burrito'].directParents).toEqual(["taper"]);
+    expect(result.details?.['bunker'].directParents).toEqual(["taper"]);
+    expect(result.details?.['runforcover'].directParents).toEqual(["taper"]);
+    expect(result.details?.['tap'].directParents).toEqual(["taper"]);
+    expect(result.details?.['taper'].directParents).toEqual(["taper"]);
+  });
+
+  it("guards against cycles in effects walk", () => {
+    const auditJson = JSON.stringify({
+      vulnerabilities: {
+        "pkg-a": {
+          severity: "high",
+          isDirect: false,
+          range: "*",
+          effects: ["pkg-b"],
+          via: [{ source: 1, title: "Test", severity: "high" }],
+          fixAvailable: false,
+        },
+        "pkg-b": {
+          severity: "high",
+          isDirect: false,
+          range: "*",
+          effects: ["pkg-a"],
+          via: [{ source: 2, title: "Test", severity: "high" }, "pkg-a"],
+          fixAvailable: false,
+        },
+      },
+      metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 2, critical: 0, total: 2 } },
+    });
+    const result = parseAudit(auditJson);
+    // Both should have empty directParents due to cycle
+    expect(result.details?.['pkg-a'].directParents).toEqual([]);
+    expect(result.details?.['pkg-b'].directParents).toEqual([]);
+  });
+
+  it("records effect name when not in vulnerabilities map", () => {
+    const auditJson = JSON.stringify({
+      vulnerabilities: {
+        "elliptic": {
+          severity: "low",
+          isDirect: false,
+          range: "*",
+          effects: ["browserify-sign", "create-ecdh"],
+          via: [{ source: 1, title: "Test", severity: "low" }],
+          fixAvailable: true,
+        },
+      },
+      metadata: { vulnerabilities: { info: 0, low: 1, moderate: 0, high: 0, critical: 0, total: 1 } },
+    });
+    const result = parseAudit(auditJson);
+    expect(result.details?.['elliptic'].directParents).toEqual(["browserify-sign", "create-ecdh"]);
   });
 });
 
@@ -831,6 +991,159 @@ describe("buildVitals", () => {
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
     expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: 3, failed: 2, parsed: true, failedNames: [] });
+  });
+
+  it("skips build when there is no build script", async () => {
+    const repoPath = await writePatient({ test: "true" });
+    await fs.writeFile(path.join(repoPath, "package-lock.json"), "{}", "utf8");
+
+    const calls: string[] = [];
+    const runner = fakeRunner({
+      "npm ci": { exitCode: 0, stdout: "", stderr: "" },
+      "npm test -- --coverage": { exitCode: 0, stdout: "Tests  3 passed (3)\n", stderr: "" },
+      "npm audit --json": { exitCode: 0, stdout: "{}", stderr: "" },
+      "npm outdated --json": { exitCode: 1, stdout: "{}", stderr: "" },
+    }, calls);
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+    expect(vitals.build).toEqual({ command: null, exitCode: null, ok: true, note: "no build script; build skipped" });
+    // npm run build should not be called
+    expect(calls).not.toContain("npm run build");
+  });
+
+  it("handles missing package.json gracefully in audit step", async () => {
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    await fs.writeFile(path.join(repoPath, "package-lock.json"), "{}", "utf8");
+    // Remove package.json
+    await fs.rm(path.join(repoPath, "package.json"), { force: true });
+
+    const runner = fakeRunner({
+      "npm ci": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 0, stdout: "Tests  3 passed (3)\n", stderr: "" },
+      "npm audit --json": { exitCode: 0, stdout: AUDIT_V2_WITH_METADATA, stderr: "" },
+      "npm outdated --json": { exitCode: 1, stdout: "{}", stderr: "" },
+    });
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+    expect(vitals.audit).toBeDefined();
+    // Should not crash, markAuditDowngrades handles missing package.json
+  });
+
+  it("records directParentsAreDev based on devDependencies", async () => {
+    const auditJson = JSON.stringify({
+      vulnerabilities: {
+        "taper": {
+          severity: "high",
+          isDirect: true,
+          range: "*",
+          effects: [],
+          via: [{ source: 1, title: "Test", severity: "high" }, "tap"],
+          fixAvailable: false,
+        },
+        "tap": {
+          severity: "high",
+          isDirect: false,
+          range: "0.1.1 - 1.0.7",
+          effects: ["taper"],
+          via: [{ source: 2, title: "Test", severity: "high" }, "runforcover"],
+          fixAvailable: false,
+        },
+        "runforcover": {
+          severity: "high",
+          isDirect: false,
+          range: "*",
+          effects: ["tap"],
+          via: [{ source: 3, title: "Test", severity: "high" }, "bunker"],
+          fixAvailable: false,
+        },
+      },
+      metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 3, critical: 0, total: 3 } },
+    });
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    // Write package.json with taper in devDependencies
+    await fs.writeFile(path.join(repoPath, "package.json"), JSON.stringify({
+      name: "patient",
+      scripts: { build: "true", test: "true" },
+      devDependencies: { taper: "*" },
+    }), "utf8");
+    await fs.writeFile(path.join(repoPath, "package-lock.json"), "{}", "utf8");
+
+    const runner = fakeRunner({
+      "npm ci": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 0, stdout: "Tests  3 passed (3)\n", stderr: "" },
+      "npm audit --json": { exitCode: 0, stdout: auditJson, stderr: "" },
+      "npm outdated --json": { exitCode: 1, stdout: "{}", stderr: "" },
+    });
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+    // taper is direct, its own parent - should be dev
+    expect(vitals.audit.details?.['taper'].directParentsAreDev).toBe(true);
+    // tap's direct parent is taper (devDependency)
+    expect(vitals.audit.details?.['tap'].directParentsAreDev).toBe(true);
+    // runforcover's direct parent is taper (devDependency)
+    expect(vitals.audit.details?.['runforcover'].directParentsAreDev).toBe(true);
+  });
+
+  it("sets patchedVersionExists to false when vulnerableRange is *", async () => {
+    const auditJson = JSON.stringify({
+      vulnerabilities: {
+        "test-pkg": {
+          severity: "high",
+          isDirect: false,
+          range: "*",
+          effects: ["parent"],
+          via: [{ source: 1, title: "Test", severity: "high" }],
+          fixAvailable: false,
+        },
+        "parent": {
+          severity: "high",
+          isDirect: true,
+          range: "*",
+          effects: [],
+          via: [{ source: 2, title: "Test", severity: "high" }, "test-pkg"],
+          fixAvailable: false,
+        },
+      },
+      metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 2, critical: 0, total: 2 } },
+    });
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    await fs.writeFile(path.join(repoPath, "package.json"), JSON.stringify({
+      name: "patient",
+      scripts: { build: "true", test: "true" },
+      dependencies: { parent: "*" },
+    }), "utf8");
+    await fs.writeFile(path.join(repoPath, "package-lock.json"), "{}", "utf8");
+
+    const runner = fakeRunner({
+      "npm ci": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 0, stdout: "Tests  3 passed (3)\n", stderr: "" },
+      "npm audit --json": { exitCode: 0, stdout: auditJson, stderr: "" },
+      "npm outdated --json": { exitCode: 1, stdout: "{}", stderr: "" },
+    });
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+    // vulnerableRange is "*", so patchedVersionExists should be false without registry lookup
+    expect(vitals.audit.details?.['test-pkg'].patchedVersionExists).toBe(false);
+    expect(vitals.audit.details?.['parent'].patchedVersionExists).toBe(false);
   });
 });
 

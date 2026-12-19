@@ -1,0 +1,322 @@
+{
+  "babel-template": {
+    "severity": "critical",
+    "isDirect": false,
+    "range": "*",
+    "effects": [],
+    "nodes": [
+      "node_modules/babel-template"
+    ],
+    "fixAvailable": true,
+    "via": [
+      "babel-traverse"
+    ]
+  },
+  "babel-traverse": {
+    "severity": "critical",
+    "isDirect": false,
+    "range": "*",
+    "effects": [
+      "babel-template",
+      "istanbul-lib-instrument"
+    ],
+    "nodes": [
+      "node_modules/babel-traverse"
+    ],
+    "fixAvailable": {
+      "name": "browserify-istanbul",
+      "version": "2.0.0",
+      "isSemVerMajor": true
+    },
+    "via": [
+      {
+        "title": "Babel vulnerable to arbitrary code execution when compiling specifically crafted malicious code",
+        "range": "<7.23.2",
+        "severity": "critical"
+      }
+    ]
+  },
+  "browserify-istanbul": {
+    "severity": "critical",
+    "isDirect": true,
+    "range": ">=3.0.0",
+    "effects": [],
+    "nodes": [
+      "node_modules/browserify-istanbul"
+    ],
+    "fixAvailable": {
+      "name": "browserify-istanbul",
+      "version": "2.0.0",
+      "isSemVerMajor": true
+    },
+    "via": [
+      "istanbul-lib-instrument"
+    ]
+  },
+  "bunker": {
+    "severity": "high",
+    "isDirect": false,
+    "range": "*",
+    "effects": [
+      "runforcover"
+    ],
+    "nodes": [
+      "node_modules/bunker"
+    ],
+    "fixAvailable": false,
+    "via": [
+      "burrito"
+    ]
+  },
+  "burrito": {
+    "severity": "high",
+    "isDirect": false,
+    "range": ">=0.1.2",
+    "effects": [
+      "bunker"
+    ],
+    "nodes": [
+      "node_modules/burrito"
+    ],
+    "fixAvailable": false,
+    "via": [
+      "uglify-js"
+    ]
+  },
+  "coveralls": {
+    "severity": "moderate",
+    "isDirect": true,
+    "range": "*",
+    "effects": [],
+    "nodes": [
+      "node_modules/coveralls"
+    ],
+    "fixAvailable": false,
+    "via": [
+      "request"
+    ]
+  },
+  "elliptic": {
+    "severity": "low",
+    "isDirect": false,
+    "range": "*",
+    "effects": [
+      "browserify-sign",
+      "create-ecdh"
+    ],
+    "nodes": [
+      "node_modules/elliptic"
+    ],
+    "fixAvailable": true,
+    "via": [
+      {
+        "title": "Elliptic Uses a Cryptographic Primitive with a Risky Implementation",
+        "range": "<=6.6.1",
+        "severity": "low"
+      }
+    ]
+  },
+  "eslint": {
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "0.3.0 - 0.6.2 || 1.4.0 - 6.0.0-rc.0",
+    "effects": [
+      "eslint-plugin-react",
+      "standard"
+    ],
+    "nodes": [
+      "node_modules/eslint"
+    ],
+    "fixAvailable": {
+      "name": "standard",
+      "version": "17.1.2",
+      "isSemVerMajor": true
+    },
+    "via": [
+      "glob",
+      "shelljs"
+    ]
+  },
+  "form-data": {
+    "severity": "critical",
+    "isDirect": false,
+    "range": "<=2.5.5",
+    "effects": [
+      "request"
+    ],
+    "nodes": [
+      "node_modules/request/node_modules/form-data"
+    ],
+    "fixAvailable": false,
+    "via": [
+      {
+        "title": "form-data uses unsafe random function in form-data for choosing boundary",
+        "range": "<2.5.4",
+        "severity": "critical"
+      },
+      {
+        "title": "form-data: CRLF injection in form-data via unescaped multipart field names and filenames",
+        "range": "<2.5.6",
+        "severity": "high"
+      }
+    ]
+  },
+  "istanbul-lib-instrument": {
+    "severity": "critical",
+    "isDirect": false,
+    "range": "<=1.10.2",
+    "effects": [
+      "browserify-istanbul"
+    ],
+    "nodes": [
+      "node_modules/istanbul-lib-instrument"
+    ],
+    "fixAvailable": {
+      "name": "browserify-istanbul",
+      "version": "2.0.0",
+      "isSemVerMajor": true
+    },
+    "via": [
+      "babel-template",
+      "babel-traverse"
+    ]
+  },
+  "request": {
+    "severity": "critical",
+    "isDirect": false,
+    "range": "*",
+    "effects": [
+      "coveralls"
+    ],
+    "nodes": [
+      "node_modules/request"
+    ],
+    "fixAvailable": false,
+    "via": [
+      {
+        "title": "Server-Side Request Forgery in Request",
+        "range": "<=2.88.2",
+        "severity": "moderate"
+      },
+      "form-data",
+      "qs",
+      "tough-cookie",
+      "uuid"
+    ]
+  },
+  "runforcover": {
+    "severity": "high",
+    "isDirect": false,
+    "range": "*",
+    "effects": [
+      "tap"
+    ],
+    "nodes": [
+      "node_modules/runforcover"
+    ],
+    "fixAvailable": false,
+    "via": [
+      "bunker"
+    ]
+  },
+  "shelljs": {
+    "severity": "high",
+    "isDirect": false,
+    "range": "<=0.8.5",
+    "effects": [
+      "eslint"
+    ],
+    "nodes": [
+      "node_modules/shelljs"
+    ],
+    "fixAvailable": {
+      "name": "standard",
+      "version": "17.1.2",
+      "isSemVerMajor": true
+    },
+    "via": [
+      {
+        "title": "Improper Privilege Management in shelljs",
+        "range": "<0.8.5",
+        "severity": "moderate"
+      },
+      {
+        "title": "Improper Privilege Management in shelljs",
+        "range": "<0.8.5",
+        "severity": "high"
+      },
+      "glob"
+    ]
+  },
+  "standard": {
+    "severity": "moderate",
+    "isDirect": true,
+    "range": "3.3.0 || 4.1.0 - 4.3.3 || 5.0.1-0 - 15.0.1",
+    "effects": [],
+    "nodes": [
+      "node_modules/standard"
+    ],
+    "fixAvailable": {
+      "name": "standard",
+      "version": "17.1.2",
+      "isSemVerMajor": true
+    },
+    "via": [
+      "eslint",
+      "eslint-plugin-react",
+      "standard-engine"
+    ]
+  },
+  "tap": {
+    "severity": "high",
+    "isDirect": false,
+    "range": "0.1.1 - 1.0.7",
+    "effects": [
+      "taper"
+    ],
+    "nodes": [
+      "node_modules/tap"
+    ],
+    "fixAvailable": false,
+    "via": [
+      "runforcover"
+    ]
+  },
+  "taper": {
+    "severity": "high",
+    "isDirect": true,
+    "range": "*",
+    "effects": [],
+    "nodes": [
+      "node_modules/taper"
+    ],
+    "fixAvailable": false,
+    "via": [
+      "tap"
+    ]
+  },
+  "uglify-js": {
+    "severity": "critical",
+    "isDirect": false,
+    "range": "<=2.5.0",
+    "effects": [
+      "burrito"
+    ],
+    "nodes": [
+      "node_modules/uglify-js"
+    ],
+    "fixAvailable": false,
+    "via": [
+      {
+        "title": "Regular Expression Denial of Service in uglify-js",
+        "range": "<2.6.0",
+        "severity": "high"
+      },
+      {
+        "title": "Incorrect Handling of Non-Boolean Comparisons During Minification in uglify-js",
+        "range": "<2.4.24",
+        "severity": "critical"
+      }
+    ]
+  }
+}

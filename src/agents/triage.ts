@@ -168,8 +168,12 @@ export interface AuditDetail {
   via: string[];
   /** Fix availability: false, true, or { name, version, isSemVerMajor, isDowngrade? }. */
   fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean; isDowngrade?: boolean };
-  /** Direct dependencies that pull this vulnerable package in (walked from via/nodes). */
+  /** Direct dependencies that pull this vulnerable package in (walked from effects upward). */
   directParents: string[];
+  /** Whether every direct parent is a devDependency. */
+  directParentsAreDev: boolean;
+  /** The vulnerability's own severity. */
+  severity: Severity;
   /** The vulnerable version range from the advisory (e.g., "<1.2.3", ">=1.0.0 <2.0.0"). */
   vulnerableRange: string;
   /** Whether any published version exists outside the advisory range. */
@@ -283,6 +287,8 @@ function auditFromVulnerabilities(
     if (!isPlainObject(entry)) {
       continue;
     }
+    // A package has its own advisory if it has a severity at the top level.
+    // The `via` array can contain objects (advisory details) or strings (dependency chain).
     // A string `via` names a dependency the package is vulnerable through; an
     // object `via` is an advisory against this package itself.
     const via = entry.via;
@@ -290,18 +296,17 @@ function auditFromVulnerabilities(
     if (!hasOwnAdvisory) {
       continue;
     }
+    const severity = asSeverity(entry.severity);
     packages.push(name);
-    if (precounted === null) {
-      const severity = asSeverity(entry.severity);
-      if (severity !== undefined) {
-        counts[severity] += 1;
-      }
+    if (precounted === null && severity !== undefined) {
+      counts[severity] += 1;
     }
     // Extract details for npm >= 7 vulnerabilities format
     const viaStrings = Array.isArray(via)
       ? via.filter((v): v is string => typeof v === "string").slice(0, 3)
       : [];
     // Extract vulnerable range from advisory objects in via
+    // If no advisory object has a range, use the entry's top-level `range` field
     let vulnerableRange = "*";
     if (Array.isArray(via)) {
       for (const v of via) {
@@ -310,6 +315,9 @@ function auditFromVulnerabilities(
           break;
         }
       }
+    }
+    if (vulnerableRange === "*" && typeof entry.range === "string") {
+      vulnerableRange = entry.range;
     }
     const fixAvailable = entry.fixAvailable;
     let fixDetail: AuditDetail["fixAvailable"] = false;
@@ -328,9 +336,13 @@ function auditFromVulnerabilities(
     } else if (Array.isArray(entry.nodes)) {
       isDirect = entry.nodes.length === 0;
     }
-    // directParents: walk the nodes/via chain to find direct dependencies
-    const directParents = findDirectParents(entry, viaStrings, isDirect);
-    details[name] = { isDirect, via: viaStrings, fixAvailable: fixDetail, directParents, vulnerableRange, patchedVersionExists: "unknown" };
+    // directParents: walk effects upward to find direct dependencies
+    const directParents = findDirectParentsByEffects(vulnerabilities, name);
+    // Determine if all direct parents are devDependencies
+    // This will be computed later in buildVitals when package.json is available
+    const directParentsAreDev = false; // placeholder, updated in buildVitals
+    // severity is already declared above from asSeverity(entry.severity)
+    details[name] = { isDirect, via: viaStrings, fixAvailable: fixDetail, directParents, directParentsAreDev, severity: severity ?? "moderate", vulnerableRange, patchedVersionExists: "unknown" };
   }
   return { counts, packages: packages.sort(compareStrings), details };
 }
@@ -386,6 +398,50 @@ function zeroCounts(): AuditCounts {
 }
 
 /**
+ * Finds the direct dependencies that pull in a vulnerable package by walking
+ * the `effects` field upward (effects lists the packages that depend on this one)
+ * until reaching entries with `isDirect: true`. A direct package is its own parent.
+ * Guards against cycles. When an effect name is not in the vulnerabilities map,
+ * stops there and records that name.
+ */
+export function findDirectParentsByEffects(
+  vulnerabilities: Record<string, unknown>,
+  packageName: string,
+  visited: Set<string> = new Set(),
+): string[] {
+  if (visited.has(packageName)) {
+    return [];
+  }
+  visited.add(packageName);
+
+  const entry = vulnerabilities[packageName];
+  if (!entry || typeof entry !== "object") {
+    // Effect name not in vulnerabilities map: record it and stop
+    return [packageName];
+  }
+
+  const obj = entry as Record<string, unknown>;
+  const isDirect = typeof obj.isDirect === "boolean" && obj.isDirect;
+  if (isDirect) {
+    return [packageName];
+  }
+
+  const effects = obj.effects;
+  if (!Array.isArray(effects) || effects.length === 0) {
+    return [];
+  }
+
+  const parents: string[] = [];
+  for (const effect of effects) {
+    if (typeof effect !== "string") continue;
+    const effectParents = findDirectParentsByEffects(vulnerabilities, effect, new Set(visited));
+    parents.push(...effectParents);
+  }
+  return parents;
+}
+
+/**
+ * @deprecated Use findDirectParentsByEffects instead.
  * Finds the direct dependencies that pull in a vulnerable package by walking
  * the npm audit dependency chain (nodes or via strings).
  * Returns the first package in the chain that is a direct dependency of the project.
@@ -999,12 +1055,29 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
       packageJson = undefined;
     }
     const withDowngrades = markAuditDowngrades(parsed, packageJson);
+    // Compute directParentsAreDev for each detail
+    if (withDowngrades.details && isPlainObject(packageJson)) {
+      const pkg = packageJson as Record<string, unknown>;
+      const depMaps = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
+        .map((k) => pkg[k])
+        .filter(isPlainObject) as Record<string, string>[];
+      const devDepMap = (pkg.devDependencies as Record<string, string> | undefined) ?? {};
+      for (const [, detail] of Object.entries(withDowngrades.details)) {
+        const allDev = detail.directParents.length > 0 && detail.directParents.every((parent) => Object.prototype.hasOwnProperty.call(devDepMap, parent));
+        detail.directParentsAreDev = allDev;
+      }
+    }
     // Check for patched versions for packages with fixAvailable: false
     if (withDowngrades.details) {
       for (const [name, detail] of Object.entries(withDowngrades.details)) {
         const fix = detail.fixAvailable;
-        if (fix === false && detail.vulnerableRange && detail.vulnerableRange !== "*") {
-          detail.patchedVersionExists = await checkPatchedVersionExists(runner, repoPath, name, detail.vulnerableRange);
+        if (fix === false) {
+          if (detail.vulnerableRange === "*") {
+            // Range "*" means every version is vulnerable: no patched version exists, no registry lookup
+            detail.patchedVersionExists = false;
+          } else if (detail.vulnerableRange) {
+            detail.patchedVersionExists = await checkPatchedVersionExists(runner, repoPath, name, detail.vulnerableRange);
+          }
         }
       }
     }
