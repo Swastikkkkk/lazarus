@@ -826,14 +826,19 @@ describe("security planning edge cases", () => {
     expect(security[0].title).toBe("Upgrade lodash to 4.17.21 in package.json, which clears pkg-a");
   });
 
-  it("low/moderate with downgrade fixAvailable object creates 'do not downgrade' job", () => {
+  it("low/moderate with downgrade fixAvailable object adds to skippedNoSafeFix", () => {
     const vitals = vitalsWithAuditDetails(["pkg-a"], {
       'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "3.0.0", isSemVerMajor: true, isDowngrade: true }, directParents: ["parent"], directParentsAreDev: false, severity: "moderate" },
     });
     const plan = planJobs(vitals);
     const security = plan.jobs.filter((j) => j.concern === "security");
-    expect(security).toHaveLength(1);
-    expect(security[0].title).toContain("do not downgrade");
+    expect(security).toHaveLength(0);
+    expect(plan.skippedNoSafeFix).toHaveLength(1);
+    expect(plan.skippedNoSafeFix[0]).toEqual({
+      name: "pkg-a",
+      severity: "moderate",
+      reason: "only fix npm offers is an older major",
+    });
   });
 
   it("low/moderate with fixAvailable true/missing and patchedVersionExists true creates overrides job", () => {
@@ -886,14 +891,19 @@ describe("security planning edge cases", () => {
     expect(security[0].title).toBe("Upgrade lodash to 4.17.21 in package.json, which clears pkg-a");
   });
 
-  it("noParentPackages: low/moderate with downgrade fix creates 'do not downgrade' job", () => {
+  it("noParentPackages: low/moderate with downgrade fix adds to skippedNoSafeFix", () => {
     const vitals = vitalsWithAuditDetails(["pkg-a"], {
       'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "3.0.0", isSemVerMajor: true, isDowngrade: true }, directParents: [], directParentsAreDev: false, severity: "moderate" },
     });
     const plan = planJobs(vitals);
     const security = plan.jobs.filter((j) => j.concern === "security");
-    expect(security).toHaveLength(1);
-    expect(security[0].title).toContain("do not downgrade");
+    expect(security).toHaveLength(0);
+    expect(plan.skippedNoSafeFix).toHaveLength(1);
+    expect(plan.skippedNoSafeFix[0]).toEqual({
+      name: "pkg-a",
+      severity: "moderate",
+      reason: "only fix npm offers is an older major",
+    });
   });
 
   it("noParentPackages: low/moderate with non-downgrade fix creates upgrade job", () => {

@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/108-fix-two-planner-tests.md",
+  "model": "nvidia2/nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-19T13:10:08Z",
+  "finished": "2026-12-19T13:13:11Z",
+  "exit": 0,
+  "run_id": "50490424504"
+}
