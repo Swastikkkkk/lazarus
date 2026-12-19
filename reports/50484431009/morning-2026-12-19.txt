@@ -1,0 +1,34 @@
+Quiet shift: 3 dependency upgrades merged cleanly, but 8 jobs stalled and now need a human.
+Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request for 3.5 hours.
+
+What changed:
+known security warnings in its packages: 40 to 22 (better)
+packages behind their latest version: 3 to 2 (better)
+
+Fixed:
+3 fixes were merged after passing the tests and the SonarQube quality gate:
+- Upgrade karma-tap in package.json to the newest version that clears glob (npm audit suggests 1.0.4, an older major, so do not downgrade)
+and 2 more
+
+What went wrong:
+- J02 (Remove or replace the devDependency coveralls, which pull...): needs a human after 2 attempts: Surgeon ended with status no_change
+and 9 more
+
+Not started for lack of time:
+- Not started for lack of time: J17 (Fix 1 SonarQube bug in lib/tunnel.js)
+- Not started for lack of time: J02 (Remove or replace the devDependency coveralls, which pull...)
+- Not started for lack of time: J01 (Clear the advisories reached through browserify-istanbul...)
+- Not started for lack of time: J06 (Remove or replace the devDependency taper, which pulls in...)
+- Not started for lack of time: J07 (Add an npm overrides entry in package.json that pins elli...)
+- Not started for lack of time: J16 (Fix 1 SonarQube bug in lib/oauth.js)
+- Not started for lack of time: J13 (Fix 1 SonarQube vulnerability in lib/helpers.js)
+
+Needs you:
+- J02 needs a human after 2 attempts: Surgeon ended with status no_change
+and 7 more
+
+No safe fix:
+Every critical and high advisory has a planned fix job.
+
+Full report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50484431009
+Run log: https://github.com/Swastikkkkk/lazarus/actions/runs/50484431009

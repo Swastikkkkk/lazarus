@@ -1,0 +1,7 @@
+d0cc6d2 merge job J05: Upgrade standard to 17.1.2 in package.json, which clears shelljs (gate passed)
+aac3470 job J05: Upgrade standard to 17.1.2 in package.json, which clears shelljs
+d9775cb merge job J04: Upgrade karma-tap in package.json to the newest version that clears minimatch (npm audit suggests 1.0.4, an older major, so do not downgrade) (gate passed)
+cf3cb28 job J04: Upgrade karma-tap in package.json to the newest version that clears minimatch (npm audit suggests 1.0.4, an older major, so do not downgrade)
+f81e5f9 job J04: Upgrade karma-tap in package.json to the newest version that clears minimatch (npm audit suggests 1.0.4, an older major, so do not downgrade)
+b37443e merge job J03: Upgrade karma-tap in package.json to the newest version that clears glob (npm audit suggests 1.0.4, an older major, so do not downgrade) (gate passed)
+e8b294d job J03: Upgrade karma-tap in package.json to the newest version that clears glob (npm audit suggests 1.0.4, an older major, so do not downgrade)
