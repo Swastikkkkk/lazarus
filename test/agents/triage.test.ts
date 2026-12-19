@@ -252,6 +252,21 @@ describe("parseAudit", () => {
     expect(parseAudit("[]")).toEqual({ counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, packages: [] });
   });
 
+  it("returns zero findings when parsed is not an object", () => {
+    // Tests the branch: if (typeof parsed !== "object" || parsed === null)
+    expect(parseAudit("42")).toEqual({ counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, packages: [] });
+    expect(parseAudit("true")).toEqual({ counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, packages: [] });
+    expect(parseAudit("null")).toEqual({ counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, packages: [] });
+  });
+
+  it("returns zero findings when neither vulnerabilities nor advisories present", () => {
+    // Tests the final fallback return in parseAudit
+    expect(parseAudit('{"metadata":{"vulnerabilities":{"info":0}}}')).toEqual({
+      counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 },
+      packages: [],
+    });
+  });
+
   it("returns details for npm >= 7 vulnerabilities format with fixAvailable and isDirect", () => {
     const result = parseAudit(AUDIT_V2_WITH_DETAILS);
 
@@ -743,6 +758,59 @@ describe("fetchSonarMetrics", () => {
     expect(await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: blankCoverage.impl })).toEqual({
       status: "ok",
       metrics: { bugs: 0, vulnerabilities: null, codeSmells: null, securityHotspots: null, coverage: null },
+      issues: [],
+    });
+  });
+
+  it("handles non-JSON response", async () => {
+    const notJson = vi.fn(async () => {
+      const res = new Response("not json", { status: 200, headers: { "Content-Type": "text/plain" } });
+      return res;
+    });
+    const result = await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: notJson });
+    expect(result.status).toBe("error");
+    expect(result.error).toContain("SonarQube response was not JSON");
+  });
+
+  it("handles non-array measures", async () => {
+    const badMeasures = fakeFetch({ component: { measures: "not an array" } });
+    expect(await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: badMeasures.impl })).toEqual({
+      status: "error",
+      error: "SonarQube response had no component.measures array",
+    });
+  });
+
+  it("skips non-object entries in measures", async () => {
+    const badEntries = fakeFetch({
+      component: { measures: ["string", 123, null, { metric: "bugs", value: "5" }] },
+    });
+    const result = await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: badEntries.impl });
+    expect(result).toEqual({
+      status: "ok",
+      metrics: { bugs: 5, vulnerabilities: null, codeSmells: null, securityHotspots: null, coverage: null },
+      issues: [],
+    });
+  });
+
+  it("skips entries with missing or invalid metric/value", async () => {
+    const badEntries = fakeFetch({
+      component: {
+        measures: [
+          { metric: "bugs" }, // no value
+          { value: "10" }, // no metric
+          { metric: "bugs", value: "" }, // empty value
+          { metric: "bugs", value: "   " }, // whitespace value
+          { metric: "unknown_metric", value: "42" }, // unknown metric
+          { metric: "bugs", value: "not-a-number" }, // NaN
+          { metric: "bugs", value: "Infinity" }, // Infinity
+          { metric: "bugs", value: "3" }, // valid
+        ],
+      },
+    });
+    const result = await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: badEntries.impl });
+    expect(result).toEqual({
+      status: "ok",
+      metrics: { bugs: 3, vulnerabilities: null, codeSmells: null, securityHotspots: null, coverage: null },
       issues: [],
     });
   });
