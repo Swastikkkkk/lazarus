@@ -1,0 +1,8 @@
+Stop planning jobs that cannot succeed for low and moderate audit findings. On the request fork, npm audit lists many moderate packages whose only fix npm offers is an older major (browserify 3.29.1, karma-tap 1.0.4, tape 2.9.1, nyc 17.1.0, karma-browserify 0.1.0). Today the planner turns each into an "Upgrade X to the newest version that clears Y ... do not downgrade" job. The newest version is already installed, so those jobs end in needs_human. Change src/agents/planner.ts, the morning report code that prints noSafeFix, and their tests only.
+
+1. For a low or moderate finding whose only fix is a downgrade (fixAvailable.isDowngrade true, no non-downgrade fix), plan no job. Record it in a new list on the plan, skippedNoSafeFix, as { name, severity, reason: "only fix npm offers is an older major" }. Do the same for a low or moderate finding with no patched version (patchedVersionExists false), with reason "no patched version exists" (elliptic is one).
+2. Critical and high findings keep today's behaviour exactly.
+3. The morning report lists skippedNoSafeFix under its own heading, "Left alone (low or moderate, no safe fix)", one line each with name, severity and reason, after the existing no safe fix list. Empty list prints nothing.
+4. Tests with mocks: a moderate downgrade-only finding plans no job and appears in skippedNoSafeFix; a low finding with no patched version the same; a moderate finding with a normal upgrade still plans its job; a high downgrade-only finding still plans today's job; the report prints the new section only when the list is not empty.
+
+Run the changed tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests.
