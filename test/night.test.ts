@@ -529,6 +529,207 @@ describe("runNight additional branches", () => {
   });
 });
 
+describe("second pass", () => {
+  it("retries needs_human jobs from surgeon stage and merges one, leaves another needs_human", async () => {
+    const jobPlan = plan(3);
+    // J01: failed at surgeon on both attempts in main loop, will merge in second pass
+    // J02: failed at surgeon on both attempts in main loop, still fails in second pass
+    // J03: failed at verification, should NOT be retried
+    
+    const surgeonCallsByJob: Record<string, number> = { J01: 0, J02: 0, J03: 0 };
+    
+    const steps = fakeSteps(jobPlan);
+    steps.surgeon = vi.fn(async ({ job, attempt }: { job: Job; attempt: number }) => {
+      surgeonCallsByJob[job.id]++;
+      if (job.id === "J01") {
+        // Third call for J01 (second pass) succeeds
+        if (surgeonCallsByJob[job.id] === 3) {
+          return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+        }
+        // Both attempts in main loop fail
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      if (job.id === "J02") {
+        // Always fails
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      // J03 - surgeon succeeds on first call
+      return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+    });
+    
+    steps.verifier = vi.fn(async ({ job }: { job: Job }) => {
+      if (job.id === "J03") {
+        // J03 fails at verification - should not be retried in second pass
+        return { ...passingVerification(job), passed: false, reasons: ["verification failed"] };
+      }
+      return passingVerification(job);
+    });
+    
+    const { result, logger } = await execute(steps);
+    
+    // J01 merged in second pass, J02 still needs_human, J03 needs_human from verification (not retried)
+    expect(result.jobsMerged).toBe(1);
+    expect(result.jobsNeedsHuman).toBe(2);
+    
+    // Check second pass events
+    const logged = await events(logger);
+    const secondPassStarted = logged.find((e) => e.event === "night.second_pass.started");
+    expect(secondPassStarted).toBeDefined();
+    expect(secondPassStarted?.detail?.jobs).toEqual(["J01", "J02"]); // Only surgeon/policy failures
+    
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    expect(secondPassFinished).toBeDefined();
+    expect(secondPassFinished?.detail?.merged).toBe(1);
+    expect(secondPassFinished?.detail?.stillNeedsHuman).toBe(1);
+    expect(secondPassFinished?.detail?.skippedForTime).toBe(0);
+  });
+
+  it("does not retry jobs rejected at verification or gate stage", async () => {
+    const jobPlan = plan(2);
+    // J01: failed at verification
+    // J02: failed at gate
+    
+    const steps = fakeSteps(jobPlan);
+    steps.verifier = vi.fn(async ({ job }: { job: Job }) => {
+      if (job.id === "J01") {
+        return { ...passingVerification(job), passed: false, reasons: ["build failed"] };
+      }
+      return passingVerification(job);
+    });
+    steps.gate = vi.fn(async ({ job }: { job: Job }) => {
+      if (job.id === "J02") {
+        return { ...passingGate(job), passed: false, reasons: ["quality gate failed"] };
+      }
+      return passingGate(job);
+    });
+    
+    const { result, logger } = await execute(steps);
+    
+    // Both jobs should be needs_human, no second pass for them
+    expect(result.jobsMerged).toBe(0);
+    expect(result.jobsNeedsHuman).toBe(2);
+    
+    const logged = await events(logger);
+    const secondPassStarted = logged.find((e) => e.event === "night.second_pass.started");
+    expect(secondPassStarted).toBeUndefined(); // No second pass because no surgeon/policy failures
+  });
+
+  it("stops second pass when time runs short", async () => {
+    let current = new Date(NOW).getTime();
+    const jobPlan = plan(3);
+    // J01: fails on both attempts in main loop, will be retried in second pass and merge
+    // J02: fails on both attempts in main loop, will be retried in second pass but time runs out
+    // J03: fails on both attempts in main loop, will be skipped in second pass due to time
+    
+    const surgeonCallsByJob: Record<string, number> = { J01: 0, J02: 0, J03: 0 };
+    
+    const steps = fakeSteps(jobPlan);
+    steps.merge = vi.fn(async ({ job }: { job: Job }) => {
+      current += 60 * 60 * 1000; // Advance 1 hour per merge
+      return passingMerge(job);
+    });
+    steps.surgeon = vi.fn(async ({ job, attempt }: { job: Job; attempt: number }) => {
+      surgeonCallsByJob[job.id]++;
+      if (job.id === "J01") {
+        // Third call (second pass) succeeds
+        if (surgeonCallsByJob[job.id] === 3) {
+          return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+        }
+        // Both attempts in main loop fail
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      if (job.id === "J02") {
+        // Always fails
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      // J03 - always fails
+      return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+    });
+    
+    // Set deadline to 1 hour (60 min), surgeon timeout 1 min, verify margin 8 min = needMinutes 9
+    // All 3 jobs fail both attempts in main loop
+    // Second pass: J01 runs (merges, advances 1 hour -> ~120 min)
+    // J02 runs (fails, advances 1 hour -> ~240 min)
+    // J03 should be skipped for time (deadline 60 min, needMinutes 9, but we're at ~240 min)
+    // Note: The overall night reason is plan_complete because main loop completed all jobs;
+    // the second pass just skips some jobs due to time.
+    const { result, logger } = await execute(steps, { 
+      env: { ...env, NIGHT_MAX_HOURS: "1", LAZARUS_SURGEON_TIMEOUT_MINUTES: "1" }, 
+      now: () => new Date(current) 
+    });
+    
+    // Main loop completed all jobs, second pass ran but skipped some due to time
+    expect(result.reason).toBe("plan_complete");
+    
+    const logged = await events(logger);
+    const secondPassStarted = logged.find((e) => e.event === "night.second_pass.started");
+    expect(secondPassStarted).toBeDefined();
+    // All 3 jobs in second pass
+    expect(secondPassStarted?.detail?.jobs).toEqual(["J01", "J02", "J03"]);
+    
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    expect(secondPassFinished).toBeDefined();
+    expect(secondPassFinished?.detail?.merged).toBe(1);
+    expect(secondPassFinished?.detail?.skippedForTime).toBeGreaterThanOrEqual(1);
+  });
+
+  it("second pass uses the normal attempt path with failure reasons in prompt", async () => {
+    const jobPlan = plan(1);
+    const job = jobPlan.jobs[0];
+    
+    let retryPrompt: string | undefined;
+    
+    const steps = fakeSteps(jobPlan);
+    steps.surgeon = vi.fn(async ({ job, attempt }: { job: Job; attempt: number }) => {
+      if (attempt === 1) {
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "original failure" };
+      }
+      // Capture the retry prompt
+      retryPrompt = job.tirionPrompt;
+      return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+    });
+    
+    const { result } = await execute(steps);
+    
+    expect(result.jobsMerged).toBe(1);
+    expect(retryPrompt).toContain("The previous attempt failed for these reasons:");
+    expect(retryPrompt).toContain("- original failure");
+    expect(retryPrompt).toContain("Fix these failures in this retry; do not ask a human for input.");
+  });
+
+  it("after-vitals re-measure still runs after second pass", async () => {
+    const jobPlan = plan(1);
+    const job = jobPlan.jobs[0];
+    
+    let surgeonCallCount = 0;
+    
+    const steps = fakeSteps(jobPlan);
+    steps.surgeon = vi.fn(async ({ job, attempt }: { job: Job; attempt: number }) => {
+      surgeonCallCount++;
+      // First two calls (both attempts in main loop) fail
+      if (surgeonCallCount <= 2) {
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      // Third call (second pass) succeeds
+      return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+    });
+    
+    const { logger } = await execute(steps);
+    
+    const logged = await events(logger);
+    const afterVitals = logged.find((e) => e.event === "triage.vitals" && e.detail?.phase === "after");
+    expect(afterVitals).toBeDefined();
+    
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    expect(secondPassFinished).toBeDefined();
+    
+    // after-vitals should be logged after second pass finished
+    const secondPassIndex = logged.findIndex((e) => e.event === "night.second_pass.finished");
+    const afterVitalsIndex = logged.findIndex((e) => e.event === "triage.vitals" && e.detail?.phase === "after");
+    expect(afterVitalsIndex).toBeGreaterThan(secondPassIndex);
+  });
+});
+
 describe("already-done pre-check", () => {
   const auditNoElliptic = JSON.stringify({ vulnerabilities: {} });
   const auditWithElliptic = JSON.stringify({

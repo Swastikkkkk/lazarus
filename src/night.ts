@@ -99,6 +99,8 @@ interface StoredJobState {
   attempt: number;
   reasons?: string[];
   commitSha?: string;
+  /** The stage that last rejected this job (surgeon, policy, verification, gate, merge). */
+  lastRejectionStage?: string;
 }
 
 interface NightContext {
@@ -260,6 +262,65 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
       reason = "NIGHT_MAX_HOURS";
       break;
     }
+  }
+
+  // Second pass: retry jobs that need human and failed at surgeon or policy stage
+  const secondPassRecords = await checkpoints.load();
+  const secondPassJobs = plan.jobs.filter((job) => {
+    const state = storedJobState(secondPassRecords, job.id);
+    return state?.status === "needs_human" &&
+      (state.lastRejectionStage === "surgeon" || state.lastRejectionStage === "policy");
+  });
+
+  if (secondPassJobs.length > 0) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "night.second_pass.started",
+      detail: { jobs: secondPassJobs.map((j) => j.id) },
+    });
+
+    let merged = 0;
+    let stillNeedsHuman = 0;
+    let skippedForTime = 0;
+
+    for (const job of secondPassJobs) {
+      // Check time before each retry
+      const nowMs = context.now().getTime();
+      if (nowMs >= deadlineMs) {
+        skippedForTime++;
+        continue;
+      }
+      const minutesLeft = (deadlineMs - nowMs) / 60000;
+      if (minutesLeft < needMinutes) {
+        await context.logger.log({
+          agent: NIGHT_AGENT,
+          event: "night.time_left",
+          job: job.id,
+          detail: { minutesLeft: Math.round(minutesLeft), needMinutes, jobId: job.id, attempt: 3 },
+        });
+        skippedForTime++;
+        continue;
+      }
+
+      // Run the job again through the normal attempt path
+      const jobState = storedJobState(secondPassRecords, job.id);
+      await runPlannedJob(job, jobState, context, deadlineMs, needMinutes);
+
+      // Check the result
+      const updatedRecords = await checkpoints.load();
+      const updatedState = storedJobState(updatedRecords, job.id);
+      if (updatedState?.status === "merged") {
+        merged++;
+      } else if (updatedState?.status === "needs_human") {
+        stillNeedsHuman++;
+      }
+    }
+
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "night.second_pass.finished",
+      detail: { merged, stillNeedsHuman, skippedForTime },
+    });
   }
 
   const finalRecords = await checkpoints.load();
@@ -449,6 +510,7 @@ async function runPlannedJob(
 
   let attempt = saved?.status === "retry" ? saved.attempt + 1 : (saved?.attempt ?? 1);
   let reasons = saved?.reasons ?? [];
+  let lastFailureStage: string | undefined;
   if (saved === undefined) {
     await context.logger.log({
       agent: NIGHT_AGENT,
@@ -463,11 +525,12 @@ async function runPlannedJob(
     await context.checkpoints.markStep(NIGHT_AGENT, job.id, "running", undefined, running);
     const promptJob = attempt === 1 ? job : withFailureReasons(job, reasons);
     const outcome = await runAttempt(promptJob, attempt, context);
+    lastFailureStage = outcome.failure?.stage;
     if (outcome.failure === undefined) {
       const merged: StoredJobState = {
         status: "merged",
         attempt,
-        commitSha: outcome.failure === undefined ? outcome.merge.commitSha : undefined,
+        commitSha: outcome.merge.commitSha,
       };
       await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", outcome.merge.commitSha, merged);
       return;
@@ -487,13 +550,14 @@ async function runPlannedJob(
           status: "needs_human",
           attempt: 2,
           reasons: [...reasons, "no time left for a retry"],
+          lastRejectionStage: lastFailureStage,
         };
         await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
         await context.logger.log({
           agent: NIGHT_AGENT,
           event: "job.needs_human",
           job: job.id,
-          detail: { attempts: 2, reasons: needsHuman.reasons },
+          detail: { attempts: 2, reasons: needsHuman.reasons, lastRejectionStage: lastFailureStage },
         });
         return;
       }
@@ -509,6 +573,7 @@ async function runPlannedJob(
           status: "needs_human",
           attempt: 2,
           reasons: [...reasons, "no time left for a retry"],
+          lastRejectionStage: lastFailureStage,
         };
         await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
         await context.logger.log({
@@ -525,25 +590,25 @@ async function runPlannedJob(
       continue;
     }
 
-    const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons };
+    const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons, lastRejectionStage: lastFailureStage };
     await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
     await context.logger.log({
       agent: NIGHT_AGENT,
       event: "job.needs_human",
       job: job.id,
-      detail: { attempts: attempt, reasons },
+      detail: { attempts: attempt, reasons, lastRejectionStage: lastFailureStage },
     });
     return;
   }
 
   // A corrupt/manual checkpoint beyond attempt two must never create another retry.
-  const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons };
+  const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons, lastRejectionStage: lastFailureStage };
   await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
   await context.logger.log({
     agent: NIGHT_AGENT,
     event: "job.needs_human",
     job: job.id,
-    detail: { attempts: 2, reasons },
+    detail: { attempts: 2, reasons, lastRejectionStage: lastFailureStage },
   });
 }
 
