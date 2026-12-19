@@ -47,6 +47,8 @@ export interface Job {
   branch: string;
   /** The exact text to send to `tirion --prompt` for this job. */
   tirionPrompt: string;
+  /** For per-file SonarQube jobs: the specific issues this job should clear. */
+  sonarIssues?: { file: string; rule: string; line: number | null }[];
 }
 
 /** One open issue on the patient's tracker, when the caller has any. */
@@ -497,6 +499,7 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
               title,
               doneCondition,
               promptNote: promptLines.join("\n"),
+              sonarIssues: chunk.map((iss) => ({ file: iss.filePath, rule: iss.rule, line: iss.line })),
             });
           }
         }
@@ -576,6 +579,8 @@ interface JobSeed {
   doneCondition: string;
   /** Extra lines for the Surgeon's prompt (e.g. what an open issue says); several lines are joined with newlines. */
   promptNote?: string;
+  /** For per-file SonarQube jobs: the specific issues this job should clear. */
+  sonarIssues?: { file: string; rule: string; line: number | null }[];
 }
 
 function testsSeed(tests: VitalsTestResult): JobSeed {
@@ -643,6 +648,7 @@ function toJob(seed: JobSeed, index: number): Job {
     doneCondition: seed.doneCondition,
     branch,
     tirionPrompt: lines.join("\n"),
+    sonarIssues: seed.sonarIssues,
   };
 }
 

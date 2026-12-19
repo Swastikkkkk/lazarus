@@ -61,6 +61,8 @@ export interface DoneConditionContext {
   runner: CommandRunner;
   env: NodeJS.ProcessEnv;
   sonar?: FetchSonarOptions;
+  gitRunner?: GitRunner;
+  targetBranch?: string;
 }
 
 export type DoneConditionChecker = (
@@ -382,6 +384,8 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     runner,
     env,
     ...(options.sonar === undefined ? {} : { sonar: options.sonar }),
+    gitRunner: options.gitRunner ?? runGitCommand,
+    targetBranch: options.targetBranch,
   };
   const checker = options.doneConditionChecker ?? checkDoneCondition;
   const doneCondition = await checker(job, context);
@@ -727,6 +731,31 @@ export async function checkDoneCondition(
       : passedCondition();
   }
 
+  const auditCriticalHigh = /^npm audit reports no critical or high advisory for (.+)$/.exec(condition);
+  if (auditCriticalHigh !== null) {
+    const outcome = await safeRun(context.runner, "npm", ["audit", "--json"], context.worktreePath);
+    if (outcome.exitCode === null) {
+      return failed(`npm audit failed to start: ${outcome.stderr.trim() || "unknown error"}`);
+    }
+    const result = parseAudit(`${outcome.stdout}\n${outcome.stderr}`);
+    // Parse package names: comma-separated, with optional "and"
+    const packageNames = auditCriticalHigh[1]
+      .split(/,(?:\s*and\s*|\s+)/)
+      .map((s) => s.trim())
+      .filter((s) => s !== "");
+    const failingPackages: string[] = [];
+    for (const name of packageNames) {
+      const detail = result.details?.[name];
+      if (detail && (detail.severity === "critical" || detail.severity === "high")) {
+        failingPackages.push(name);
+      }
+    }
+    if (failingPackages.length > 0) {
+      return failed(`npm audit still reports a critical or high advisory for ${failingPackages.join(", ")}`);
+    }
+    return passedCondition();
+  }
+
   const outdated = /^npm outdated no longer lists (\S+)$/.exec(condition);
   if (outdated !== null) {
     const outcome = await safeRun(context.runner, "npm", ["outdated", "--json"], context.worktreePath);
@@ -753,6 +782,31 @@ export async function checkDoneCondition(
     return value === 0
       ? passedCondition()
       : failed(`SonarQube reports ${value} ${sonarMetric[1]}`);
+  }
+
+  const sonarFileIssues = /^SonarQube reports none of these issues in (\S+)$/.exec(condition);
+  if (sonarFileIssues !== null) {
+    const filePath = sonarFileIssues[1];
+    const gitRunner = context.gitRunner ?? runGitCommand;
+    const targetBranch = context.targetBranch ?? "origin/main";
+    // Get the base commit using merge-base with the target branch
+    const baseCommitOutcome = await gitRunner(["merge-base", "HEAD", targetBranch], context.worktreePath);
+    if (baseCommitOutcome.exitCode !== 0 || baseCommitOutcome.exitCode === null || !baseCommitOutcome.stdout.trim()) {
+      return failed(`could not determine base commit for ${targetBranch}`);
+    }
+    const baseCommit = baseCommitOutcome.stdout.trim();
+    // Get the list of changed files between the base commit and HEAD
+    const diffOutcome = await gitRunner(["diff", "--name-only", baseCommit, "--"], context.worktreePath);
+    if (diffOutcome.exitCode !== 0 || diffOutcome.exitCode === null) {
+      return failed(`git diff failed: ${diffOutcome.stderr.trim() || "unknown error"}`);
+    }
+    const changedFiles = diffOutcome.stdout.trim().split(/\r?\n/).filter((f) => f !== "");
+    const fileChanged = changedFiles.some((f) => f === filePath || f.endsWith(`/${filePath}`));
+    if (!fileChanged) {
+      return failed(`the job did not change ${filePath}`);
+    }
+    // The file was changed - defer final check to the gate
+    return { passed: true, reasons: ["file changed; final SonarQube check deferred to gate"] };
   }
 
   if (condition === "npm test exits 0") {

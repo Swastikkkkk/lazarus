@@ -160,6 +160,86 @@ export function buildSonarScannerArgs(options: {
 }
 
 /**
+ * Checks SonarQube for open issues matching the job's sonarIssues.
+ * Called after the quality gate passes for per-file SonarQube jobs.
+ */
+interface SonarIssuesCheckOptions {
+  job: Job;
+  token: string;
+  organization: string;
+  projectKey: string;
+  fetchImpl: typeof fetch;
+  baseUrl?: string;
+  gateMode: GateMode;
+  branch: string;
+  logger?: JsonlLogger;
+}
+
+interface SonarIssuesCheckResult {
+  passed: boolean;
+  reasons: string[];
+}
+
+async function checkSonarIssues(options: SonarIssuesCheckOptions): Promise<SonarIssuesCheckResult> {
+  const { job, token, organization, projectKey, fetchImpl, baseUrl, gateMode, branch, logger } = options;
+  const baseUrlResolved = (baseUrl ?? "https://sonarcloud.io").replace(/\/$/, "");
+  
+  // Group issues by file to minimize API calls
+  const issuesByFile = new Map<string, { rule: string; line: number | null }[]>();
+  for (const issue of job.sonarIssues!) {
+    const existing = issuesByFile.get(issue.file) ?? [];
+    existing.push({ rule: issue.rule, line: issue.line });
+    issuesByFile.set(issue.file, existing);
+  }
+
+  const reasons: string[] = [];
+  
+  for (const [file, rules] of issuesByFile) {
+    // Build the component key: projectKey:filePath
+    const componentKey = `${projectKey}:${file}`;
+    const url = new URL(`${baseUrlResolved}/api/issues/search`);
+    url.searchParams.set("componentKeys", componentKey);
+    url.searchParams.set("resolved", "false");
+    url.searchParams.set("ps", "100");
+    
+    // In branch mode, include the branch parameter
+    if (gateMode === "branch") {
+      url.searchParams.set("branch", branch);
+    }
+    // In main mode, no branch parameter (queries main branch)
+    
+    try {
+      const response = await fetchImpl(url, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        reasons.push(`SonarQube issues search failed for ${file} with HTTP ${response.status}: ${errorText}`);
+        continue;
+      }
+      
+      const payload = (await response.json()) as { issues?: Array<{ rule: string; line?: number; status?: string }> };
+      const openIssues = payload.issues ?? [];
+      
+      for (const ruleInfo of rules) {
+        const matchingIssue = openIssues.find(
+          (iss) => iss.rule === ruleInfo.rule && (ruleInfo.line === null || iss.line === ruleInfo.line)
+        );
+        if (matchingIssue) {
+          reasons.push(`SonarQube still reports ${ruleInfo.rule} in ${file}`);
+        }
+      }
+    } catch (error) {
+      reasons.push(`SonarQube issues search failed for ${file}: ${describe(error)}`);
+    }
+  }
+
+  return { passed: reasons.length === 0, reasons };
+}
+
+/**
  * Runs the SonarQube Cloud analysis and waits for its branch quality gate.
  * Only an explicit OK project status passes; every HTTP error is retried.
  */
@@ -358,6 +438,39 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     analysisId,
     mode: gateMode,
   });
+
+  // If the job has sonarIssues and the quality gate passed, check SonarQube for open issues
+  if (gateResult.passed && job.sonarIssues && job.sonarIssues.length > 0) {
+    const sonarIssuesCheck = await checkSonarIssues({
+      job,
+      token: token!,
+      organization: organization!,
+      projectKey: projectKey!,
+      fetchImpl: options.fetchImpl ?? globalThis.fetch,
+      baseUrl: options.baseUrl,
+      gateMode,
+      branch,
+      logger,
+    });
+    if (!sonarIssuesCheck.passed) {
+      return finishGate({
+        options,
+        jobId: job.id,
+        branch,
+        status: "SONAR_ISSUES_REMAIN",
+        projectStatus: gateResult.projectStatus,
+        conditions: gateResult.conditions,
+        failingConditions: gateResult.failingConditions,
+        analysisUrl: gateResult.analysisUrl,
+        reasons: sonarIssuesCheck.reasons,
+        previousFailure,
+        traceId: gateResult.traceId ?? null,
+        ceTaskId: gateResult.ceTaskId ?? null,
+        analysisId: gateResult.analysisId ?? null,
+        mode: gateMode,
+      });
+    }
+  }
 
   // In main mode, if gate failed, run restore scan on target checkout
   if (gateMode === "main" && !gateResult.passed) {
