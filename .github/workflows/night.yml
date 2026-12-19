@@ -54,6 +54,11 @@ on:
       nvidia_key:
         description: "NVIDIA key to try first (1 or 2); the other one is the fallback"
         default: "1"
+      surgeon_first:
+        description: "Provider the Surgeon tries first: groq (fast) or nvidia; the others are fallbacks"
+        type: choice
+        options: [groq, nvidia]
+        default: groq
 
 permissions:
   contents: write
@@ -132,7 +137,10 @@ jobs:
         env:
           KEY_1: ${{ secrets.NVIDIA_API_KEY }}
           KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
+          GROQ_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_MODELS: "openai/gpt-oss-120b moonshotai/kimi-k2-instruct-0905 qwen/qwen3-32b"
           PREFER: ${{ inputs.nvidia_key || '1' }}
+          SURGEON_FIRST: ${{ inputs.surgeon_first || 'groq' }}
           CANDIDATES: "qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro"
         run: |
           # Use the preferred NVIDIA key; if no model answers on it (throttled), use the other key.
@@ -162,6 +170,26 @@ jobs:
           [ -n "$ordered" ] || ordered="qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash"
           echo "order: $ordered"
           echo "list=$ordered" >> "$GITHUB_OUTPUT"
+          # The Surgeon's fallback list as profile|model: the chosen key's models by speed,
+          # then the same models on the other NVIDIA key, then Groq models that answer.
+          [ "${used:-1}" = "2" ] && { p1=nvidia2; p2=nvidia; k2=$(printf '%s' "$KEY_1" | tr -d '[:space:]'); } \
+            || { p1=nvidia; p2=nvidia2; k2=$(printf '%s' "$KEY_2" | tr -d '[:space:]'); }
+          nv=""
+          for m in $ordered; do nv="$nv $p1|$m"; done
+          [ -n "$k2" ] && for m in $ordered; do nv="$nv $p2|$m"; done
+          gq=""
+          gk=$(printf '%s' "$GROQ_KEY" | tr -d '[:space:]')
+          if [ -n "$gk" ]; then
+            for m in $GROQ_MODELS; do
+              code=$(curl -s --max-time 45 -o /dev/null -w '%{http_code}' https://api.groq.com/openai/v1/chat/completions \
+                -H "Authorization: Bearer $gk" -H "Content-Type: application/json" \
+                -d "{\"model\":\"$m\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}]}") || code=000
+              echo "groq $m $code"
+              [ "$code" = "200" ] && gq="$gq groq|$m"
+            done
+          fi
+          if [ "$SURGEON_FIRST" = "groq" ]; then surgeon="$gq $nv"; else surgeon="$nv $gq"; fi
+          echo "surgeon=$(echo $surgeon)" >> "$GITHUB_OUTPUT"; echo "surgeon list:$surgeon"
           echo "first=$(echo $ordered | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           echo "second=$(echo $ordered | awk '{print ($2==""?$1:$2)}')" >> "$GITHUB_OUTPUT"
 
@@ -171,9 +199,12 @@ jobs:
         env:
           NVIDIA_API_KEY: ${{ steps.models.outputs.key == '2' && secrets.NVIDIA_API_KEY_2 || secrets.NVIDIA_API_KEY }}
           NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
+          NVIDIA_API_KEY_2=$(printf '%s' "$NVIDIA_API_KEY_2" | tr -d '[:space:]'); export NVIDIA_API_KEY_2
+          GROQ_API_KEY=$(printf '%s' "$GROQ_API_KEY" | tr -d '[:space:]'); export GROQ_API_KEY
           # night.ts reserves a full Surgeon try plus LAZARUS_VERIFY_MARGIN_MINUTES before it starts any try,
           # so the deadline only leaves room for the closing vitals and the step itself.
           export NIGHT_MAX_HOURS=$(awk -v m="${{ inputs.minutes }}" 'BEGIN { h = (m - 12) / 60; if (h < 0.1) h = 0.1; printf "%.2f", h }')
@@ -192,7 +223,8 @@ jobs:
           export LAZARUS_AGENT_MODEL="${{ steps.models.outputs.first }}"
           export LAZARUS_AGENT_FALLBACK_MODEL="${{ steps.models.outputs.second }}"
           export TIRION_BASE_MODEL="${{ steps.models.outputs.first }}"
-          export LAZARUS_SURGEON_MODELS="${{ steps.models.outputs.list }}"
+          export LAZARUS_SURGEON_MODELS="${{ steps.models.outputs.surgeon || steps.models.outputs.list }}"
+          export TIRION_PROVIDER_PROFILE="${{ steps.models.outputs.key == '2' && 'nvidia2' || 'nvidia' }}"
           export OMEGA_MODEL_FIRST_BYTE_TIMEOUT_MS=60000
           echo "budget: $NIGHT_MAX_HOURS hours, $NIGHT_MAX_JOBS jobs, $LAZARUS_SURGEON_TIMEOUT_MINUTES minutes per Surgeon try"
           npm run night
@@ -264,6 +296,7 @@ jobs:
         env:
           NVIDIA_API_KEY: ${{ steps.models.outputs.key == '2' && secrets.NVIDIA_API_KEY_2 || secrets.NVIDIA_API_KEY }}
           NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           # Two runners can write the same day's report, so each run keeps its own copy.
@@ -278,7 +311,7 @@ jobs:
               && git -C "$T" log --format='%h %s' "origin/$B..$B" > "reports/${{ github.run_id }}/patient-$B-commits.txt"
           fi
           git add -A runs reports
-          for s in "$NVIDIA_API_KEY" "$NVIDIA_API_KEY_2" "$SONAR_TOKEN"; do
+          for s in "$NVIDIA_API_KEY" "$NVIDIA_API_KEY_2" "$GROQ_API_KEY" "$SONAR_TOKEN"; do
             s=$(printf '%s' "$s" | tr -d '[:space:]')
             if [ -n "$s" ] && git diff --cached -z --name-only | xargs -0 -r grep -lzF -- "$s" 2>/dev/null | grep -q .; then
               echo "a secret is in the logs, not committing"; git reset -q; exit 1
@@ -294,10 +327,11 @@ jobs:
         env:
           NVIDIA_API_KEY: ${{ steps.models.outputs.key == '2' && secrets.NVIDIA_API_KEY_2 || secrets.NVIDIA_API_KEY }}
           NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           mkdir -p runs reports
-          for s in "$NVIDIA_API_KEY" "$NVIDIA_API_KEY_2" "$SONAR_TOKEN"; do
+          for s in "$NVIDIA_API_KEY" "$NVIDIA_API_KEY_2" "$GROQ_API_KEY" "$SONAR_TOKEN"; do
             s=$(printf '%s' "$s" | tr -d '[:space:]')
             if [ -n "$s" ] && grep -rlzF -- "$s" runs reports 2>/dev/null | grep -q .; then
               echo "a secret is in the night's files, not uploading"; exit 0
