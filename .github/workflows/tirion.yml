@@ -137,6 +137,14 @@ jobs:
             echo "$MODEL exited $code"
             tail -n 5 "/tmp/$NAME.stderr"
             [ "$code" = "0" ] && break
+            # On a throttled free endpoint Tirion can run out of time with most of the work done.
+            # Keep that work only when it builds and the whole test suite passes; CI checks it again.
+            if [ -n "$(git status --porcelain -- src test)" ] && npm run build >/tmp/partial-build.txt 2>&1 && npm test >/tmp/partial-test.txt 2>&1; then
+              echo "$MODEL stopped early, but its changes build and pass every test; keeping them"
+              code=0
+              echo "partial: kept work that builds and passes tests after exit 143" >> "/tmp/$NAME.stderr"
+              break
+            fi
             # A failed attempt leaves nothing behind for the next model.
             git checkout -q -- . ; git clean -qfd -e tirion/logs
           done
