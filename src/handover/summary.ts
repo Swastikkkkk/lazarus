@@ -286,8 +286,13 @@ function renderSummary(model: MorningModel, options: BuildSummaryOptions, limits
   const changedRows = model.vitalsRows
     .map(formatVitalsChange)
     .filter((line): line is string => line !== null);
+  const hasAfterVitals = model.vitalsRows.some((row) => row.after !== null);
   if (changedRows.length === 0) {
-    lines.push("No measurable change.");
+    if (hasAfterVitals) {
+      lines.push("No measurable change.");
+    } else {
+      lines.push("Not re-measured this night.");
+    }
   } else {
     lines.push(...changedRows);
   }

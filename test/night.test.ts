@@ -116,16 +116,17 @@ function fakeTriageRunner() {
 
 async function execute(steps: Partial<NightSteps>, extra: Partial<NightOptions> = {}) {
   const runsDir = path.join(tmpDir, "runs");
-  const logger = new JsonlLogger({ runsDir, now: fixedNow });
+  const now = extra.now ?? fixedNow;
+  const logger = new JsonlLogger({ runsDir, now });
   const extraRunId = extra.runId;
   const extraEnv = { ...env, ...extra.env };
   const envRunId = extraEnv.LAZARUS_RUN_ID?.trim();
-  const defaultRunId = envRunId !== undefined && envRunId !== "" ? envRunId : `night-${fixedNow().toISOString().slice(0, 10)}`;
+  const defaultRunId = envRunId !== undefined && envRunId !== "" ? envRunId : `night-${now().toISOString().slice(0, 10)}`;
   const runId = extraRunId ?? defaultRunId;
   const checkpoints = await CheckpointStore.open({
     statePath: path.join(runsDir, "state", "night.json"),
     runId,
-    now: fixedNow,
+    now,
     onRecoveryIssue: () => {},
   });
   const result = await runNight({
@@ -133,7 +134,7 @@ async function execute(steps: Partial<NightSteps>, extra: Partial<NightOptions> 
     workspaceDir: path.join(tmpDir, "workspace"),
     runsDir,
     runId: extraRunId,
-    now: fixedNow,
+    now,
     logger,
     checkpoints,
     gitRunner: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
@@ -643,6 +644,46 @@ describe("after vitals", () => {
     const logged = await events(logger);
     const afterFailed = logged.find((e) => e.event === "night.vitals.after_failed" && e.detail?.reason === "npm ci failed");
     expect(afterFailed).toBeDefined();
+    expect(logged.at(-1)?.event).toBe("night.finished");
+  });
+
+  it("plan(2) with NIGHT_MAX_HOURS small: first job merges, deadline hits before second, re-measure runs", async () => {
+    let current = new Date(NOW).getTime();
+    const steps = fakeSteps(plan(2));
+    // Advance clock by 2 hours in merge to simulate job duration, hitting the 0.5h (30min) deadline
+    steps.merge = vi.fn(async ({ job }: { job: Job }) => {
+      current += 2 * 60 * 60 * 1000;
+      return passingMerge(job);
+    });
+    // Set surgeon timeout to 1 min, verify margin default 8 min. needMinutes = 9.
+    // Deadline = 30 min. First job runs (30 >= 9), merge advances 2h, second job hits deadline.
+    const { result, logger } = await execute(steps, { env: { ...env, NIGHT_MAX_HOURS: "0.5", LAZARUS_SURGEON_TIMEOUT_MINUTES: "1" }, now: () => new Date(current) });
+    expect(result.reason).toBe("NIGHT_MAX_HOURS");
+    expect(result.jobsMerged).toBe(1);
+    expect(steps.triage).toHaveBeenCalledTimes(2);
+    const logged = await events(logger);
+    const afterVitals = logged.find((e) => e.event === "triage.vitals" && e.detail?.phase === "after");
+    expect(afterVitals).toBeDefined();
+  });
+
+  it("re-measure times out: logs night.vitals.after_failed with timed out reason and night finishes", async () => {
+    const steps = fakeSteps(plan(1));
+    let triageCall = 0;
+    // Use a clock that advances to trigger the timeout
+    let currentTime = Date.parse(NOW);
+    const advancingNow = () => new Date(currentTime);
+    steps.triage = vi.fn(async () => {
+      triageCall += 1;
+      if (triageCall === 1) return vitals();
+      // Second call (re-measure) - advance time past the deadline
+      currentTime += 1000 * 60 * 2; // Advance 2 minutes (past 1 minute timeout)
+      return vitals();
+    });
+    const { logger } = await execute(steps, { env: { ...env, LAZARUS_AFTER_VITALS_MINUTES: "1" }, now: advancingNow });
+    const logged = await events(logger);
+    const afterFailed = logged.find((e) => e.event === "night.vitals.after_failed" && e.detail?.reason?.includes("timed out"));
+    expect(afterFailed).toBeDefined();
+    expect(afterFailed?.detail?.reason).toContain("timed out after 1 minutes");
     expect(logged.at(-1)?.event).toBe("night.finished");
   });
 });

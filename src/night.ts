@@ -50,6 +50,7 @@ export const NIGHT_AGENT = "night";
 export const DEFAULT_NIGHT_MAX_HOURS = 6;
 export const DEFAULT_NIGHT_MAX_JOBS = 60;
 export const DEFAULT_VERIFY_MARGIN_MINUTES = 8;
+export const DEFAULT_AFTER_VITALS_MINUTES = 10;
 
 export interface NightSteps {
   triage(options: BuildVitalsOptions): Promise<PatientVitals>;
@@ -157,6 +158,8 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   // A bad Surgeon budget fails here, like readBudget does for the night budgets,
   // before checkout, triage or any job starts.
   readSurgeonTimeoutMinutes(env);
+  // After-vitals budget: must be a positive integer; invalid stops the night before the first job.
+  readAfterVitalsMinutes(env);
   const config = loadConfig(env);
   const now = options.now ?? (() => new Date());
   const firstNow = now();
@@ -216,6 +219,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   const maxJobs = readBudget(env, "NIGHT_MAX_JOBS", DEFAULT_NIGHT_MAX_JOBS);
   const surgeonTimeoutMinutes = readSurgeonTimeoutMinutes(env);
   const verifyMarginMinutes = readVerifyMarginMinutes(env);
+  const afterVitalsMinutes = readAfterVitalsMinutes(env);
   const deadlineMs = Date.parse(startedAt) + maxHours * 60 * 60 * 1000;
   const needMinutes = surgeonTimeoutMinutes + verifyMarginMinutes;
   let reason: NightFinishReason = "plan_complete";
@@ -262,8 +266,11 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   const counts = countJobs(finalRecords, plan);
 
   // Re-measure vitals after merges ("after" vitals)
-  // Only when at least one job merged and the night is not out of time.
-  if (counts.jobsMerged > 0 && reason !== "NIGHT_MAX_HOURS") {
+  // Whenever at least one job merged, regardless of finish reason.
+  // Bounded by LAZARUS_AFTER_VITALS_MINUTES.
+  if (counts.jobsMerged > 0) {
+    const beforeReMeasure = context.now().getTime();
+    const afterVitalsDeadline = beforeReMeasure + afterVitalsMinutes * 60 * 1000;
     try {
       const afterVitals = await context.steps.triage({
         repoPath: context.patientPath,
@@ -273,6 +280,10 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
         checkpoints: undefined,
         now: context.now,
       });
+      const afterReMeasure = context.now().getTime();
+      if (afterReMeasure > afterVitalsDeadline) {
+        throw new Error(`timed out after ${afterVitalsMinutes} minutes`);
+      }
       // Log with phase "after" so the nurse can distinguish it from the baseline.
       await context.logger.log({
         agent: "triage",
@@ -785,6 +796,18 @@ function readBudget(env: NodeJS.ProcessEnv, name: string, fallback: number): num
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0 || (name === "NIGHT_MAX_JOBS" && !Number.isInteger(value))) {
     throw new Error(`${name} must be a non-negative ${name === "NIGHT_MAX_JOBS" ? "integer" : "number"}`);
+  }
+  return value;
+}
+
+export function readAfterVitalsMinutes(env: NodeJS.ProcessEnv): number {
+  const raw = env.LAZARUS_AFTER_VITALS_MINUTES?.trim();
+  if (raw === undefined || raw === "") {
+    return DEFAULT_AFTER_VITALS_MINUTES;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0 || !Number.isInteger(value)) {
+    throw new Error(`LAZARUS_AFTER_VITALS_MINUTES must be a positive integer`);
   }
   return value;
 }
