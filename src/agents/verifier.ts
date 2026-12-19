@@ -738,9 +738,11 @@ export async function checkDoneCondition(
       return failed(`npm audit failed to start: ${outcome.stderr.trim() || "unknown error"}`);
     }
     const result = parseAudit(`${outcome.stdout}\n${outcome.stderr}`);
-    // Parse package names: comma-separated, with optional "and"
+    // Parse package names: split on commas and on the word "and" (with or
+    // without a comma before it), trim, drop empties. npm package names never
+    // contain whitespace, so a standalone "and" is always a separator.
     const packageNames = auditCriticalHigh[1]
-      .split(/,(?:\s*and\s*|\s+)/)
+      .split(/,|\s+and\b|\band\s+/)
       .map((s) => s.trim())
       .filter((s) => s !== "");
     const failingPackages: string[] = [];

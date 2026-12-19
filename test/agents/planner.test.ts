@@ -685,6 +685,59 @@ describe("per-file SonarQube planning", () => {
   });
 });
 
+// -- sonarIssues field on planned jobs -----------------------------------------
+
+describe("sonarIssues on planned jobs", () => {
+  it("per-file Sonar jobs carry sonarIssues matching their prompt note lines", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      audit: { counts: { info: 0, low: 0, moderate: 0, high: 1, critical: 0 }, packages: ["tough-cookie"] },
+      outdated: { count: 1, names: ["uuid"] },
+      sonar: {
+        status: "ok",
+        metrics: { bugs: 0, vulnerabilities: 0, codeSmells: 2, securityHotspots: 1, coverage: 12.5 },
+        issues: [
+          { type: "CODE_SMELL", rule: "typescript:S1234", severity: "MINOR", filePath: "src/foo.ts", line: 10, message: "A" },
+          { type: "CODE_SMELL", rule: "typescript:S5678", severity: "MINOR", filePath: "src/foo.ts", line: 20, message: "B" },
+        ],
+      },
+    };
+    const plan = planJobs(vitals);
+    const perFile = plan.jobs.find((job) => job.doneCondition === "SonarQube reports none of these issues in src/foo.ts");
+    expect(perFile).toBeDefined();
+    expect(perFile!.sonarIssues).toEqual([
+      { file: "src/foo.ts", rule: "typescript:S1234", line: 10 },
+      { file: "src/foo.ts", rule: "typescript:S5678", line: 20 },
+    ]);
+    // The issue list matches the note lines the prompt carries.
+    expect(perFile!.tirionPrompt).toContain("typescript:S1234 line 10: A");
+    expect(perFile!.tirionPrompt).toContain("typescript:S5678 line 20: B");
+    // Other jobs (security, deps, hotspots) carry no sonarIssues.
+    const others = plan.jobs.filter((job) => job !== perFile);
+    expect(others.length).toBeGreaterThan(0);
+    for (const job of others) {
+      expect(job.sonarIssues).toBeUndefined();
+    }
+  });
+
+  it("keeps a null issue line as null in sonarIssues", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      sonar: {
+        status: "ok",
+        metrics: { bugs: 1, vulnerabilities: 0, codeSmells: 0, securityHotspots: 0, coverage: 12.5 },
+        issues: [
+          { type: "BUG", rule: "rule2", severity: "MAJOR", filePath: "src/a.ts", line: null, message: "M2" },
+        ],
+      },
+    };
+    const plan = planJobs(vitals);
+    const perFile = plan.jobs.find((job) => job.concern === "smells");
+    expect(perFile?.sonarIssues).toEqual([{ file: "src/a.ts", rule: "rule2", line: null }]);
+    expect(perFile?.tirionPrompt).toContain("rule2 line ?: M2");
+  });
+});
+
 // -- security planning edge cases ---------------------------------------------
 
 describe("security planning edge cases", () => {

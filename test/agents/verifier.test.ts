@@ -1114,6 +1114,212 @@ describe("checkDoneCondition additional branches", () => {
   });
 });
 
+// -- checkDoneCondition npm audit critical or high chain ----------------------
+
+describe("checkDoneCondition npm audit critical or high chain", () => {
+  let baseContext: DoneConditionContext;
+
+  beforeEach(() => {
+    baseContext = {
+      build: { command: "npm run build", exitCode: 0, ok: true },
+      tests: { command: "npm test -- --coverage", exitCode: 0, passed: 5, failed: 0, coverage: 80 },
+      worktreePath: "/fake/worktree",
+      runner: fakeRunner({}),
+      env: NIGHT_ENV,
+    };
+  });
+
+  /** npm audit --json in the npm >= 7 vulnerabilities format, one severity per package. */
+  function auditWithSeverities(severities: Record<string, string>): string {
+    const vulnerabilities: Record<string, unknown> = {};
+    for (const [name, severity] of Object.entries(severities)) {
+      vulnerabilities[name] = {
+        severity,
+        via: [{ source: 1, range: "<1.0.0" }],
+        fixAvailable: false,
+        range: "<1.0.0",
+        nodes: [],
+      };
+    }
+    return JSON.stringify({ vulnerabilities });
+  }
+
+  function chainJob(names: string): Job {
+    return { ...SAMPLE_JOB, doneCondition: `npm audit reports no critical or high advisory for ${names}` };
+  }
+
+  it("passes when all listed packages are clear", async () => {
+    const runner = fakeRunner({ "npm audit --json": { exitCode: 0, stdout: auditWithSeverities({}), stderr: "" } });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(chainJob("pkg-a, pkg-b"), context);
+    expect(result.passed).toBe(true);
+    expect(result.reasons).toEqual([]);
+  });
+
+  it("fails and names the package that is still critical", async () => {
+    const runner = fakeRunner({
+      "npm audit --json": { exitCode: 0, stdout: auditWithSeverities({ "pkg-a": "critical", "pkg-b": "moderate" }), stderr: "" },
+    });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(chainJob("pkg-a, pkg-b"), context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe("npm audit still reports a critical or high advisory for pkg-a");
+  });
+
+  it("passes when a listed package now has only a moderate advisory", async () => {
+    const runner = fakeRunner({
+      "npm audit --json": { exitCode: 0, stdout: auditWithSeverities({ "pkg-a": "moderate", "pkg-b": "low" }), stderr: "" },
+    });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(chainJob("pkg-a, pkg-b"), context);
+    expect(result.passed).toBe(true);
+  });
+
+  it("parses 'a, b and c' as three names", async () => {
+    const runner = fakeRunner({
+      "npm audit --json": { exitCode: 0, stdout: auditWithSeverities({ a: "critical", b: "critical", c: "critical" }), stderr: "" },
+    });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(chainJob("a, b and c"), context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe("npm audit still reports a critical or high advisory for a, b, c");
+  });
+
+  it("parses 'a and b' as two names", async () => {
+    const runner = fakeRunner({
+      "npm audit --json": { exitCode: 0, stdout: auditWithSeverities({ a: "high", b: "high" }), stderr: "" },
+    });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(chainJob("a and b"), context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe("npm audit still reports a critical or high advisory for a, b");
+  });
+
+  it("parses a single name", async () => {
+    const runner = fakeRunner({
+      "npm audit --json": { exitCode: 0, stdout: auditWithSeverities({ "solo-pkg": "critical" }), stderr: "" },
+    });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(chainJob("solo-pkg"), context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe("npm audit still reports a critical or high advisory for solo-pkg");
+  });
+
+  it("splits the mixed comma-and-'and' list of the parse bug", async () => {
+    const runner = fakeRunner({
+      "npm audit --json": {
+        exitCode: 0,
+        stdout: auditWithSeverities({
+          "babel-traverse": "high",
+          "babel-template": "critical",
+          "istanbul-lib-instrument": "critical",
+        }),
+        stderr: "",
+      },
+    });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(
+      chainJob("babel-traverse, babel-template and istanbul-lib-instrument"),
+      context,
+    );
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe(
+      "npm audit still reports a critical or high advisory for babel-traverse, babel-template, istanbul-lib-instrument",
+    );
+  });
+
+  it("fails when npm audit fails to start", async () => {
+    const runner = fakeRunner({ "npm audit --json": { exitCode: null, stdout: "", stderr: "spawn npm ENOENT" } });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(chainJob("pkg-a"), context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe("npm audit failed to start: spawn npm ENOENT");
+  });
+});
+
+// -- checkDoneCondition per-file SonarQube issues -----------------------------
+
+describe("checkDoneCondition per-file SonarQube issues", () => {
+  let baseContext: DoneConditionContext;
+
+  beforeEach(() => {
+    baseContext = {
+      build: { command: "npm run build", exitCode: 0, ok: true },
+      tests: { command: "npm test -- --coverage", exitCode: 0, passed: 5, failed: 0, coverage: 80 },
+      worktreePath: "/fake/worktree",
+      runner: fakeRunner({}),
+      env: NIGHT_ENV,
+    };
+  });
+
+  /** A git fake answering the merge-base and name-only diff the check runs. */
+  function fakeSonarGit(options: {
+    mergeBase?: { exitCode: number; stdout?: string; stderr?: string };
+    diff?: { exitCode: number; stdout?: string; stderr?: string };
+  }) {
+    const calls: string[][] = [];
+    const runner: GitRunner = async (args) => {
+      calls.push([...args]);
+      if (args[0] === "merge-base") {
+        const outcome = options.mergeBase ?? { exitCode: 0, stdout: "base123\n" };
+        return { exitCode: outcome.exitCode, stdout: outcome.stdout ?? "", stderr: outcome.stderr ?? "" };
+      }
+      if (args[0] === "diff") {
+        const outcome = options.diff ?? { exitCode: 0, stdout: "" };
+        return { exitCode: outcome.exitCode, stdout: outcome.stdout ?? "", stderr: outcome.stderr ?? "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    return { runner, calls };
+  }
+
+  function fileJob(filePath: string): Job {
+    return { ...SAMPLE_JOB, doneCondition: `SonarQube reports none of these issues in ${filePath}` };
+  }
+
+  it("passes with the deferred-to-gate reason when the file changed against the merge base", async () => {
+    const git = fakeSonarGit({ diff: { exitCode: 0, stdout: "src/agents/gate.ts\npackage.json" } });
+    const context: DoneConditionContext = { ...baseContext, gitRunner: git.runner };
+    const result = await checkDoneCondition(fileJob("src/agents/gate.ts"), context);
+    expect(result.passed).toBe(true);
+    expect(result.reasons[0]).toContain("deferred to gate");
+    expect(git.calls[0]).toEqual(["merge-base", "HEAD", "origin/main"]);
+    expect(git.calls[1]).toEqual(["diff", "--name-only", "base123", "--"]);
+  });
+
+  it("matches a bare file name against a path in a subfolder", async () => {
+    const git = fakeSonarGit({ diff: { exitCode: 0, stdout: "src/agents/gate.ts" } });
+    const context: DoneConditionContext = { ...baseContext, gitRunner: git.runner };
+    const result = await checkDoneCondition(fileJob("gate.ts"), context);
+    expect(result.passed).toBe(true);
+    expect(result.reasons[0]).toContain("deferred to gate");
+  });
+
+  it("fails when the job did not change the file", async () => {
+    const git = fakeSonarGit({ diff: { exitCode: 0, stdout: "src/other.ts" } });
+    const context: DoneConditionContext = { ...baseContext, gitRunner: git.runner };
+    const result = await checkDoneCondition(fileJob("src/untouched.ts"), context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe("the job did not change src/untouched.ts");
+  });
+
+  it("fails when the merge-base fails", async () => {
+    const git = fakeSonarGit({ mergeBase: { exitCode: 1, stderr: "not a git repository" } });
+    const context: DoneConditionContext = { ...baseContext, gitRunner: git.runner, targetBranch: "origin/master" };
+    const result = await checkDoneCondition(fileJob("src/agents/gate.ts"), context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe("could not determine base commit for origin/master");
+  });
+
+  it("fails when the diff fails", async () => {
+    const git = fakeSonarGit({ diff: { exitCode: 128, stderr: "fatal: bad revision" } });
+    const context: DoneConditionContext = { ...baseContext, gitRunner: git.runner };
+    const result = await checkDoneCondition(fileJob("src/agents/gate.ts"), context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe("git diff failed: fatal: bad revision");
+  });
+});
+
 // -- Additional parseLcovCoverage branches ----------------------------------
 
 describe("parseLcovCoverage additional branches", () => {

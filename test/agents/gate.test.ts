@@ -1962,6 +1962,228 @@ describe("runGate main mode", () => {
   });
 });
 
+// -- runGate SonarQube issues check (per-file sonarIssues jobs) ---------------
+
+describe("runGate sonarIssues check", () => {
+  const SONAR_ISSUES_JOB: Job = {
+    id: "J02",
+    concern: "smells",
+    title: "Fix 2 SonarQube code smells in src/foo.ts",
+    doneCondition: "SonarQube reports none of these issues in src/foo.ts",
+    branch: "lazarus/job-J02",
+    tirionPrompt: "prompt",
+    sonarIssues: [
+      { file: "src/foo.ts", rule: "typescript:S1234", line: 10 },
+      { file: "src/foo.ts", rule: "typescript:S5678", line: null },
+      { file: "src/bar.ts", rule: "javascript:S111", line: 3 },
+    ],
+  };
+
+  function issuesResponse(issues: unknown[]): Response {
+    return new Response(JSON.stringify({ issues }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  function issueSearchCalls(calls: Array<{ url: string; init?: RequestInit }>): URL[] {
+    return calls
+      .map((call) => new URL(call.url))
+      .filter((url) => url.pathname === "/api/issues/search");
+  }
+
+  it("passes when the issues search returns none of the job's rules", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(
+      () => gateResponse("OK", OK_CONDITIONS),
+      () => issuesResponse([{ rule: "some-other-rule", line: 99 }]),
+    );
+
+    const result = await runGate({
+      job: SONAR_ISSUES_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(true);
+    expect(result.status).toBe("OK");
+    // One issues search per file in the job, after the quality gate poll.
+    const issueUrls = issueSearchCalls(calls);
+    expect(issueUrls).toHaveLength(2);
+    expect(issueUrls[0]!.searchParams.get("componentKeys")).toBe("test-org_request:src/foo.ts");
+    expect(issueUrls[1]!.searchParams.get("componentKeys")).toBe("test-org_request:src/bar.ts");
+    for (const url of issueUrls) {
+      expect(url.searchParams.get("resolved")).toBe("false");
+      expect(url.searchParams.get("ps")).toBe("100");
+    }
+  });
+
+  it("fails with 'SonarQube still reports <rule> in <file>' when an issue remains", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl } = fakeFetch(
+      () => gateResponse("OK", OK_CONDITIONS),
+      () => issuesResponse([{ rule: "typescript:S1234", line: 10 }]),
+    );
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await runGate({
+      job: SONAR_ISSUES_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      logger,
+      checkpoints,
+    });
+
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("SONAR_ISSUES_REMAIN");
+    expect(result.reasons).toContain("SonarQube still reports typescript:S1234 in src/foo.ts");
+    await logger.flush();
+    const events = await readEvents(logger);
+    expect(events.map((event) => event.event)).toEqual(["gate.result", "gate.result", "job.rejected"]);
+    const records = await checkpoints.load();
+    expect(records[0]).toMatchObject({ jobId: GATE_AGENT, step: SONAR_ISSUES_JOB.id, status: "failed" });
+  });
+
+  it("fails the gate when the issues search answers with an HTTP error", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl } = fakeFetch(
+      () => gateResponse("OK", OK_CONDITIONS),
+      () => new Response("upstream boom", { status: 500 }),
+    );
+
+    const result = await runGate({
+      job: SONAR_ISSUES_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("SONAR_ISSUES_REMAIN");
+    expect(result.reasons[0]).toContain("SonarQube issues search failed for src/foo.ts with HTTP 500: upstream boom");
+  });
+
+  it("fails the gate when the issues search call throws", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/issues/search")) {
+        throw new Error("network down");
+      }
+      return gateResponse("OK", OK_CONDITIONS);
+    });
+
+    const result = await runGate({
+      job: SONAR_ISSUES_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("SonarQube issues search failed for src/foo.ts: network down");
+  });
+
+  it("sends the job branch on the issues search in branch mode", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(
+      () => gateResponse("OK", OK_CONDITIONS),
+      () => issuesResponse([]),
+    );
+
+    const result = await runGate({
+      job: SONAR_ISSUES_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(true);
+    const [firstIssueUrl] = issueSearchCalls(calls);
+    expect(firstIssueUrl!.searchParams.get("branch")).toBe("lazarus/job-J02");
+  });
+
+  it("sends no branch parameter on the issues search in main mode", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(
+      () => gateResponse("OK", OK_CONDITIONS),
+      () => issuesResponse([]),
+    );
+
+    const result = await runGate({
+      job: SONAR_ISSUES_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(true);
+    const issueUrls = issueSearchCalls(calls);
+    expect(issueUrls.length).toBeGreaterThan(0);
+    for (const url of issueUrls) {
+      expect(url.searchParams.has("branch")).toBe(false);
+    }
+  });
+
+  it("never puts the token in a logged event", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl } = fakeFetch(
+      () => gateResponse("OK", OK_CONDITIONS),
+      () => issuesResponse([{ rule: "typescript:S1234", line: 10 }]),
+    );
+    const logger = openLogger();
+
+    await runGate({
+      job: SONAR_ISSUES_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+      logger,
+    });
+
+    await logger.flush();
+    const events = await readEvents(logger);
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) {
+      expect(JSON.stringify(event)).not.toContain("test-token");
+    }
+  });
+
+  it("makes no issues call for a job without sonarIssues", async () => {
+    await writeWorktree();
+    const scanner = fakeScanner();
+    const { fetchImpl, calls } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(true);
+    expect(issueSearchCalls(calls)).toHaveLength(0);
+  });
+});
+
 // -- buildSonarScannerArgs projectVersion -------------------------------------
 
 describe("buildSonarScannerArgs projectVersion", () => {
