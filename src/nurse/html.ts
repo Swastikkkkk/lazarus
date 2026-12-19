@@ -9,7 +9,7 @@
  * escapeHtml, so a job title like "<script>" renders as text.
  */
 
-import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry } from "./chart.js";
+import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry, SkippedNoSafeFixEntry } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
@@ -41,6 +41,7 @@ export function renderChartHtml(
     renderTreatments(model.treatments),
     renderComplications(model.complications),
     renderNoSafeFix(model.noSafeFix),
+    renderSkippedNoSafeFix(model.skippedNoSafeFix),
     "</main>",
     "</body>",
     "</html>",
@@ -209,6 +210,16 @@ function renderNoSafeFix(noSafeFix: readonly NoSafeFixEntry[]): string {
     (entry) => `<li><strong>${escapeHtml(entry.name)}</strong> (${escapeHtml(entry.severity)}): ${escapeHtml(entry.reason)}</li>`,
   );
   return renderSection("No safe fix", `<ul>${items.join("\n")}</ul>`);
+}
+
+function renderSkippedNoSafeFix(skippedNoSafeFix: readonly SkippedNoSafeFixEntry[]): string {
+  if (skippedNoSafeFix.length === 0) {
+    return "";
+  }
+  const items = skippedNoSafeFix.map(
+    (entry) => `<li><strong>${escapeHtml(entry.name)}</strong> (${escapeHtml(entry.severity)}): ${escapeHtml(entry.reason)}</li>`,
+  );
+  return renderSection("Left alone (low or moderate, no safe fix)", `<ul>${items.join("\n")}</ul>`);
 }
 
 function renderSection(title: string, body: string): string {

@@ -8,7 +8,7 @@
  */
 
 import path from "node:path";
-import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry } from "./chart.js";
+import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry, SkippedNoSafeFixEntry } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
@@ -34,6 +34,8 @@ export function renderMorningMarkdown(
   parts.push(renderFailuresSection(model.failures));
   parts.push(renderDoctorSection(model.doctor));
   parts.push(renderNoSafeFixSection(model.noSafeFix));
+  const skippedSection = renderSkippedNoSafeFixSection(model.skippedNoSafeFix);
+  if (skippedSection) parts.push(skippedSection);
   return `${parts.join("\n\n").trimEnd()}\n`;
 }
 
@@ -208,6 +210,17 @@ function renderNoSafeFixSection(noSafeFix: readonly NoSafeFixEntry[]): string {
     return lines.join("\n");
   }
   for (const entry of noSafeFix) {
+    lines.push(`- ${escapeMarkdown(entry.name)} (${escapeMarkdown(entry.severity)}): ${escapeMarkdown(entry.reason)}`);
+  }
+  return lines.join("\n");
+}
+
+function renderSkippedNoSafeFixSection(skippedNoSafeFix: readonly SkippedNoSafeFixEntry[]): string {
+  const lines = ["## Left alone (low or moderate, no safe fix)"];
+  if (skippedNoSafeFix.length === 0) {
+    return "";
+  }
+  for (const entry of skippedNoSafeFix) {
     lines.push(`- ${escapeMarkdown(entry.name)} (${escapeMarkdown(entry.severity)}): ${escapeMarkdown(entry.reason)}`);
   }
   return lines.join("\n");

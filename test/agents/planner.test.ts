@@ -81,7 +81,7 @@ const ISSUES: OpenIssue[] = [
 const FIXED_NOW = () => new Date("2026-12-19T21:04:11.532Z");
 
 /** Helper to create vitals with audit details for testing security seeds. */
-function vitalsWithAuditDetails(packages: string[], details: Record<string, { isDirect: boolean; via: string[]; fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean } }>): PatientVitals {
+function vitalsWithAuditDetails(packages: string[], details: Record<string, { isDirect: boolean; via: string[]; fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean; isDowngrade?: boolean }; directParents?: string[]; directParentsAreDev?: boolean; severity?: "critical" | "high" | "moderate" | "low"; patchedVersionExists?: boolean; vulnerableRange?: string }>): PatientVitals {
   return {
     ...HEALTHY,
     audit: {
@@ -476,13 +476,13 @@ describe("planJobs", () => {
   });
 
   it("plans nothing for a healthy patient, and nothing when Sonar data is missing", () => {
-    expect(planJobs(HEALTHY)).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0, noSafeFix: [] });
+    expect(planJobs(HEALTHY)).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0, noSafeFix: [], skippedNoSafeFix: [] });
 
     const noSonar: PatientVitals = {
       ...HEALTHY,
       sonar: { status: "missing_config", missing: ["SONAR_TOKEN"] },
     };
-    expect(planJobs(noSonar)).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0, noSafeFix: [] });
+    expect(planJobs(noSonar)).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0, noSafeFix: [], skippedNoSafeFix: [] });
   });
 
   it("skips zero-valued Sonar metrics and tolerates an issue with no title or summary", () => {
@@ -512,17 +512,28 @@ describe("downgrade fixAvailable handling", () => {
     );
   });
 
-  it("solo transitive package with downgrade fix gets the 'do not downgrade' title", () => {
+  it("solo transitive package with downgrade fix gets the overrides title for critical/high", () => {
     const vitals = vitalsWithAuditDetails(["elliptic"], {
-      elliptic: { isDirect: false, via: ["browserify"], fixAvailable: { name: "browserify", version: "16.0.0", isSemVerMajor: true, isDowngrade: true } },
+      elliptic: { isDirect: false, via: ["browserify"], fixAvailable: { name: "browserify", version: "16.0.0", isSemVerMajor: true, isDowngrade: true }, directParents: ["browserify"], directParentsAreDev: false, severity: "high" },
     });
     const plan = planJobs(vitals);
     const security = plan.jobs.find((j) => j.concern === "security");
-    expect(security?.title).toBe("Upgrade browserify in package.json to the newest version that clears elliptic (npm audit suggests 16.0.0, an older major, so do not downgrade)");
-    expect(security?.title).not.toContain("to 16.0.0 in package.json");
+    expect(security?.title).toBe("Clear the advisories reached through browserify without downgrading it: add an npm overrides entry that moves elliptic to a maintained version outside the advisory range, or replace browserify if only a script the night's tests do not run uses it");
+    expect(security?.doneCondition).toBe("npm audit reports no critical or high advisory for elliptic");
     expect(security?.tirionPrompt).toContain(
       "Look up versions at most three times with npm view, then pick the newest version in the current major that clears the advisory.",
     );
+  });
+
+  it("solo transitive low/moderate package with downgrade fix goes to skippedNoSafeFix", () => {
+    const vitals = vitalsWithAuditDetails(["elliptic"], {
+      elliptic: { isDirect: false, via: ["browserify"], fixAvailable: { name: "browserify", version: "16.0.0", isSemVerMajor: true, isDowngrade: true }, directParents: ["browserify"], directParentsAreDev: false, severity: "moderate" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.find((j) => j.concern === "security");
+    expect(security).toBeUndefined();
+    expect(plan.skippedNoSafeFix).toHaveLength(1);
+    expect(plan.skippedNoSafeFix[0]).toEqual({ name: "elliptic", severity: "moderate", reason: "only fix npm offers is an older major" });
   });
 
   it("normal fixAvailable (not a downgrade) keeps today's title", () => {
@@ -1121,6 +1132,6 @@ describe("buildPlan", () => {
 
   it("works without a logger or checkpoints", async () => {
     const plan = await buildPlan({ vitals: HEALTHY });
-    expect(plan).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0, noSafeFix: [] });
+    expect(plan).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0, noSafeFix: [], skippedNoSafeFix: [] });
   });
 });

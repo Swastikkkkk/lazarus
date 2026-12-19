@@ -75,6 +75,8 @@ export interface MorningModel {
   runStamp: string | null;
   /** Security advisories with no safe automated fix (from planner). */
   noSafeFix: NoSafeFixEntry[];
+  /** Low or moderate findings that were not planned because no safe fix exists. */
+  skippedNoSafeFix: SkippedNoSafeFixEntry[];
 }
 
 /** A security advisory that the planner could not produce a safe fix job for. */
@@ -84,6 +86,16 @@ export interface NoSafeFixEntry {
   /** The advisory severity. */
   severity: "critical" | "high";
   /** Plain reason why no safe fix job was planned. */
+  reason: string;
+}
+
+/** A low or moderate finding that was not planned because no safe fix exists. */
+export interface SkippedNoSafeFixEntry {
+  /** The vulnerable package name. */
+  name: string;
+  /** The advisory severity. */
+  severity: "low" | "moderate";
+  /** Plain reason why no job was planned. */
   reason: string;
 }
 
@@ -144,6 +156,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
   const failures = plainFailures(titles, complications);
   const doctor = collectDoctor(ordered);
   const noSafeFix = extractNoSafeFix(ordered);
+  const skippedNoSafeFix = extractSkippedNoSafeFix(ordered);
 
   return {
     patientName: patientName(input.env),
@@ -161,6 +174,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     planner: plannerTrace(ordered),
     runStamp: input.runStamp ?? null,
     noSafeFix,
+    skippedNoSafeFix,
   };
 }
 
@@ -316,6 +330,22 @@ export function extractNoSafeFix(ordered: readonly NightEvent[]): NoSafeFixEntry
     const noSafeFix = detail.noSafeFix;
     if (Array.isArray(noSafeFix)) {
       return noSafeFix as NoSafeFixEntry[];
+    }
+  }
+  return [];
+}
+
+/** Extracts skippedNoSafeFix from the plan.ready event. */
+export function extractSkippedNoSafeFix(ordered: readonly NightEvent[]): SkippedNoSafeFixEntry[] {
+  for (const event of ordered) {
+    if (event.event !== "plan.ready") {
+      continue;
+    }
+    const detail = event.detail as Record<string, unknown> | undefined;
+    if (!detail) continue;
+    const skippedNoSafeFix = detail.skippedNoSafeFix;
+    if (Array.isArray(skippedNoSafeFix)) {
+      return skippedNoSafeFix as SkippedNoSafeFixEntry[];
     }
   }
   return [];

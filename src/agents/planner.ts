@@ -68,6 +68,8 @@ export interface Plan {
   droppedCount: number;
   /** Security advisories with no safe automated fix (critical/high only). */
   noSafeFix: NoSafeFixEntry[];
+  /** Low or moderate findings that were not planned because no safe fix exists. */
+  skippedNoSafeFix: SkippedNoSafeFixEntry[];
 }
 
 /** A security advisory that the planner could not produce a safe fix job for. */
@@ -77,6 +79,16 @@ export interface NoSafeFixEntry {
   /** The advisory severity. */
   severity: "critical" | "high";
   /** Plain reason why no safe fix job was planned. */
+  reason: string;
+}
+
+/** A low or moderate finding that was not planned because no safe fix exists. */
+export interface SkippedNoSafeFixEntry {
+  /** The vulnerable package name. */
+  name: string;
+  /** The advisory severity. */
+  severity: "low" | "moderate";
+  /** Plain reason why no job was planned. */
   reason: string;
 }
 
@@ -110,6 +122,7 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
   // security — group transitive packages by their first direct parent, then plan per parent.
   const securityPackages = [...vitals.audit.packages].sort(compareStrings);
   const noSafeFix: NoSafeFixEntry[] = [];
+  const skippedNoSafeFix: SkippedNoSafeFixEntry[] = [];
 
   // Helper to get a package's own severity from its detail
   const getSeverity = (name: string): "critical" | "high" | "moderate" | "low" | "info" => {
@@ -128,6 +141,10 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
     if (!detail.directParents || detail.directParents.length === 0) return false;
     return detail.directParentsAreDev === true;
   };
+
+  // Narrow severity to low/moderate for skippedNoSafeFix
+  const toSkippedSeverity = (sev: string): "low" | "moderate" =>
+    (sev === "moderate" ? "moderate" : "low") as "low" | "moderate"; // info and critical/high are treated as low (should not reach here for critical/high)
 
   // Group packages by their first direct parent
   const parentGroups = new Map<string, string[]>();
@@ -250,13 +267,16 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
     } else {
       // Low/moderate packages: keep today's behavior (overrides job for fixAvailable false/true)
       // But if patchedVersionExists is false, they get no job (not in noSafeFix)
+      // If only fix is a downgrade, they get no job and go to skippedNoSafeFix
       for (const name of packages) {
         const detail = vitals.audit.details?.[name];
         const patchedExists = detail?.patchedVersionExists;
         const fix = detail?.fixAvailable;
 
         if (patchedExists === false) {
-          // Low/moderate with no patched version -> no job, not in noSafeFix
+          // Low/moderate with no patched version -> no job, add to skippedNoSafeFix
+          const sev = toSkippedSeverity(detail?.severity ?? "low");
+          skippedNoSafeFix.push({ name, severity: sev, reason: "no patched version exists" });
         } else if (fix === false) {
           const title = `Add an npm overrides entry in package.json that pins ${name} to the lowest version that clears the advisories, then install`;
           const doneCondition = `npm audit reports no advisories for ${name}`;
@@ -269,10 +289,9 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
         } else if (fix && typeof fix === "object") {
           const isDowngrade = fix.isDowngrade === true;
           if (isDowngrade) {
-            const title = `Upgrade ${fix.name} in package.json to the newest version that clears ${name} (npm audit suggests ${fix.version}, an older major, so do not downgrade)`;
-            const doneCondition = `npm audit reports no advisories for ${name}`;
-            const promptLines = [VERSION_LOOKUP_BUDGET];
-            seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
+            // Low/moderate with downgrade-only fix -> no job, add to skippedNoSafeFix
+            const sev = toSkippedSeverity(detail?.severity ?? "low");
+            skippedNoSafeFix.push({ name, severity: sev, reason: "only fix npm offers is an older major" });
           } else {
             const title = `Upgrade ${fix.name} to ${fix.version} in package.json, which clears ${name}`;
             const doneCondition = `npm audit reports no advisories for ${name}`;
@@ -352,10 +371,8 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
       } else {
         // Low/moderate
         if (isDowngrade) {
-          const title = `Upgrade ${fix.name} in package.json to the newest version that clears ${name} (npm audit suggests ${fix.version}, an older major, so do not downgrade)`;
-          const doneCondition = `npm audit reports no advisories for ${name}`;
-          const promptLines = [VERSION_LOOKUP_BUDGET];
-          seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
+          // Low/moderate with downgrade-only fix -> no job, add to skippedNoSafeFix
+          skippedNoSafeFix.push({ name, severity: toSkippedSeverity(severity), reason: "only fix npm offers is an older major" });
         } else {
           const title = `Upgrade ${fix.name} to ${fix.version} in package.json, which clears ${name}`;
           const doneCondition = `npm audit reports no advisories for ${name}`;
@@ -389,7 +406,9 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
       } else {
         // Low/moderate
         if (patchedExists === false) {
-          // Low/moderate with no patched version -> no job, not in noSafeFix
+          // Low/moderate with no patched version -> no job, add to skippedNoSafeFix
+          const sev = toSkippedSeverity(severity);
+          skippedNoSafeFix.push({ name, severity: sev, reason: "no patched version exists" });
         } else {
           const title = `Add an npm overrides entry in package.json that pins ${name} to the lowest version that clears the advisories, then install`;
           const doneCondition = `npm audit reports no advisories for ${name}`;
@@ -404,7 +423,9 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
     } else {
       // fixAvailable is true or missing
       if (patchedExists === false) {
-        // Low/moderate with no patched version -> no job, not in noSafeFix
+        // Low/moderate with no patched version -> no job, add to skippedNoSafeFix
+        const sev = toSkippedSeverity(severity);
+        skippedNoSafeFix.push({ name, severity: sev, reason: "no patched version exists" });
       } else {
         const title = `Add an npm overrides entry in package.json that pins ${name} to the lowest version that clears the advisories, then install`;
         const doneCondition = `npm audit reports no advisories for ${name}`;
@@ -420,6 +441,7 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
 
   // Store noSafeFix for the plan
   (seeds as any)._noSafeFix = noSafeFix;
+  (seeds as any)._skippedNoSafeFix = skippedNoSafeFix;
 
   // deps — one job per outdated package, sorted. Dependency-version changes
   // come before the code changes that may follow from them.
@@ -537,11 +559,13 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
   const jobs = selected.slice(0, PLAN_JOB_CAP).map((seed, index) => toJob(seed, index));
   // Extract noSafeFix from seeds (stored as a symbol property)
   const extractedNoSafeFix = (seeds as any)._noSafeFix ?? [];
+  const extractedSkippedNoSafeFix = (seeds as any)._skippedNoSafeFix ?? [];
   return {
     jobs,
     totalFindings: selected.length,
     droppedCount: Math.max(0, selected.length - jobs.length),
     noSafeFix: extractedNoSafeFix,
+    skippedNoSafeFix: extractedSkippedNoSafeFix,
   };
 }
 

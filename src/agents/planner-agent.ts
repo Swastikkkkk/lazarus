@@ -410,6 +410,7 @@ async function orderJobs(
           totalFindings: candidates.totalFindings,
           droppedCount: candidates.droppedCount,
           noSafeFix: candidates.noSafeFix,
+          skippedNoSafeFix: candidates.skippedNoSafeFix,
         };
   const fallback = (
     reason: string,
@@ -479,6 +480,7 @@ async function orderJobs(
       totalFindings: candidates.totalFindings,
       droppedCount: Math.max(0, candidates.totalFindings - jobs.length),
       noSafeFix: candidates.noSafeFix,
+      skippedNoSafeFix: candidates.skippedNoSafeFix,
     },
     path: "agent",
     reason: "model plan accepted",
