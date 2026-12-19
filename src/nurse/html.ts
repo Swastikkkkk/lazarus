@@ -9,7 +9,7 @@
  * escapeHtml, so a job title like "<script>" renders as text.
  */
 
-import type { Complication, MorningModel, TreatmentEntry } from "./chart.js";
+import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
@@ -40,6 +40,7 @@ export function renderChartHtml(
     renderSection("Timeline", `<pre class="timeline">${escapeHtml(model.timeline)}</pre>`),
     renderTreatments(model.treatments),
     renderComplications(model.complications),
+    renderNoSafeFix(model.noSafeFix),
     "</main>",
     "</body>",
     "</html>",
@@ -198,6 +199,16 @@ function renderComplications(complications: readonly Complication[]): string {
   const list =
     items.length === 0 ? "<li>None. The night ran clean.</li>" : `<ul>${items.join("\n")}</ul>`;
   return renderSection("Complications", list);
+}
+
+function renderNoSafeFix(noSafeFix: readonly NoSafeFixEntry[]): string {
+  if (noSafeFix.length === 0) {
+    return renderSection("No safe fix", "<p>None. Every critical and high advisory has a planned fix job.</p>");
+  }
+  const items = noSafeFix.map(
+    (entry) => `<li><strong>${escapeHtml(entry.name)}</strong> (${escapeHtml(entry.severity)}): ${escapeHtml(entry.reason)}</li>`,
+  );
+  return renderSection("No safe fix", `<ul>${items.join("\n")}</ul>`);
 }
 
 function renderSection(title: string, body: string): string {

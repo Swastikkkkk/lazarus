@@ -476,13 +476,13 @@ describe("planJobs", () => {
   });
 
   it("plans nothing for a healthy patient, and nothing when Sonar data is missing", () => {
-    expect(planJobs(HEALTHY)).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0 });
+    expect(planJobs(HEALTHY)).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0, noSafeFix: [] });
 
     const noSonar: PatientVitals = {
       ...HEALTHY,
       sonar: { status: "missing_config", missing: ["SONAR_TOKEN"] },
     };
-    expect(planJobs(noSonar)).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0 });
+    expect(planJobs(noSonar)).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0, noSafeFix: [] });
   });
 
   it("skips zero-valued Sonar metrics and tolerates an issue with no title or summary", () => {
@@ -725,6 +725,6 @@ describe("buildPlan", () => {
 
   it("works without a logger or checkpoints", async () => {
     const plan = await buildPlan({ vitals: HEALTHY });
-    expect(plan).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0 });
+    expect(plan).toEqual({ jobs: [], totalFindings: 0, droppedCount: 0, noSafeFix: [] });
   });
 });

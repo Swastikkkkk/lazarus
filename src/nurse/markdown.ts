@@ -8,7 +8,7 @@
  */
 
 import path from "node:path";
-import type { Complication, MorningModel, TreatmentEntry } from "./chart.js";
+import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
@@ -33,6 +33,7 @@ export function renderMorningMarkdown(
   parts.push(renderComplicationsSection(model.complications));
   parts.push(renderFailuresSection(model.failures));
   parts.push(renderDoctorSection(model.doctor));
+  parts.push(renderNoSafeFixSection(model.noSafeFix));
   return `${parts.join("\n\n").trimEnd()}\n`;
 }
 
@@ -196,6 +197,18 @@ function renderDoctorSection(doctor: readonly string[]): string {
   }
   for (const item of doctor) {
     lines.push(`- ${escapeMarkdown(item)}`);
+  }
+  return lines.join("\n");
+}
+
+function renderNoSafeFixSection(noSafeFix: readonly NoSafeFixEntry[]): string {
+  const lines = ["## No safe fix"];
+  if (noSafeFix.length === 0) {
+    lines.push("- None. Every critical and high advisory has a planned fix job.");
+    return lines.join("\n");
+  }
+  for (const entry of noSafeFix) {
+    lines.push(`- ${escapeMarkdown(entry.name)} (${escapeMarkdown(entry.severity)}): ${escapeMarkdown(entry.reason)}`);
   }
   return lines.join("\n");
 }

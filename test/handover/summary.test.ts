@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildPlainSummary, summaryDiscordMessage } from "../../src/handover/summary.js";
-import type { MorningModel, VitalsRow, TreatmentEntry, Complication } from "../../src/nurse/chart.js";
+import type { MorningModel, VitalsRow, TreatmentEntry, Complication, NoSafeFixEntry } from "../../src/nurse/chart.js";
 import type { DiscordMessage } from "../../src/handover/discord.js";
 
 function makeVitalsRow(overrides: Partial<VitalsRow> = {}): VitalsRow {
@@ -70,6 +70,7 @@ function makeModel(overrides: Partial<MorningModel> = {}): MorningModel {
     doctor: ["J04 needs a human after 2 attempts: gate timeout", "the gate still reports on J05: Coverage 55.0 LT 80.0"],
     planner: { traceId: "trace-plan", path: "triage → surgeon → verifier" },
     runStamp: "2025-01-15T02-00-00Z",
+    noSafeFix: [],
     ...overrides,
   };
 }

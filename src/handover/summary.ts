@@ -4,7 +4,7 @@
  * Builds a short, jargon-free text from the MorningModel.
  */
 
-import type { Complication, MorningModel } from "../nurse/chart.js";
+import type { Complication, MorningModel, NoSafeFixEntry } from "../nurse/chart.js";
 import type { VitalsRow } from "../nurse/vitals.js";
 import type { DiscordMessage } from "./discord.js";
 
@@ -347,6 +347,17 @@ function renderSummary(model: MorningModel, options: BuildSummaryOptions, limits
     lines.push(...shown.map((item) => `- ${item}`));
     if (model.doctor.length > shown.length) {
       lines.push(`and ${model.doctor.length - shown.length} more`);
+    }
+  }
+
+  // No safe fix
+  lines.push("");
+  lines.push("No safe fix:");
+  if (model.noSafeFix.length === 0) {
+    lines.push("Every critical and high advisory has a planned fix job.");
+  } else {
+    for (const entry of model.noSafeFix) {
+      lines.push(`- ${entry.name} (${entry.severity}): ${entry.reason}`);
     }
   }
 

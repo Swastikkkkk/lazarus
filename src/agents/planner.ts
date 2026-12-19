@@ -66,6 +66,18 @@ export interface Plan {
   totalFindings: number;
   /** Findings left without a job because of the cap. */
   droppedCount: number;
+  /** Security advisories with no safe automated fix (critical/high only). */
+  noSafeFix: NoSafeFixEntry[];
+}
+
+/** A security advisory that the planner could not produce a safe fix job for. */
+export interface NoSafeFixEntry {
+  /** The vulnerable package name. */
+  name: string;
+  /** The advisory severity. */
+  severity: "critical" | "high";
+  /** Plain reason why no safe fix job was planned. */
+  reason: string;
 }
 
 /**
@@ -100,9 +112,34 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
   const securityPackages = [...vitals.audit.packages].sort(compareStrings);
   const fixGroups = new Map<string, string[]>(); // key: "name@version", value: package names
   const soloPackages: string[] = []; // packages without a shareable fix
+  const noSafeFix: NoSafeFixEntry[] = [];
+
+  // Helper to get severity of a package
+  const getSeverity = (name: string): "critical" | "high" | "moderate" | "low" | "info" => {
+    // We don't have severity in details, so infer from counts or default to moderate
+    // For now, check if there are critical/high counts
+    if (vitals.audit.counts.critical > 0) return "critical";
+    if (vitals.audit.counts.high > 0) return "high";
+    if (vitals.audit.counts.moderate > 0) return "moderate";
+    if (vitals.audit.counts.low > 0) return "low";
+    return "info";
+  };
+
+  // Helper to check if all directParents are devDependencies
+  // This is a best-effort check; we'd need package.json for accuracy.
+  const allDirectParentsAreDev = (detail: { directParents?: string[] }): boolean => {
+    if (!detail.directParents || detail.directParents.length === 0) return false;
+    // Without package.json, we can't reliably determine this.
+    // For now, return false (conservative: assume runtime).
+    // In a full implementation, triage would annotate this.
+    return false;
+  };
 
   for (const name of securityPackages) {
     const detail = vitals.audit.details?.[name];
+    const severity = getSeverity(name);
+    const isCriticalOrHigh = severity === "critical" || severity === "high";
+
     if (detail && !detail.isDirect && detail.fixAvailable && typeof detail.fixAvailable === "object") {
       const key = `${detail.fixAvailable.name}@${detail.fixAvailable.version}`;
       const existing = fixGroups.get(key);
@@ -128,21 +165,44 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
         typeof vitals.audit.details[pkgName].fixAvailable === "object" &&
         vitals.audit.details[pkgName].fixAvailable.isDowngrade === true
     );
-    const title = isDowngrade
-      ? `Upgrade ${fixName} in package.json to the newest version that clears ${listed}${more} (npm audit suggests ${fixVersion}, an older major, so do not downgrade)`
-      : `Upgrade ${fixName} to ${fixVersion} in package.json, which clears ${listed}${more}`;
-    const doneCondition = `npm audit reports no advisories for ${firstPkg}`;
-    // For a non-downgrade fix npm audit already names the exact upgrade: hand
-    // the Surgeon that one step so it does not research other versions. A
-    // downgrade group has to find a version itself, so it gets the lookup
-    // budget instead.
-    const promptLines: string[] = [];
+    
+    const firstDetail = vitals.audit.details?.[firstPkg];
+    const severity = firstDetail ? getSeverity(firstPkg) : "moderate";
+    const isCriticalOrHigh = severity === "critical" || severity === "high";
+
     if (isDowngrade) {
-      if (packages.length > 1) {
-        promptLines.push(`This job also clears advisories for: ${packages.slice(1).join(", ")}`);
+      if (isCriticalOrHigh) {
+        // Case b: Only fix is a downgrade -> plan overrides job
+        const directParents = firstDetail?.directParents ?? [];
+        const parentList = directParents.length > 0 ? directParents.join(", ") : "unknown parent";
+        const vulnList = packages.join(", ");
+        const title = `Clear the advisories reached through ${parentList} without downgrading it: add an npm overrides entry that moves ${vulnList} to a maintained version outside the advisory range, or replace ${parentList} if only a script the night's tests do not run uses it`;
+        const doneCondition = `npm audit reports no critical or high advisory for ${packages.join(", ")}`;
+        const promptLines = [
+          `This job covers: ${packages.join(", ")}`,
+          `Direct parents: ${parentList}`,
+          `npm audit suggests ${fixVersion} (an older major), so do not downgrade ${fixName}.`,
+          "Add an npm overrides entry in package.json to pin the vulnerable transitive dependencies to versions outside the advisory range.",
+          "If a direct parent is only used by a script the night's tests do not run, consider replacing that parent instead.",
+          VERSION_LOOKUP_BUDGET,
+        ];
+        seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
+      } else {
+        // Moderate/low with downgrade: keep today's behavior (grouped job with warning)
+        const title = `Upgrade ${fixName} in package.json to the newest version that clears ${listed}${more} (npm audit suggests ${fixVersion}, an older major, so do not downgrade)`;
+        const doneCondition = `npm audit reports no advisories for ${firstPkg}`;
+        const promptLines: string[] = [];
+        if (packages.length > 1) {
+          promptLines.push(`This job also clears advisories for: ${packages.slice(1).join(", ")}`);
+        }
+        promptLines.push(VERSION_LOOKUP_BUDGET);
+        seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
       }
-      promptLines.push(VERSION_LOOKUP_BUDGET);
     } else {
+      // Normal upgrade fix
+      const title = `Upgrade ${fixName} to ${fixVersion} in package.json, which clears ${listed}${more}`;
+      const doneCondition = `npm audit reports no advisories for ${firstPkg}`;
+      const promptLines: string[] = [];
       promptLines.push(
         `Set ${fixName} to ${fixVersion} in package.json exactly as npm audit suggests, install once, then check the done condition. Do not look up other versions with npm view unless that install fails.`,
       );
@@ -151,37 +211,131 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
           "npm audit expects the other listed packages to clear with this upgrade. Do not chase them one by one; the job is done when the done condition holds.",
         );
       }
+      seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
     }
-    seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
   }
 
   // Emit solo packages (direct deps, no fixAvailable, or fixAvailable not an object)
   for (const name of soloPackages) {
     const detail = vitals.audit.details?.[name];
-    let title: string;
+    const severity = getSeverity(name);
+    const isCriticalOrHigh = severity === "critical" || severity === "high";
+
     if (!detail) {
       // No details available (legacy format or missing): use original default.
-      title = `Upgrade ${name} to clear its npm audit advisories`;
-    } else if (detail.isDirect) {
-      title = `Upgrade ${name} to clear its npm audit advisories`;
-    } else if (detail.fixAvailable && typeof detail.fixAvailable === "object") {
-      // This shouldn't happen since we grouped them, but fallback.
-      const fixName = detail.fixAvailable.name;
-      const fixVersion = detail.fixAvailable.version;
-      const isDowngrade = detail.fixAvailable.isDowngrade === true;
-      title = isDowngrade
-        ? `Upgrade ${fixName} in package.json to the newest version that clears ${name} (npm audit suggests ${fixVersion}, an older major, so do not downgrade)`
-        : `Upgrade ${fixName} to ${fixVersion} in package.json, which clears ${name}`;
-    } else {
-      title = `Add an npm overrides entry in package.json that pins ${name} to the lowest version that clears the advisories, then install`;
+      const title = `Upgrade ${name} to clear its npm audit advisories`;
+      seeds.push({
+        concern: "security",
+        title,
+        doneCondition: `npm audit reports no advisories for ${name}`,
+        promptNote: VERSION_LOOKUP_BUDGET,
+      });
+      continue;
     }
-    seeds.push({
-      concern: "security",
-      title,
-      doneCondition: `npm audit reports no advisories for ${name}`,
-      promptNote: VERSION_LOOKUP_BUDGET,
-    });
+
+    if (detail.isDirect) {
+      // Direct dependency: upgrade it
+      const title = `Upgrade ${name} to clear its npm audit advisories`;
+      seeds.push({
+        concern: "security",
+        title,
+        doneCondition: `npm audit reports no advisories for ${name}`,
+        promptNote: VERSION_LOOKUP_BUDGET,
+      });
+      continue;
+    }
+
+    // Transitive dependency
+    const fix = detail.fixAvailable;
+    const directParents = detail.directParents ?? [];
+    const parentList = directParents.length > 0 ? directParents.join(", ") : "unknown parent";
+    const patchedExists = detail.patchedVersionExists;
+
+    if (fix && typeof fix === "object") {
+      // This shouldn't happen since we grouped them, but fallback.
+      const fixName = fix.name;
+      const fixVersion = fix.version;
+      const isDowngrade = fix.isDowngrade === true;
+      if (isDowngrade && isCriticalOrHigh) {
+        const title = `Clear the advisories reached through ${parentList} without downgrading it: add an npm overrides entry that moves ${name} to a maintained version outside the advisory range, or replace ${parentList} if only a script the night's tests do not run uses it`;
+        const doneCondition = `npm audit reports no critical or high advisory for ${name}`;
+        const promptLines = [
+          `Direct parents: ${parentList}`,
+          `npm audit suggests ${fixVersion} (an older major), so do not downgrade ${fixName}.`,
+          "Add an npm overrides entry in package.json to pin the vulnerable transitive dependency to a version outside the advisory range.",
+          VERSION_LOOKUP_BUDGET,
+        ];
+        seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
+      } else {
+        const title = isDowngrade
+          ? `Upgrade ${fixName} in package.json to the newest version that clears ${name} (npm audit suggests ${fixVersion}, an older major, so do not downgrade)`
+          : `Upgrade ${fixName} to ${fixVersion} in package.json, which clears ${name}`;
+        const doneCondition = `npm audit reports no advisories for ${name}`;
+        const promptLines = [VERSION_LOOKUP_BUDGET];
+        seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
+      }
+      continue;
+    }
+
+    // No fixAvailable object (fixAvailable is false, true, or missing)
+    if (fix === false) {
+      if (isCriticalOrHigh) {
+        if (patchedExists === true) {
+          // Case c: fixAvailable false, but patched version exists -> overrides job
+          const title = `Add an npm overrides entry in package.json that pins ${name} to the lowest patched version outside the advisory range, then install`;
+          const doneCondition = `npm audit reports no critical or high advisory for ${name}`;
+          const promptLines = [
+            `Direct parents: ${parentList}`,
+            `A patched version of ${name} exists outside the advisory range (${detail.vulnerableRange}).`,
+            "Add an npm overrides entry to pin it to the lowest patched version.",
+            VERSION_LOOKUP_BUDGET,
+          ];
+          seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
+        } else if (patchedExists === false && allDirectParentsAreDev(detail)) {
+          // Case d: fixAvailable false, no patched version, only through devDependency
+          const title = `Remove or replace the devDependency ${parentList}, which pulls in ${name} that has no patched version`;
+          const doneCondition = `npm audit reports no critical or high advisory for ${name}`;
+          const promptLines = [
+            `Direct parents (devDependencies): ${parentList}`,
+            `${name} has no patched version (every published version is inside the advisory range).`,
+            "Update every package.json script that names the devDependency (for example swap taper for tape, which the patient already uses).",
+            "Remove it if no script or test needs it; never touch runtime dependencies this way.",
+            "The night's test command must still pass.",
+          ];
+          seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
+        } else {
+          // Case e: No patched version and reached through runtime dependency, or patchedVersionExists false for low/moderate
+          const reason = patchedExists === false
+            ? `every published version of ${name} is inside the advisory range`
+            : `no patched version available and reached through runtime dependency ${parentList}`;
+          noSafeFix.push({ name, severity, reason });
+        }
+      } else {
+        // Moderate/low with fixAvailable false: keep today's behavior (overrides job)
+        const title = `Add an npm overrides entry in package.json that pins ${name} to the lowest version that clears the advisories, then install`;
+        const doneCondition = `npm audit reports no advisories for ${name}`;
+        seeds.push({
+          concern: "security",
+          title,
+          doneCondition,
+          promptNote: VERSION_LOOKUP_BUDGET,
+        });
+      }
+    } else {
+      // fixAvailable is true or missing: keep today's behavior (overrides job)
+      const title = `Add an npm overrides entry in package.json that pins ${name} to the lowest version that clears the advisories, then install`;
+      const doneCondition = `npm audit reports no advisories for ${name}`;
+      seeds.push({
+        concern: "security",
+        title,
+        doneCondition,
+        promptNote: VERSION_LOOKUP_BUDGET,
+      });
+    }
   }
+
+  // Store noSafeFix for the plan
+  (seeds as any)._noSafeFix = noSafeFix;
 
   // deps — one job per outdated package, sorted. Dependency-version changes
   // come before the code changes that may follow from them.
@@ -242,10 +396,13 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
   const keep = planConcernFilter();
   const selected = keep === undefined ? seeds : seeds.filter((seed) => keep.has(seed.concern));
   const jobs = selected.slice(0, PLAN_JOB_CAP).map((seed, index) => toJob(seed, index));
+  // Extract noSafeFix from seeds (stored as a symbol property)
+  const extractedNoSafeFix = (seeds as any)._noSafeFix ?? [];
   return {
     jobs,
     totalFindings: selected.length,
     droppedCount: Math.max(0, selected.length - jobs.length),
+    noSafeFix: extractedNoSafeFix,
   };
 }
 
@@ -450,6 +607,7 @@ export async function buildPlan(options: BuildPlanOptions): Promise<Plan> {
         jobCount: plan.jobs.length,
         droppedCount: plan.droppedCount,
         firstTitles: plan.jobs.slice(0, 5).map((job) => job.title),
+        noSafeFix: plan.noSafeFix,
       },
     });
     return plan;

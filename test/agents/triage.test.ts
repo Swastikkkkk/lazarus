@@ -261,6 +261,9 @@ describe("parseAudit", () => {
       isDirect: true,
       via: [],
       fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false },
+      directParents: ["lodash"],
+      vulnerableRange: "*",
+      patchedVersionExists: "unknown",
     });
 
     // Transitive with fixAvailable object pointing to parent
@@ -268,6 +271,9 @@ describe("parseAudit", () => {
       isDirect: false,
       via: ["browserify"],
       fixAvailable: { name: "browserify", version: "17.0.0", isSemVerMajor: true },
+      directParents: ["browserify"],
+      vulnerableRange: "*",
+      patchedVersionExists: "unknown",
     });
 
     // Transitive with fixAvailable false
@@ -275,6 +281,9 @@ describe("parseAudit", () => {
       isDirect: false,
       via: [],
       fixAvailable: false,
+      directParents: ["browserify"],
+      vulnerableRange: "*",
+      patchedVersionExists: "unknown",
     });
 
     // Transitive with fixAvailable true (boolean)
@@ -282,6 +291,9 @@ describe("parseAudit", () => {
       isDirect: false,
       via: ["a", "b", "c"], // at most 3
       fixAvailable: true,
+      directParents: ["a"],
+      vulnerableRange: "*",
+      patchedVersionExists: "unknown",
     });
   });
 

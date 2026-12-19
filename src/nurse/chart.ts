@@ -73,6 +73,18 @@ export interface MorningModel {
   /** The Planner's traced run: its trace id and the path it took, from the planner.path event. */
   planner: { traceId: string | null; path: string | null };
   runStamp: string | null;
+  /** Security advisories with no safe automated fix (from planner). */
+  noSafeFix: NoSafeFixEntry[];
+}
+
+/** A security advisory that the planner could not produce a safe fix job for. */
+export interface NoSafeFixEntry {
+  /** The vulnerable package name. */
+  name: string;
+  /** The advisory severity. */
+  severity: "critical" | "high";
+  /** Plain reason why no safe fix job was planned. */
+  reason: string;
 }
 
 export interface ChartInput {
@@ -131,6 +143,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
   const complications = collectComplications(ordered, finish === undefined, titles);
   const failures = plainFailures(titles, complications);
   const doctor = collectDoctor(ordered);
+  const noSafeFix = extractNoSafeFix(ordered);
 
   return {
     patientName: patientName(input.env),
@@ -147,6 +160,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     doctor,
     planner: plannerTrace(ordered),
     runStamp: input.runStamp ?? null,
+    noSafeFix,
   };
 }
 
@@ -289,6 +303,22 @@ export function plannerTrace(ordered: readonly NightEvent[]): { traceId: string 
     trace = { traceId: detailString(event, "traceId") ?? null, path: detailString(event, "path") ?? null };
   }
   return trace;
+}
+
+/** Extracts noSafeFix from the plan.ready event. */
+export function extractNoSafeFix(ordered: readonly NightEvent[]): NoSafeFixEntry[] {
+  for (const event of ordered) {
+    if (event.event !== "plan.ready") {
+      continue;
+    }
+    const detail = event.detail as Record<string, unknown> | undefined;
+    if (!detail) continue;
+    const noSafeFix = detail.noSafeFix;
+    if (Array.isArray(noSafeFix)) {
+      return noSafeFix as NoSafeFixEntry[];
+    }
+  }
+  return [];
 }
 
 /**

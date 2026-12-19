@@ -168,6 +168,12 @@ export interface AuditDetail {
   via: string[];
   /** Fix availability: false, true, or { name, version, isSemVerMajor, isDowngrade? }. */
   fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean; isDowngrade?: boolean };
+  /** Direct dependencies that pull this vulnerable package in (walked from via/nodes). */
+  directParents: string[];
+  /** The vulnerable version range from the advisory (e.g., "<1.2.3", ">=1.0.0 <2.0.0"). */
+  vulnerableRange: string;
+  /** Whether any published version exists outside the advisory range. */
+  patchedVersionExists: true | false | "unknown";
 }
 
 /**
@@ -295,6 +301,16 @@ function auditFromVulnerabilities(
     const viaStrings = Array.isArray(via)
       ? via.filter((v): v is string => typeof v === "string").slice(0, 3)
       : [];
+    // Extract vulnerable range from advisory objects in via
+    let vulnerableRange = "*";
+    if (Array.isArray(via)) {
+      for (const v of via) {
+        if (isPlainObject(v) && typeof (v as Record<string, unknown>).range === "string") {
+          vulnerableRange = (v as Record<string, unknown>).range as string;
+          break;
+        }
+      }
+    }
     const fixAvailable = entry.fixAvailable;
     let fixDetail: AuditDetail["fixAvailable"] = false;
     if (fixAvailable === true) {
@@ -312,7 +328,9 @@ function auditFromVulnerabilities(
     } else if (Array.isArray(entry.nodes)) {
       isDirect = entry.nodes.length === 0;
     }
-    details[name] = { isDirect, via: viaStrings, fixAvailable: fixDetail };
+    // directParents: walk the nodes/via chain to find direct dependencies
+    const directParents = findDirectParents(entry, viaStrings, isDirect);
+    details[name] = { isDirect, via: viaStrings, fixAvailable: fixDetail, directParents, vulnerableRange, patchedVersionExists: "unknown" };
   }
   return { counts, packages: packages.sort(compareStrings), details };
 }
@@ -365,6 +383,159 @@ function asSeverity(value: unknown): Severity | undefined {
 
 function zeroCounts(): AuditCounts {
   return { info: 0, low: 0, moderate: 0, high: 0, critical: 0 };
+}
+
+/**
+ * Finds the direct dependencies that pull in a vulnerable package by walking
+ * the npm audit dependency chain (nodes or via strings).
+ * Returns the first package in the chain that is a direct dependency of the project.
+ */
+export function findDirectParents(entry: Record<string, unknown>, viaStrings: string[], isDirect: boolean): string[] {
+  const parents: string[] = [];
+  // If this is a direct dependency, it is its own direct parent
+  if (isDirect) {
+    const name = entry.name;
+    if (typeof name === "string" && name !== "") {
+      parents.push(name);
+    }
+    return parents;
+  }
+  // Prefer nodes array (full chain from root to vulnerable package)
+  const nodes = entry.nodes;
+  if (Array.isArray(nodes) && nodes.length > 0) {
+    // The first element of nodes is the top-level dependency
+    const first = nodes[0];
+    if (typeof first === "string" && first !== "") {
+      parents.push(first);
+    }
+  } else if (viaStrings.length > 0) {
+    // Fall back to via strings (transitive path)
+    // The first string in via is typically the direct parent
+    const first = viaStrings[0];
+    if (first !== "") {
+      parents.push(first);
+    }
+  }
+  return parents;
+}
+
+/**
+ * Parses a version range string into a list of range objects.
+ * Supports forms: "*", "<x", "<=x", ">=a <b", ">=a <=b", and "||" lists.
+ * Returns an array of range objects, each with { operator, version }.
+ * For "||" lists, returns multiple range objects (any match = vulnerable).
+ */
+export function parseVersionRange(range: string): Array<{ operator: string; version: string }> {
+  const trimmed = range.trim();
+  if (trimmed === "*" || trimmed === "") {
+    return [{ operator: "*", version: "0.0.0" }];
+  }
+  const alternatives = trimmed.split(/\s*\|\|\s*/);
+  const ranges: Array<{ operator: string; version: string }> = [];
+  for (const alt of alternatives) {
+    const parts = alt.trim().split(/\s+/);
+    if (parts.length === 1) {
+      const match = parts[0].match(/^([<>=!]+)(.+)$/);
+      if (match) {
+        ranges.push({ operator: match[1], version: match[2] });
+      }
+    } else if (parts.length === 2) {
+      const match1 = parts[0].match(/^([<>=!]+)(.+)$/);
+      const match2 = parts[1].match(/^([<>=!]+)(.+)$/);
+      if (match1 && match2) {
+        ranges.push({ operator: match1[1], version: match1[2] });
+        ranges.push({ operator: match2[1], version: match2[2] });
+      }
+    }
+  }
+  return ranges;
+}
+
+/**
+ * Compares two semantic version strings.
+ * Returns -1 if a < b, 0 if a == b, 1 if a > b.
+ * Handles basic semver (major.minor.patch) ignoring pre-release/build metadata.
+ */
+export function compareVersions(a: string, b: string): number {
+  const parse = (v: string) => {
+    const cleaned = v.replace(/^[^0-9]*/, "").split(/[.-]/);
+    return [
+      Number.parseInt(cleaned[0] ?? "0", 10),
+      Number.parseInt(cleaned[1] ?? "0", 10),
+      Number.parseInt(cleaned[2] ?? "0", 10),
+    ];
+  };
+  const [aMaj, aMin, aPat] = parse(a);
+  const [bMaj, bMin, bPat] = parse(b);
+  if (aMaj !== bMaj) return aMaj > bMaj ? 1 : -1;
+  if (aMin !== bMin) return aMin > bMin ? 1 : -1;
+  if (aPat !== bPat) return aPat > bPat ? 1 : -1;
+  return 0;
+}
+
+/**
+ * Checks if a version satisfies a parsed range.
+ */
+export function versionSatisfiesRange(version: string, ranges: Array<{ operator: string; version: string }>): boolean {
+  for (const range of ranges) {
+    const cmp = compareVersions(version, range.version);
+    switch (range.operator) {
+      case "*":
+        return true;
+      case "<":
+        if (cmp >= 0) return false;
+        break;
+      case "<=":
+        if (cmp > 0) return false;
+        break;
+      case ">":
+        if (cmp <= 0) return false;
+        break;
+      case ">=":
+        if (cmp < 0) return false;
+        break;
+      case "!=":
+      case "!==":
+        if (cmp === 0) return false;
+        break;
+      default:
+        return true;
+    }
+  }
+  return true;
+}
+
+/**
+ * Checks if any published version of a package is outside the vulnerable range.
+ * Runs `npm view <name> versions --json` through the command runner.
+ * Returns true if a patched version exists, false if all versions are vulnerable,
+ * "unknown" if the check could not be performed.
+ */
+export async function checkPatchedVersionExists(
+  runner: CommandRunner,
+  repoPath: string,
+  packageName: string,
+  vulnerableRange: string,
+): Promise<true | false | "unknown"> {
+  try {
+    const outcome = await runner("npm", ["view", packageName, "versions", "--json"], repoPath);
+    if (outcome.exitCode !== 0) {
+      return "unknown";
+    }
+    const versions = JSON.parse(outcome.stdout.trim());
+    if (!Array.isArray(versions) || versions.length === 0) {
+      return "unknown";
+    }
+    const ranges = parseVersionRange(vulnerableRange);
+    for (const version of versions) {
+      if (typeof version === "string" && !versionSatisfiesRange(version, ranges)) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return "unknown";
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -827,7 +998,17 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
     } catch {
       packageJson = undefined;
     }
-    return markAuditDowngrades(parsed, packageJson);
+    const withDowngrades = markAuditDowngrades(parsed, packageJson);
+    // Check for patched versions for packages with fixAvailable: false
+    if (withDowngrades.details) {
+      for (const [name, detail] of Object.entries(withDowngrades.details)) {
+        const fix = detail.fixAvailable;
+        if (fix === false && detail.vulnerableRange && detail.vulnerableRange !== "*") {
+          detail.patchedVersionExists = await checkPatchedVersionExists(runner, repoPath, name, detail.vulnerableRange);
+        }
+      }
+    }
+    return withDowngrades;
   });
 
   const outdated = await step("outdated", options, records, async () => {
