@@ -85,7 +85,7 @@ Do not dispatch `night.yml` or `kickoff.yml`, or push to `main` in a way that ch
 
 ## Secrets (names only)
 
-`NVIDIA_API_KEY`, `SONAR_TOKEN`, `DISCORD_WEBHOOK_URL`, `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `GMAIL_APP_PASSWORD` (not set; email is off). Never print, log, copy or commit a value. The night workflow runs a secret scan on its files before upload.
+`NVIDIA_API_KEY`, `NVIDIA_API_KEY_2`, `GROQ_API_KEY`, `SLACK_WEBHOOK_URL`, `SONAR_TOKEN`, `DISCORD_WEBHOOK_URL`, `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `GMAIL_APP_PASSWORD` (not set; email is off). Never print, log, copy or commit a value. The night workflow runs a secret scan on its files before upload.
 
 ## Before you say done
 

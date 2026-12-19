@@ -133,6 +133,8 @@ Every finished step is saved (write then rename) before the next starts. A kille
 
 Free models on NVIDIA's OpenAI-compatible endpoint (`NVIDIA_API_KEY`). Lineup: `nvidia/nemotron-3-ultra-550b-a55b`, `z-ai/glm-5.3-flash`, `qwen/qwen4-35b-a3b`, `moonshotai/kimi-k3.1-pro`, `minimaxai/minimax-m3.1-flash`. The night pings each and passes the fastest to Tirion and the agents (`LAZARUS_AGENT_MODEL`, fallback `LAZARUS_AGENT_FALLBACK_MODEL`, list `LAZARUS_SURGEON_MODELS`).
 
+Three keys since Dec 19: `NVIDIA_API_KEY`, a second NVIDIA key `NVIDIA_API_KEY_2`, and Groq's free OpenAI-compatible API (`GROQ_API_KEY`, models such as `openai/gpt-oss-120b`). `tirion/settings.toml` has a provider profile for each (`nvidia`, `nvidia2`, `groq`). `tirion.yml` pings every key and model and tries them in order (preferred NVIDIA key first, input `prefer_key`, then the other, then Groq), so two prompts can run side by side on different keys. `night.yml` takes input `nvidia_key` and falls back to the other key when no model answers.
+
 Why NVIDIA: GitHub Copilot (free tier) couldn't run Tirion headless, Swastik said no to Gemini, and a laptop Qwen on Ollama didn't fit 8 GB VRAM. The NVIDIA key lives only as a GitHub secret.
 
 ### A night, step by step (`night.yml`)
@@ -167,7 +169,7 @@ Job limit 360 minutes on GitHub-hosted runners, 1440 on self-hosted.
 - Layout, commands, workflows and secrets: see [AGENTS.md](AGENTS.md).
 - SonarQube: `sonar-project.properties` (`Swastikkkkk_lazarus`, org `swastikkkkk`, sources `src`, tests `test`, lcov from `coverage/`). Automatic analysis is off so CI analysis with coverage runs.
 - On main as of Dec 19 morning: 885 tests, about 96% line coverage, tsc clean, CI and the Sonar gate green.
-- Secrets (names only): `NVIDIA_API_KEY`, `SONAR_TOKEN`, `DISCORD_WEBHOOK_URL`, `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `GMAIL_APP_PASSWORD` (unset).
+- Secrets (names only): `NVIDIA_API_KEY`, `NVIDIA_API_KEY_2`, `GROQ_API_KEY`, `SLACK_WEBHOOK_URL`, `SONAR_TOKEN`, `DISCORD_WEBHOOK_URL`, `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `GMAIL_APP_PASSWORD` (unset).
 
 ## 8. How it was built
 
@@ -182,6 +184,7 @@ Milestones:
 - Prompts 68 to 78: handover script, email digest, Discord post, the Remotion video (avatars, voice), plain-language summary.
 - Prompts 79 to 86: keep finished work when Tirion stops early, real run_outcome reasons, fast path for dependency jobs, time-aware night, honest summary, Surgeon model switch on stall, "skipped for time" kept apart from "rejected".
 - Prompts 87 to 92 (after the 6-hour run): a test that also fails on the base commit is treated as flaky, a quick Tirion failure moves to the next model, a try that uses its whole budget is named as a timeout, Tirion's own stop reason in the report, failures whose names can't be read are rejected, and the after vitals are always measured.
+- Prompts 93 to 109 (Dec 19, toward zero critical and high warnings with no human): policy judges the whole job branch, audit vitals record severity, ranges, parents and whether a patched version exists, audit jobs planned by dependency chain, dependency jobs never reformat code, a 420 s first-answer wait, a second pass for needs-human jobs, Sonar issues split into one job per file, low or moderate warnings with only a downgrade fix left alone and listed, new Sonar issues fixed, and coverage back to 97.7% (1054 tests).
 
 Things that broke and got fixed, in order: no git identity on the runner, policy using Lazarus paths on the patient, stale Tirion session reused, Sonar coverage counting tests as source, a git push hanging on a credential prompt, the self-hosted laptop runner losing contact after about 4 hours (run 50246563345), the 135-minute job limit killing a night mid-surgery (run 50289033592), a karma job chasing every advisory, and a 35-minute test run too short to start a job.
 
