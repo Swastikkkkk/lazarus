@@ -465,7 +465,8 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
           // Split into chunks of max 5
           for (let i = 0; i < typeIssues.length; i += 5) {
             const chunk = typeIssues.slice(i, i + 5);
-            const typeLabel = type === "CODE_SMELL" ? "code smells" : type.toLowerCase();
+            const typeLabelSingular = type === "CODE_SMELL" ? "code smell" : type === "VULNERABILITY" ? "vulnerability" : "bug";
+            const typeLabel = chunk.length === 1 ? typeLabelSingular : typeLabelSingular + "s";
             const title = `Fix ${chunk.length} SonarQube ${typeLabel} in ${filePath}`;
             const doneCondition = `SonarQube reports none of these issues in ${filePath}`;
             const promptLines = chunk.map((iss) => `${iss.rule} line ${iss.line ?? "?"}: ${iss.message}`);

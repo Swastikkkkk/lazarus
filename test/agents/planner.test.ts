@@ -556,6 +556,355 @@ describe("downgrade fixAvailable handling", () => {
   });
 });
 
+// -- per-file SonarQube planning (singular/plural, chunking, line sorting, file ordering) ---
+
+describe("per-file SonarQube planning", () => {
+  it("uses singular for one issue, plural for multiple", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      sonar: {
+        status: "ok",
+        metrics: { bugs: 0, vulnerabilities: 0, codeSmells: 3, securityHotspots: 0, coverage: 12.5 },
+        issues: [
+          { type: "CODE_SMELL", rule: "typescript:S1234", severity: "MINOR", filePath: "src/foo.ts", line: 10, message: "A" },
+          { type: "CODE_SMELL", rule: "typescript:S5678", severity: "MINOR", filePath: "src/foo.ts", line: 20, message: "B" },
+          { type: "CODE_SMELL", rule: "typescript:S9012", severity: "MINOR", filePath: "src/bar.ts", line: 5, message: "C" },
+        ],
+      },
+    };
+    const plan = planJobs(vitals);
+    const smells = plan.jobs.filter((j) => j.concern === "smells");
+    // Files are sorted alphabetically: bar.ts comes before foo.ts
+    expect(smells.map((j) => j.title)).toEqual([
+      "Fix 1 SonarQube code smell in src/bar.ts",
+      "Fix 2 SonarQube code smells in src/foo.ts",
+    ]);
+  });
+
+  it("splits into chunks of max 5 and keeps missing lines last", () => {
+    const issues = [
+      { type: "BUG", rule: "rule1", severity: "MAJOR", filePath: "src/a.ts", line: 1, message: "M1" },
+      { type: "BUG", rule: "rule2", severity: "MAJOR", filePath: "src/a.ts", line: null, message: "M2" },
+      { type: "BUG", rule: "rule3", severity: "MAJOR", filePath: "src/a.ts", line: 2, message: "M3" },
+      { type: "BUG", rule: "rule4", severity: "MAJOR", filePath: "src/a.ts", line: 3, message: "M4" },
+      { type: "BUG", rule: "rule5", severity: "MAJOR", filePath: "src/a.ts", line: 4, message: "M5" },
+      { type: "BUG", rule: "rule6", severity: "MAJOR", filePath: "src/a.ts", line: 5, message: "M6" },
+    ];
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      sonar: { status: "ok", metrics: { bugs: 6, vulnerabilities: 0, codeSmells: 0, securityHotspots: 0, coverage: 12.5 }, issues },
+    };
+    const plan = planJobs(vitals);
+    const bugs = plan.jobs.filter((j) => j.concern === "smells");
+    expect(bugs).toHaveLength(2);
+    // First chunk: lines 1, 2, 3, 4, 5 (null line goes last in sort)
+    expect(bugs[0].title).toBe("Fix 5 SonarQube bugs in src/a.ts");
+    expect(bugs[0].tirionPrompt).toContain("rule1 line 1");
+    expect(bugs[0].tirionPrompt).toContain("rule6 line 5");
+    // Second chunk: the null line
+    expect(bugs[1].title).toBe("Fix 1 SonarQube bug in src/a.ts");
+    expect(bugs[1].tirionPrompt).toContain("rule2 line ?");
+  });
+
+  it("orders files alphabetically and types CODE_SMELL, VULNERABILITY, BUG", () => {
+    const issues = [
+      { type: "BUG", rule: "r1", severity: "MAJOR", filePath: "z.ts", line: 1, message: "M" },
+      { type: "CODE_SMELL", rule: "r2", severity: "MINOR", filePath: "a.ts", line: 1, message: "M" },
+      { type: "VULNERABILITY", rule: "r3", severity: "CRITICAL", filePath: "a.ts", line: 1, message: "M" },
+    ];
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      sonar: { status: "ok", metrics: { bugs: 1, vulnerabilities: 1, codeSmells: 1, securityHotspots: 0, coverage: 12.5 }, issues },
+    };
+    const plan = planJobs(vitals);
+    const smells = plan.jobs.filter((j) => j.concern === "smells");
+    expect(smells.map((j) => j.title)).toEqual([
+      "Fix 1 SonarQube code smell in a.ts",
+      "Fix 1 SonarQube vulnerability in a.ts",
+      "Fix 1 SonarQube bug in z.ts",
+    ]);
+  });
+
+  it("falls back to single jobs per metric when no issues list", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      sonar: {
+        status: "ok",
+        metrics: { bugs: 3, vulnerabilities: 2, codeSmells: 5, securityHotspots: 1, coverage: 12.5 },
+        issues: [],
+      },
+    };
+    const plan = planJobs(vitals);
+    const smells = plan.jobs.filter((j) => j.concern === "smells");
+    expect(smells.map((j) => j.title)).toEqual([
+      "Clear the 5 SonarQube code smells",
+      "Review and clear the 1 SonarQube security hotspots",
+      "Clear the 2 SonarQube-reported vulnerabilities",
+      "Clear the 3 SonarQube reliability bugs",
+    ]);
+  });
+
+  it("keeps hotspot job as single job not split by file", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      sonar: { status: "ok", metrics: { bugs: 0, vulnerabilities: 0, codeSmells: 0, securityHotspots: 2, coverage: 12.5 }, issues: [] },
+    };
+    const plan = planJobs(vitals);
+    const smells = plan.jobs.filter((j) => j.concern === "smells");
+    expect(smells).toHaveLength(1);
+    expect(smells[0].title).toBe("Review and clear the 2 SonarQube security hotspots");
+  });
+
+  it("singular for VULNERABILITY and BUG types too", () => {
+    const issues = [
+      { type: "VULNERABILITY", rule: "v1", severity: "CRITICAL", filePath: "src/v.ts", line: 1, message: "M" },
+      { type: "BUG", rule: "b1", severity: "MAJOR", filePath: "src/b.ts", line: 1, message: "M" },
+    ];
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      sonar: { status: "ok", metrics: { bugs: 1, vulnerabilities: 1, codeSmells: 0, securityHotspots: 0, coverage: 12.5 }, issues },
+    };
+    const plan = planJobs(vitals);
+    const smells = plan.jobs.filter((j) => j.concern === "smells");
+    // Files are sorted alphabetically: b.ts comes before v.ts
+    expect(smells.map((j) => j.title)).toEqual([
+      "Fix 1 SonarQube bug in src/b.ts",
+      "Fix 1 SonarQube vulnerability in src/v.ts",
+    ]);
+  });
+});
+
+// -- security planning edge cases ---------------------------------------------
+
+describe("security planning edge cases", () => {
+  it("getSeverity fallback uses counts when detail has no severity", () => {
+    const vitals = vitalsWithAuditDetails(["pkg"], {
+      pkg: { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["parent"], directParentsAreDev: false },
+    });
+    // No severity in detail, but counts has high
+    vitals.audit.counts.high = 1;
+    const plan = planJobs(vitals);
+    const security = plan.jobs.find((j) => j.concern === "security");
+    expect(security).toBeDefined();
+  });
+
+  it("devDependency with all fixAvailable false creates remove/replace job for critical/high", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a", "pkg-b"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["dev-pkg"], directParentsAreDev: true, severity: "critical", patchedVersionExists: false },
+      'pkg-b': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["dev-pkg"], directParentsAreDev: true, severity: "high", patchedVersionExists: false },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("Remove or replace the devDependency dev-pkg");
+    expect(security[0].doneCondition).toContain("no critical or high advisory");
+  });
+
+  it("downgrade fix for critical/high creates overrides job with 'do not downgrade' prompt", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "3.0.0", isSemVerMajor: true, isDowngrade: true }, directParents: ["parent"], directParentsAreDev: false, severity: "critical" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("Clear the advisories reached through parent without downgrading it");
+    expect(security[0].tirionPrompt).toContain("do not downgrade lodash");
+  });
+
+  it("runtime parent with no patched version adds to noSafeFix for critical/high", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["parent"], directParentsAreDev: false, severity: "critical", patchedVersionExists: false },
+    });
+    const plan = planJobs(vitals);
+    expect(plan.noSafeFix).toHaveLength(1);
+    expect(plan.noSafeFix[0].name).toBe("pkg-a");
+    expect(plan.noSafeFix[0].severity).toBe("critical");
+    expect(plan.noSafeFix[0].reason).toContain("every published version");
+  });
+
+  it("runtime parent with patched version but fixAvailable false adds to noSafeFix for critical/high", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["parent"], directParentsAreDev: false, severity: "critical", patchedVersionExists: true, vulnerableRange: "<1.0.0" },
+    });
+    const plan = planJobs(vitals);
+    // For packages with a parent, critical/high with fixAvailable false goes to noSafeFix
+    // regardless of patchedVersionExists (unlike noParentPackages which creates an overrides job)
+    expect(plan.noSafeFix).toHaveLength(1);
+    expect(plan.noSafeFix[0].name).toBe("pkg-a");
+    expect(plan.noSafeFix[0].severity).toBe("critical");
+    expect(plan.noSafeFix[0].reason).toContain("no safe fix available and reached through runtime dependency parent");
+  });
+
+  it("low/moderate with patchedVersionExists false gets no job and not in noSafeFix", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["parent"], directParentsAreDev: false, severity: "moderate", patchedVersionExists: false },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(0);
+    expect(plan.noSafeFix).toHaveLength(0);
+  });
+
+  it("low/moderate with fixAvailable false and patchedVersionExists true creates overrides job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: ["parent"], directParentsAreDev: false, severity: "moderate", patchedVersionExists: true, vulnerableRange: "<1.0.0" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("lowest version that clears the advisories");
+  });
+
+  it("low/moderate with non-downgrade fixAvailable object creates upgrade job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false, isDowngrade: false }, directParents: ["parent"], directParentsAreDev: false, severity: "moderate" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toBe("Upgrade lodash to 4.17.21 in package.json, which clears pkg-a");
+  });
+
+  it("low/moderate with downgrade fixAvailable object creates 'do not downgrade' job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "3.0.0", isSemVerMajor: true, isDowngrade: true }, directParents: ["parent"], directParentsAreDev: false, severity: "moderate" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("do not downgrade");
+  });
+
+  it("low/moderate with fixAvailable true/missing and patchedVersionExists true creates overrides job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: true, directParents: ["parent"], directParentsAreDev: false, severity: "moderate", patchedVersionExists: true, vulnerableRange: "<1.0.0" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("lowest version that clears the advisories");
+  });
+
+  it("noParentPackages: no detail uses default title", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {});
+    delete vitals.audit.details; // legacy format
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toBe("Upgrade pkg-a to clear its npm audit advisories");
+  });
+
+  it("noParentPackages: isDirect uses default title", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: true, via: [], fixAvailable: false },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toBe("Upgrade pkg-a to clear its npm audit advisories");
+  });
+
+  it("noParentPackages: critical/high with downgrade fix creates overrides job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "3.0.0", isSemVerMajor: true, isDowngrade: true }, directParents: [], directParentsAreDev: false, severity: "critical" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("unknown parent without downgrading");
+    expect(security[0].tirionPrompt).toContain("Direct parents: unknown parent");
+  });
+
+  it("noParentPackages: critical/high with non-downgrade fix creates upgrade job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false, isDowngrade: false }, directParents: [], directParentsAreDev: false, severity: "critical" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toBe("Upgrade lodash to 4.17.21 in package.json, which clears pkg-a");
+  });
+
+  it("noParentPackages: low/moderate with downgrade fix creates 'do not downgrade' job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "3.0.0", isSemVerMajor: true, isDowngrade: true }, directParents: [], directParentsAreDev: false, severity: "moderate" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("do not downgrade");
+  });
+
+  it("noParentPackages: low/moderate with non-downgrade fix creates upgrade job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: { name: "lodash", version: "4.17.21", isSemVerMajor: false, isDowngrade: false }, directParents: [], directParentsAreDev: false, severity: "moderate" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toBe("Upgrade lodash to 4.17.21 in package.json, which clears pkg-a");
+  });
+
+  it("noParentPackages: critical/high fixAvailable false with patchedVersionExists true creates overrides job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: [], directParentsAreDev: false, severity: "critical", patchedVersionExists: true, vulnerableRange: "<1.0.0" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("lowest patched version outside the advisory range");
+  });
+
+  it("noParentPackages: critical/high fixAvailable false with patchedVersionExists false adds to noSafeFix", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: [], directParentsAreDev: false, severity: "critical", patchedVersionExists: false },
+    });
+    const plan = planJobs(vitals);
+    expect(plan.noSafeFix).toHaveLength(1);
+    expect(plan.noSafeFix[0].reason).toContain("every published version");
+  });
+
+  it("noParentPackages: low/moderate fixAvailable false with patchedVersionExists false gets no job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: [], directParentsAreDev: false, severity: "moderate", patchedVersionExists: false },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(0);
+    expect(plan.noSafeFix).toHaveLength(0);
+  });
+
+  it("noParentPackages: low/moderate fixAvailable false with patchedVersionExists true creates overrides job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: false, directParents: [], directParentsAreDev: false, severity: "moderate", patchedVersionExists: true, vulnerableRange: "<1.0.0" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("lowest version that clears the advisories");
+  });
+
+  it("noParentPackages: fixAvailable true/missing with patchedVersionExists false gets no job (low/moderate)", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: true, directParents: [], directParentsAreDev: false, severity: "moderate", patchedVersionExists: false },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(0);
+    expect(plan.noSafeFix).toHaveLength(0);
+  });
+
+  it("noParentPackages: fixAvailable true/missing with patchedVersionExists true creates overrides job", () => {
+    const vitals = vitalsWithAuditDetails(["pkg-a"], {
+      'pkg-a': { isDirect: false, via: ["parent"], fixAvailable: true, directParents: [], directParentsAreDev: false, severity: "moderate", patchedVersionExists: true, vulnerableRange: "<1.0.0" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain("lowest version that clears the advisories");
+  });
+});
+
 // -- LAZARUS_PLAN_CONCERNS ------------------------------------------------------
 
 describe("LAZARUS_PLAN_CONCERNS", () => {
