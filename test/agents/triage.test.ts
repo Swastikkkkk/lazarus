@@ -596,6 +596,11 @@ describe("parseVersionRange", () => {
     expect(parseVersionRange(">=1.0.0-alpha.1")).toEqual([{ operator: ">=", version: "1.0.0-alpha.1" }]);
     expect(parseVersionRange("<2.0.0-beta.3")).toEqual([{ operator: "<", version: "2.0.0-beta.3" }]);
   });
+
+  it("parses one-part range with prerelease like <=2.5.5 and >=3.0.0-beta.1", () => {
+    expect(parseVersionRange("<=2.5.5")).toEqual([{ operator: "<=", version: "2.5.5" }]);
+    expect(parseVersionRange(">=3.0.0-beta.1")).toEqual([{ operator: ">=", version: "3.0.0-beta.1" }]);
+  });
 });
 
 // -- npm outdated ------------------------------------------------------------

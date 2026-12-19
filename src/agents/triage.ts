@@ -492,7 +492,7 @@ export function parseVersionRange(range: string): Array<{ operator: string; vers
   for (const alt of alternatives) {
     const parts = alt.trim().split(/\s+/);
     if (parts.length === 1) {
-      const match = parts[0].match(/^([<>=!]+)(.+)$/);
+      const match = parts[0].match(/^([<>=!]+)([^<>=!].*)$/);
       if (match) {
         ranges.push({ operator: match[1], version: match[2] });
       }
