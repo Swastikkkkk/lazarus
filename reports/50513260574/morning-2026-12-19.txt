@@ -1,0 +1,32 @@
+Quiet night: 3 merged, 10 jobs waiting on humans, 1 skipped for lack of time. No restarts, 4.5 hours on shift.
+Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request for 4.5 hours.
+
+What changed:
+known security warnings in its packages: 40 to 28 (better)
+packages behind their latest version: 3 to 1 (better)
+
+Fixed:
+3 fixes were merged after passing the tests and the SonarQube quality gate:
+- Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade
+and 2 more
+
+What went wrong:
+- J01 (Clear the advisories reached through browserify-istanbul...): needs a human after 2 attempts: Tirion ran out of time before changing anything
+and 10 more
+
+Not started for lack of time:
+- Not started for lack of time: J07
+- Not started for lack of time: J01 (Clear the advisories reached through browserify-istanbul...)
+- Not started for lack of time: J05 (Add an npm overrides entry in package.json that pins elli...)
+- Not started for lack of time: J16 (Fix 2 SonarQube code smells in request.js)
+
+Needs you:
+- J01 needs a human after 2 attempts: Tirion ran out of time before changing anything
+and 9 more
+
+No safe fix:
+Every critical and high advisory has a planned fix job.
+
+Full report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50513260574
+Run log: https://github.com/Swastikkkkk/lazarus/actions/runs/50513260574
+Repo: https://github.com/Swastikkkkk/request.git

@@ -1,0 +1,6 @@
+6ce988d merge job J03: Upgrade standard to 17.1.2 in package.json, which clears shelljs (gate passed)
+e256da9 job J03: Upgrade standard to 17.1.2 in package.json, which clears shelljs
+7000e18 merge job J04: Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade (gate passed)
+77eb400 job J04: Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade
+0937220 merge job J02: Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade (gate passed)
+4ffff54 job J02: Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade
