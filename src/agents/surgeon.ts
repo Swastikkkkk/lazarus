@@ -34,7 +34,7 @@ export function readSurgeonTimeoutMinutes(env: NodeJS.ProcessEnv = process.env):
   return value;
 }
 
-export const DEFAULT_SURGEON_FIRST_ANSWER_SECONDS = 240;
+export const DEFAULT_SURGEON_FIRST_ANSWER_SECONDS = 420;
 
 /** The failure reason once every configured model went silent. */
 export const ALL_MODELS_SILENT_REASON = "every Surgeon model was silent";

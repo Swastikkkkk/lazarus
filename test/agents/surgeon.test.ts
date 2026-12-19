@@ -1367,10 +1367,10 @@ describe("Surgeon model list", () => {
 });
 
 describe("first-answer budget", () => {
-  it("defaults to 240 seconds when unset or blank", () => {
+  it("defaults to 420 seconds when unset or blank", () => {
     expect(readSurgeonFirstAnswerSeconds({})).toBe(DEFAULT_SURGEON_FIRST_ANSWER_SECONDS);
-    expect(readSurgeonFirstAnswerSeconds({ LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: "" })).toBe(240);
-    expect(readSurgeonFirstAnswerSeconds({ LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: "  " })).toBe(240);
+    expect(readSurgeonFirstAnswerSeconds({ LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: "" })).toBe(420);
+    expect(readSurgeonFirstAnswerSeconds({ LAZARUS_SURGEON_FIRST_ANSWER_SECONDS: "  " })).toBe(420);
   });
 
   it("accepts a positive number and trims whitespace", () => {
