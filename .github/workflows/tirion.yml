@@ -157,7 +157,7 @@ jobs:
           echo "exit=$code" >> "$GITHUB_OUTPUT"
 
       - name: Commit what Tirion wrote
-        if: always() && steps.pick.outputs.name != ''
+        if: always() && !cancelled() && steps.pick.outputs.name != ''
         env:
           GH_TOKEN: ${{ github.token }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
