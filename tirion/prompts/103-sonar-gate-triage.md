@@ -1,0 +1,7 @@
+Lazarus's own SonarQube quality gate failed on main (new_reliability_rating 3, threshold 1) after prompt 101. Fix the 9 new issues SonarQube reports in src/agents/triage.ts, and nothing else. Change src/agents/triage.ts and test/agents/triage.test.ts only.
+
+1. typescript:S9383 at lines 944, 970, 974, 981 and 986 (in fetchSonarIssues): "Promises must be awaited". The logger?.log(...) calls return a promise. Await them, as the other triage code does with the logger, so each failure event is written before the function returns.
+2. typescript:S8786 at lines 490, 495, 500 and 501 (range parsing): "Simplify this regular expression ... super-linear performance due to backtracking". Replace `/\s*\|\|\s*/` and `/^([<>=!]+)(.+)$/` with parsing that cannot backtrack, for example split on "||" and trim each part, and read the leading operator characters with a loop or a regex whose parts cannot overlap such as `/^([<>=!]+)([^<>=!].*)$/`. Behaviour must stay exactly the same for every range the existing tests use.
+3. Add tests that pin the range parsing for "*", "", "<=2.5.5", ">=3.0.0", ">=1.0.0 <2.0.0", "<1.2.3 || >=2.0.0" and a version with a prerelease tag, and a test that a failure event is logged before fetchSonarIssues resolves.
+
+Run the changed tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests. Do not add eslint-disable or NOSONAR comments.
