@@ -117,6 +117,8 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 111 | Surgeon profile and model list, retry re-verifies existing branch work, policy false alarm on test-exclude | built on the second NVIDIA key (6e74570) |
 | 112 | Surgeon de-duplicates on profile and model, moves to the next entry when throttled | built on the second NVIDIA key (ae20ad0); 1089 tests, lines 97.4% |
 | 113 | Tests for 110 and the package name-list fix | built (4e84468); 1078 tests at that point |
+| 114 | A passing per-file Sonar check is a note, not a failure | built (3a8174e); 1090 tests |
+| 115 | Override the intermediate package for chains whose leaves have no patched version; skip low findings with range "*" | built on the second NVIDIA key (68aea0f); 1093 tests, lines 97.4% |
 
 ## Standing rules
 
