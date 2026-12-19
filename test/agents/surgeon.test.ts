@@ -13,6 +13,7 @@ import {
   DEFAULT_SURGEON_FIRST_ANSWER_SECONDS,
   DEFAULT_SURGEON_QUICK_FAIL_SECONDS,
   DEFAULT_SURGEON_TIMEOUT_MINUTES,
+  detectThrottleReason,
   ensureAnswerFile,
   ensureTirionArtifacts,
   gitCommandEnv,
@@ -175,6 +176,7 @@ interface ModelStream {
   exitCode?: number;
   timedOut?: boolean;
   hangUntilAborted?: boolean;
+  stderr?: string;
   onRun?: () => void;
 }
 
@@ -200,7 +202,7 @@ function modelCommand(behaviors: ModelStream[]): {
     return {
       exitCode: behavior.exitCode ?? 0,
       stdout: `${behavior.lines.join("\n")}\n`,
-      stderr: "",
+      stderr: behavior.stderr ?? "",
       duration: 10,
       answer: "Fixed tough-cookie.\n",
       timedOut: behavior.timedOut ?? false,
@@ -253,6 +255,41 @@ describe("Tirion command construction", () => {
     expect(buildTirionEnv(ENV)).not.toHaveProperty("GITHUB_TOKEN");
     expect(buildTirionEnv(ENV)).not.toHaveProperty("SONAR_TOKEN");
     expect(buildTirionEnv(ENV)).not.toHaveProperty("TARGET_BRANCH");
+  });
+
+  it("passes NVIDIA_API_KEY_2 and GROQ_API_KEY to Tirion and no other secrets", async () => {
+    const env: NodeJS.ProcessEnv = {
+      ...ENV,
+      NVIDIA_API_KEY_2: "test-nvidia-key-2",
+      GROQ_API_KEY: "test-groq-key",
+    };
+    expect(buildTirionEnv(env)).toMatchObject({
+      NVIDIA_API_KEY: "test-nvidia-key",
+      NVIDIA_API_KEY_2: "test-nvidia-key-2",
+      GROQ_API_KEY: "test-groq-key",
+    });
+    const command = fakeCommand();
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env,
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("env-pass-through.json"),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(result).toMatchObject({ status: "no_change" });
+    const tirionEnv = command.calls[0]?.options.env ?? {};
+    expect(tirionEnv).toMatchObject({
+      NVIDIA_API_KEY: "test-nvidia-key",
+      NVIDIA_API_KEY_2: "test-nvidia-key-2",
+      GROQ_API_KEY: "test-groq-key",
+    });
+    expect(tirionEnv).not.toHaveProperty("GITHUB_TOKEN");
+    expect(tirionEnv).not.toHaveProperty("SONAR_TOKEN");
+    expect(tirionEnv).not.toHaveProperty("UNRELATED");
+    expect(tirionEnv).not.toHaveProperty("TARGET_BRANCH");
   });
 
   it("recognizes interactive prompts without treating ordinary output as one", () => {
@@ -1380,6 +1417,22 @@ describe("Surgeon model list", () => {
       { model: "model-b", profile: "nvidia" },
     ]);
   });
+
+  it("keeps the same model under two profiles as two entries", () => {
+    expect(
+      readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "nvidia|qwen/qwen4-35b-a3b nvidia2|qwen/qwen4-35b-a3b" }),
+    ).toEqual([
+      { model: "qwen/qwen4-35b-a3b", profile: "nvidia" },
+      { model: "qwen/qwen4-35b-a3b", profile: "nvidia2" },
+    ]);
+  });
+
+  it("still dedupes an exact repeated profile and model pair", () => {
+    expect(readSurgeonModels({ ...ENV, LAZARUS_SURGEON_MODELS: "nvidia|model-a nvidia|model-a model-b" })).toEqual([
+      { model: "model-a", profile: "nvidia" },
+      { model: "model-b", profile: "nvidia" },
+    ]);
+  });
 });
 
 describe("first-answer budget", () => {
@@ -1620,7 +1673,7 @@ describe("silent model switching", () => {
     const stalledFile = JSON.parse(
       await fs.readFile(path.join(tmpDir, "runs", "state", "surgeon-stalled-models.json"), "utf8"),
     ) as { runId: string; models: string[] };
-    expect(stalledFile).toMatchObject({ runId: "night-test", models: ["model-a"] });
+    expect(stalledFile).toMatchObject({ runId: "night-test", models: ["nvidia|model-a"] });
   });
 
   it("catches a silent model with no reconnect line through the first-answer timer", async () => {
@@ -1727,6 +1780,96 @@ describe("silent model switching", () => {
     expect(resumed).toMatchObject({ status: "committed" });
     expect(secondCalls).toHaveLength(1);
     expect(secondCalls[0]).toContain("model-b");
+  });
+
+  it("keeps the same model on two profiles and tries them in order with their own profile", async () => {
+    const logger = openLogger();
+    const command = modelCommand([
+      { lines: [RECONNECT], hangUntilAborted: true },
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "nvidia|model-a nvidia2|model-a" },
+      logger,
+      checkpoints: await openCheckpoints(),
+      commandRunner: command.runner,
+      gitRunner: fakeGit().runner,
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    expect(command.calls).toHaveLength(2);
+    const firstArgs = command.calls[0]?.args ?? [];
+    const secondArgs = command.calls[1]?.args ?? [];
+    expect(firstArgs).toContain("model-a");
+    expect(secondArgs).toContain("model-a");
+    expect(firstArgs[firstArgs.indexOf("--build-provider-profile") + 1]).toBe("nvidia");
+    expect(secondArgs[secondArgs.indexOf("--build-provider-profile") + 1]).toBe("nvidia2");
+  });
+
+  it("tries the same model on another profile after it stalled on one", async () => {
+    const first = modelCommand([{ lines: [RECONNECT], hangUntilAborted: true }]);
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "nvidia|model-a" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      commandRunner: first.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+
+    const secondJob: Job = { ...JOB, id: "J02", branch: "lazarus/job-J02" };
+    const secondArgs: string[][] = [];
+    const second: CommandRunner = async (_file, args, options) => {
+      secondArgs.push([...args]);
+      await options.onStdoutChunk?.(`${DELTA}\n`);
+      return { exitCode: 0, stdout: "", stderr: "", duration: 10, answer: "Fixed.\n" };
+    };
+    const resumed = await runSurgeon({
+      job: secondJob,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "nvidia2|model-a" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("cross-profile-stall.json"),
+      commandRunner: second,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(resumed).toMatchObject({ status: "no_change" });
+    expect(secondArgs).toHaveLength(1);
+    const args = secondArgs[0] ?? [];
+    expect(args).toContain("model-a");
+    expect(args[args.indexOf("--build-provider-profile") + 1]).toBe("nvidia2");
+  });
+
+  it("treats a plain model id in an older stalled file as stalled on every profile", async () => {
+    const statePath = path.join(tmpDir, "runs", "state", "surgeon-stalled-models.json");
+    await fs.mkdir(path.dirname(statePath), { recursive: true });
+    await fs.writeFile(statePath, JSON.stringify({ runId: "night-test", models: ["model-a"] }), "utf8");
+    const argsList: string[][] = [];
+    const runner: CommandRunner = async (_file, args, options) => {
+      argsList.push([...args]);
+      await options.onStdoutChunk?.(`${DELTA}\n`);
+      return { exitCode: 0, stdout: "", stderr: "", duration: 5 };
+    };
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "nvidia2|model-a nvidia|model-b" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("legacy-plain-id.json"),
+      commandRunner: runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(result).toMatchObject({ status: "no_change" });
+    expect(argsList).toHaveLength(1);
+    const args = argsList[0] ?? [];
+    expect(args).toContain("model-b");
+    expect(args[args.indexOf("--build-provider-profile") + 1]).toBe("nvidia");
   });
 
   it("keeps today's behaviour when no model list is configured", async () => {
@@ -2067,6 +2210,166 @@ describe("quick failure (model fails fast)", () => {
     // 60s > 30s custom threshold -> not quick failure, falls through to failed
     expect(result).toMatchObject({ status: "failed", exitCode: 1, error: "Tirion exited with code 1" });
     expect(command.calls).toHaveLength(1);
+  });
+});
+
+describe("throttled model switching", () => {
+  it("detects the throttle signals and nothing else", () => {
+    expect(detectThrottleReason("recovery_exhausted")).toBe("recovery_exhausted");
+    expect(detectThrottleReason("Tirion exited with code 1: recovery_exhausted")).toBe("recovery_exhausted");
+    expect(detectThrottleReason("provider was throttled, backing off")).toBe("throttled");
+    expect(detectThrottleReason("rate limit exceeded")).toBe("rate_limit");
+    expect(detectThrottleReason("rate_limit_exceeded")).toBe("rate_limit");
+    expect(detectThrottleReason("HTTP 429 Too Many Requests")).toBe("http_429");
+    expect(detectThrottleReason("status code 429")).toBe("http_429");
+    expect(detectThrottleReason("HTTP 413 Payload Too Large")).toBe("request_too_large");
+    expect(detectThrottleReason("request too large for this model")).toBe("request_too_large");
+    expect(detectThrottleReason("context_length_exceeded")).toBe("context_length");
+    expect(detectThrottleReason("This model's maximum context length is 8192 tokens")).toBe("context_length");
+    expect(detectThrottleReason("prompt is too long: 100000 tokens")).toBe("context_length");
+    expect(detectThrottleReason("exit status 1")).toBeNull();
+    expect(detectThrottleReason("")).toBeNull();
+  });
+
+  it("moves to the next entry after a recovery_exhausted exit and returns its success", async () => {
+    const logger = openLogger();
+    const git = fakeGit();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      {
+        lines: ['{"type":"run_outcome","data":{"outcome":{"status":"failed","reason":"recovery_exhausted"}}}'],
+        exitCode: 1,
+        onRun: () => void (currentMs += 10 * 60_000),
+      },
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints: await openCheckpoints(),
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "committed", commitSha: "abc123def456" });
+    expect(command.calls).toHaveLength(2);
+    const events = await readEvents(logger);
+    const throttled = events.find((event) => event.event === "surgeon.model_throttled");
+    expect(throttled).toBeDefined();
+    expect(throttled?.detail).toMatchObject({
+      model: "model-a",
+      profile: "nvidia",
+      afterSeconds: 600,
+      reason: "recovery_exhausted",
+    });
+    const gitKeys = git.calls.map((call) => call.args.join(" "));
+    expect(gitKeys).toContain("checkout -- .");
+    expect(gitKeys).toContain("clean -fd");
+    // The throttled entry is never added to the stalled memory.
+    const stalledPath = path.join(tmpDir, "runs", "state", "surgeon-stalled-models.json");
+    const stalledExists = await fs.stat(stalledPath).then(() => true).catch(() => false);
+    if (stalledExists) {
+      const stalledFile = JSON.parse(await fs.readFile(stalledPath, "utf8")) as { models: string[] };
+      expect(stalledFile.models).not.toContain("model-a");
+      expect(stalledFile.models).not.toContain("nvidia|model-a");
+    }
+  });
+
+  it("moves on after a request-too-large (HTTP 413) exit", async () => {
+    const logger = openLogger();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      {
+        lines: [],
+        exitCode: 1,
+        stderr: "Error from provider: HTTP 413 payload too large",
+        onRun: () => void (currentMs += 5 * 60_000),
+      },
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints: await openCheckpoints("throttle-413.json"),
+      commandRunner: command.runner,
+      gitRunner: fakeGit().runner,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    expect(command.calls).toHaveLength(2);
+    const events = await readEvents(logger);
+    expect(events.find((event) => event.event === "surgeon.model_throttled")?.detail).toMatchObject({
+      model: "model-a",
+      reason: "request_too_large",
+    });
+  });
+
+  it("moves on after a context-length error", async () => {
+    const logger = openLogger();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      {
+        lines: ['{"type":"run_outcome","data":{"outcome":{"status":"failed","reason":"context_length_exceeded"}}}'],
+        exitCode: 1,
+        onRun: () => void (currentMs += 3 * 60_000),
+      },
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints: await openCheckpoints("throttle-context.json"),
+      commandRunner: command.runner,
+      gitRunner: fakeGit().runner,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    expect(command.calls).toHaveLength(2);
+    const events = await readEvents(logger);
+    expect(events.find((event) => event.event === "surgeon.model_throttled")?.detail).toMatchObject({
+      model: "model-a",
+      reason: "context_length",
+    });
+  });
+
+  it("returns the failure when the throttled entry was the last one", async () => {
+    const logger = openLogger();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      {
+        lines: ['{"type":"run_outcome","data":{"outcome":{"status":"failed","reason":"recovery_exhausted"}}}'],
+        exitCode: 1,
+        onRun: () => void (currentMs += 10 * 60_000),
+      },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a" },
+      logger,
+      checkpoints: await openCheckpoints("throttle-last.json"),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({
+      status: "failed",
+      exitCode: 1,
+      error: "Tirion exited with code 1: recovery_exhausted",
+    });
+    expect(command.calls).toHaveLength(1);
+    const events = await readEvents(logger);
+    expect(events.find((event) => event.event === "surgeon.model_throttled")).toBeUndefined();
   });
 });
 

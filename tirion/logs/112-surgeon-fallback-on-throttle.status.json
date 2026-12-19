@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/112-surgeon-fallback-on-throttle.md",
+  "model": "nvidia2/qwen/qwen4-35b-a3b",
+  "started": "2026-12-19T16:08:47Z",
+  "finished": "2026-12-19T16:54:02Z",
+  "exit": 0,
+  "run_id": "50508097410"
+}

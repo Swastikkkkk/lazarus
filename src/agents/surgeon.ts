@@ -44,8 +44,8 @@ export const ALL_MODELS_SILENT_REASON = "every Surgeon model was silent";
  * separated list of model entries; unset or empty means just TIRION_BASE_MODEL, so today's
  * behaviour holds. An entry without "|" uses TIRION_PROVIDER_PROFILE as today.
  * An entry written as "profile|model" (for example "nvidia|nvidia/nemotron-3-ultra")
- * uses that profile with --build-provider-profile. A repeated model id is kept once,
- * in its first position.
+ * uses that profile with --build-provider-profile. A repeated profile and model pair is
+ * kept once, in its first position; the same model under a different profile is kept.
  */
 export interface SurgeonModelEntry {
   model: string;
@@ -58,7 +58,7 @@ export function readSurgeonModels(env: NodeJS.ProcessEnv = process.env): Surgeon
     return [{ model: requiredEnv(env, "TIRION_BASE_MODEL"), profile: requiredEnv(env, "TIRION_PROVIDER_PROFILE") }];
   }
   const models: SurgeonModelEntry[] = [];
-  const seenModels = new Set<string>();
+  const seenEntries = new Set<string>();
   for (const part of raw.split(/[,\s]+/)) {
     if (part === "") continue;
     let model: string;
@@ -71,8 +71,9 @@ export function readSurgeonModels(env: NodeJS.ProcessEnv = process.env): Surgeon
       model = part;
       profile = requiredEnv(env, "TIRION_PROVIDER_PROFILE");
     }
-    if (model !== "" && !seenModels.has(model)) {
-      seenModels.add(model);
+    const entryKey = `${profile}|${model}`;
+    if (model !== "" && !seenEntries.has(entryKey)) {
+      seenEntries.add(entryKey);
       models.push({ model, profile });
     }
   }
@@ -982,6 +983,8 @@ interface ExecuteTirionOptions {
 interface TirionExecution {
   detail: TirionStepResult;
   reused: boolean;
+  /** The throttle signal found in Tirion's stderr or jsonl when the try failed. */
+  throttleReason?: string;
 }
 
 interface ExecuteTirionStepOptions {
@@ -1037,7 +1040,7 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
 
   const models = readSurgeonModels(options.env);
   const stalledModels = await loadStalledModels(options.stalledModelsPath, options.runId);
-  let startIndex = models.findIndex((entry) => !stalledModels.has(entry.model));
+  let startIndex = models.findIndex((entry) => !isEntryStalled(stalledModels, entry));
   if (startIndex < 0) {
     // Every model stalled earlier tonight: start again from the top of the list.
     startIndex = 0;
@@ -1104,11 +1107,27 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
         return execution;
       }
     }
+    // Throttled run: the provider key or model is exhausted. Log it, clean the worktree
+    // and try the next entry, but never remember it as stalled.
+    if (
+      execution.throttleReason !== undefined &&
+      index + 1 < models.length &&
+      budgetLeftMs > options.firstAnswerMs
+    ) {
+      await options.logger.log({
+        agent: "surgeon",
+        event: "surgeon.model_throttled",
+        job: options.job.id,
+        detail: { model: entry.model, profile: entry.profile, afterSeconds, reason: execution.throttleReason },
+      });
+      await cleanStalledWorktree(options.gitRunner, options.worktreePath);
+      continue;
+    }
     if (execution.detail.stalled !== true) {
       return execution;
     }
     // The model was silent: remember it, log it, drop its remains and try the next model.
-    stalledModels.add(entry.model);
+    stalledModels.add(`${entry.profile}|${entry.model}`);
     await saveStalledModels(options.stalledModelsPath, options.runId, stalledModels);
     await options.logger.log({
       agent: "surgeon",
@@ -1227,8 +1246,17 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
       !promptedForInput;
     const duration = sandbox.lastOutcome?.duration ?? result?.durationMs ?? Math.round(performance.now() - started);
     await ensureAnswerFile(options.answerPath, sandbox.lastOutcome?.answer);
+    let throttleReason: string | undefined;
+    if (!ok && exitCode !== 0 && !stalled && !timedOut && !promptedForInput) {
+      const jsonlText = await fs.readFile(options.jsonlPath, "utf8").catch(() => "");
+      const detected = detectThrottleReason(`${result?.stderr ?? ""}\n${jsonlText}`);
+      if (detected !== null) {
+        throttleReason = detected;
+      }
+    }
     return {
       reused: false,
+      throttleReason,
       detail: {
         ok,
         exitCode,
@@ -1291,8 +1319,42 @@ function argumentValue(args: readonly string[], flag: string): string | undefine
 }
 
 /**
+ * The throttle signals that mean the provider is exhausted and the next model entry
+ * should be tried: recovery_exhausted, throttled, rate limit, rate_limit, HTTP 429,
+ * request-too-large or context-length errors such as HTTP 413.
+ */
+const THROTTLE_SIGNALS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/recovery_exhausted/i, "recovery_exhausted"],
+  [/rate[\s_-]?limit/i, "rate_limit"],
+  [/throttl/i, "throttled"],
+  [/\b(?:HTTP|status(?:\s+code)?)\s*429\b|429\s+too\s+many\s+requests/i, "http_429"],
+  [/\b(?:HTTP|status(?:\s+code)?)\s*413\b|request[\s_-]too[\s_-]large/i, "request_too_large"],
+  [/context[\s_-]?(?:length|window)|maximum\s+context|prompt\s+is\s+too\s+long/i, "context_length"],
+];
+
+/** Returns the throttle reason found in Tirion's output, or null when there is none. */
+export function detectThrottleReason(text: string): string | null {
+  for (const [pattern, reason] of THROTTLE_SIGNALS) {
+    if (pattern.test(text)) {
+      return reason;
+    }
+  }
+  return null;
+}
+
+/**
+ * True when the night's memory says this entry stalled: an exact "profile|model" key,
+ * or a plain model id from an older saved file, which stalls the model on every profile.
+ */
+function isEntryStalled(stalledModels: ReadonlySet<string>, entry: SurgeonModelEntry): boolean {
+  return stalledModels.has(`${entry.profile}|${entry.model}`) || stalledModels.has(entry.model);
+}
+
+/**
  * The night's memory of models that went silent: one small file under the runs state
- * directory, scoped to the night's run id so a new night starts clean.
+ * directory, scoped to the night's run id so a new night starts clean. Entries are
+ * "profile|model" keys; older files holding plain model ids still load, and a plain id
+ * is treated as stalled on every profile.
  */
 async function loadStalledModels(filePath: string, runId: string | undefined): Promise<Set<string>> {
   try {

@@ -1,0 +1,11 @@
+All checks pass. Done — summary:
+
+**What changed** (only `src/agents/surgeon.ts` and `test/agents/surgeon.test.ts`):
+
+1. **Pair-based dedupe and stalled memory** — `readSurgeonModels` now de-duplicates on the `profile|model` pair, so `"nvidia|qwen/qwen4-35b-a3b nvidia2|qwen/qwen4-35b-a3b"` keeps both entries and the second NVIDIA key gets tried. The stalled-model memory (in-memory set and `surgeon-stalled-models.json`) is keyed on `"profile|model"`; a plain model id in an older saved file is still treated as stalled on every profile (`isEntryStalled`).
+
+2. **Throttle fallback** — new `detectThrottleReason` scans Tirion's stderr and its jsonl for `recovery_exhausted`, throttled, rate limit / `rate_limit`, HTTP 429, request-too-large (HTTP 413) and context-length errors. When a try exits non-zero (not stalled, timed out or prompted) with such a signal, and a next entry exists with budget left beyond the first-answer wait, the Surgeon logs `surgeon.model_throttled { model, profile, afterSeconds, reason }`, cleans the worktree as for a stall, and moves on — never adding the entry to the stalled memory. The last entry still returns the failure (J16's `"Tirion exited with code 1: recovery_exhausted"` path is unchanged when nothing follows).
+
+3. **Tests** (all mocks/fakes, nothing weakened): same model on two profiles kept twice and tried in order with the right `--build-provider-profile`; a stall on one profile still allows the same model on the next (cross-job) profile; plain-id legacy files skip the model on every profile; `recovery_exhausted` after 10 minutes moves to the next entry whose success is returned (event detail, worktree clean, no stalled entry); HTTP 413 via stderr and context-length via jsonl move on; throttled last entry returns the failure; `NVIDIA_API_KEY_2`/`GROQ_API_KEY` reach Tirion's environment while other secrets do not; detector unit test. One existing assertion was updated to the new storage format (`models: ["nvidia|model-a"]`), which the task's keying change requires.
+
+**Verification**: changed tests first (149/149), then `npm run build`, `npx tsc --noEmit`, `npm test` (1066 passed, 0 skipped, 27 files), `npm run test:coverage` — all green. Coverage of touched file `surgeon.ts`: 99.6% lines, 89.6% branches (overall 97.3% lines). No commit/push made, per the run rules.
