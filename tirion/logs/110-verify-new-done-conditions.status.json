@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/110-verify-new-done-conditions.md",
+  "model": "groq/openai/gpt-oss-120b",
+  "started": "2026-12-19T16:10:12Z",
+  "finished": "2026-12-19T16:10:16Z",
+  "exit": 1,
+  "run_id": "50505426654"
+}
