@@ -81,7 +81,7 @@ const ISSUES: OpenIssue[] = [
 const FIXED_NOW = () => new Date("2026-12-19T21:04:11.532Z");
 
 /** Helper to create vitals with audit details for testing security seeds. */
-function vitalsWithAuditDetails(packages: string[], details: Record<string, { isDirect: boolean; via: string[]; fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean; isDowngrade?: boolean }; directParents?: string[]; directParentsAreDev?: boolean; severity?: "critical" | "high" | "moderate" | "low"; patchedVersionExists?: boolean; vulnerableRange?: string }>): PatientVitals {
+function vitalsWithAuditDetails(packages: string[], details: Record<string, { isDirect: boolean; via: string[]; fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean; isDowngrade?: boolean }; directParents?: string[]; directParentsAreDev?: boolean; severity?: "critical" | "high" | "moderate" | "low"; patchedVersionExists?: boolean | "unknown"; vulnerableRange?: string }>): PatientVitals {
   return {
     ...HEALTHY,
     audit: {
@@ -564,6 +564,60 @@ describe("downgrade fixAvailable handling", () => {
     const plan = planJobs(vitals);
     const security = plan.jobs.find((j) => j.concern === "security");
     expect(security?.title).toBe("Upgrade lodash to 4.17.21 in package.json, which clears pkg-a");
+  });
+});
+
+// -- audit chain: override the intermediate when the leaves have no patched version ---
+
+/** The browserify-istanbul chain as npm audit recorded it on the request fork. */
+function chainVitals(): PatientVitals {
+  const downgrade = { name: "browserify-istanbul", version: "0.4.1", isSemVerMajor: true, isDowngrade: true } as const;
+  return vitalsWithAuditDetails(
+    ["babel-template", "babel-traverse", "browserify-istanbul", "istanbul-lib-instrument"],
+    {
+      "babel-template": { isDirect: false, via: [], fixAvailable: downgrade, directParents: ["browserify-istanbul"], directParentsAreDev: true, severity: "critical", vulnerableRange: "*", patchedVersionExists: "unknown" },
+      "babel-traverse": { isDirect: false, via: [], fixAvailable: downgrade, directParents: ["browserify-istanbul"], directParentsAreDev: true, severity: "critical", vulnerableRange: "*", patchedVersionExists: "unknown" },
+      "browserify-istanbul": { isDirect: true, via: ["istanbul-lib-instrument"], fixAvailable: false, directParents: ["browserify-istanbul"], directParentsAreDev: true, severity: "critical", vulnerableRange: "<=2.1.0", patchedVersionExists: "unknown" },
+      "istanbul-lib-instrument": { isDirect: false, via: ["babel-traverse", "babel-template"], fixAvailable: downgrade, directParents: ["browserify-istanbul"], directParentsAreDev: true, severity: "critical", vulnerableRange: "<=1.10.2", patchedVersionExists: "unknown" },
+    },
+  );
+}
+
+describe("audit chain intermediate override", () => {
+  it("plans the scoped intermediate override when the chain's leaves have no patched version", () => {
+    const plan = planJobs(chainVitals());
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toBe(
+      'Add an npm overrides entry under browserify-istanbul that moves istanbul-lib-instrument to the newest major outside <=1.10.2 (for example "browserify-istanbul": { "istanbul-lib-instrument": "^2.0.0" }), which drops babel-template, babel-traverse; check that browserify-istanbul still loads it, then install',
+    );
+    expect(security[0].doneCondition).toBe(
+      "npm audit reports no critical or high advisory for istanbul-lib-instrument, babel-template, babel-traverse",
+    );
+    expect(plan.noSafeFix).toHaveLength(0);
+    expect(plan.skippedNoSafeFix).toHaveLength(0);
+  });
+
+  it("keeps today's chain job when no intermediate has an upper-bounded range", () => {
+    const vitals = chainVitals();
+    vitals.audit.details!["istanbul-lib-instrument"].vulnerableRange = "*";
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toBe(
+      "Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-template, babel-traverse, browserify-istanbul, istanbul-lib-instrument to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night's tests do not run uses it",
+    );
+  });
+
+  it("skips a low finding with range '*' even when fixAvailable is true", () => {
+    const vitals = vitalsWithAuditDetails(["elliptic"], {
+      elliptic: { isDirect: false, via: [], fixAvailable: true, directParents: [], directParentsAreDev: false, severity: "low", vulnerableRange: "*", patchedVersionExists: "unknown" },
+    });
+    const plan = planJobs(vitals);
+    const security = plan.jobs.find((j) => j.concern === "security");
+    expect(security).toBeUndefined();
+    expect(plan.skippedNoSafeFix).toHaveLength(1);
+    expect(plan.skippedNoSafeFix[0]).toEqual({ name: "elliptic", severity: "low", reason: "no patched version exists" });
   });
 });
 

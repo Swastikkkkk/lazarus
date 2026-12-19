@@ -1,0 +1,11 @@
+Done — everything passes.
+
+**What changed** (only `src/agents/planner.ts` and `test/agents/planner.test.ts`, as scoped):
+
+1. **Intermediate override for audit chains** — in the downgrade-fix chain branch, the planner now identifies no-patched leaves (`patchedVersionExists === false` or vulnerable range `*`) and looks for an intermediate between the direct parent and those leaves: a chain package whose own range has an upper bound (contains `<`, isn't `*`, isn't `patchedVersionExists === false`) whose recorded `via` names the leaves. When found, it plans: *"Add an npm overrides entry under <parent> that moves <intermediate> to the newest major outside <range> (for example `"<parent>": { "<intermediate>": "^<major>.0.0" }`), which drops <leaves>; check that <parent> still loads it, then install"* with done condition *"npm audit reports no critical or high advisory for <intermediate, leaves>"* and the npm-view budget line in the prompt. With no intermediate, today's chain job is emitted unchanged.
+
+2. **Low/moderate with range `*`** — now treated as having no patched version even when `patchedVersionExists` is `"unknown"` or `fixAvailable` is `true`/an object, in both the parent-group and no-parent paths, sent to `skippedNoSafeFix` with reason *"no patched version exists"*.
+
+3. **Tests** — a mock chain built from the real audit shape recorded in the night logs (`browserify-istanbul` → `istanbul-lib-instrument` `<=1.10.2` → `babel-template`/`babel-traverse` `*`, downgrade fix) asserts the scoped intermediate override job and its done condition; a chain with no upper-bounded intermediate keeps today's job; elliptic with range `*` and `fixAvailable: true` is skipped and listed. No test skipped, deleted or weakened.
+
+**Verification**: `npm run build` OK, `npx tsc --noEmit` clean, `npm test` **1092 passed (27 files, 0 skipped)**, `npm run test:coverage` passed all thresholds. **Coverage of touched files**: `src/agents/planner.ts` 99.32% lines / 91.21% branches. No commit made — per `tirion/RULES.md` the workflow commits.

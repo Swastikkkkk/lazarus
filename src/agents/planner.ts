@@ -240,18 +240,62 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
         (d) => d.fixAvailable && typeof d.fixAvailable === "object" && d.fixAvailable.isDowngrade === true
       );
       const fix = fixDetail!.fixAvailable as { name: string; version: string; isSemVerMajor: boolean; isDowngrade: boolean };
-      const vulnList = packages.join(", ");
-      const title = `Clear the advisories reached through ${parent} without downgrading it: add an npm overrides entry that moves ${vulnList} to a maintained version outside the advisory range, or replace ${parent} if only a script the night's tests do not run uses it`;
-      const doneCondition = `npm audit reports no critical or high advisory for ${packages.join(", ")}`;
-      const promptLines = [
-        `This job covers: ${packages.join(", ")}`,
-        `Direct parents: ${parent}`,
-        `npm audit suggests ${fix.version} (an older major), so do not downgrade ${fix.name}.`,
-        "Add an npm overrides entry in package.json to pin the vulnerable transitive dependencies to versions outside the advisory range.",
-        "If a direct parent is only used by a script the night's tests do not run, consider replacing that parent instead.",
-        VERSION_LOOKUP_BUDGET,
-      ];
-      seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
+      // The leaves of the chain that no pin can ever fix: every published
+      // version sits inside the advisory range (patchedVersionExists false, or
+      // the vulnerable range is "*").
+      const noPatchedLeaves = packages.filter((name) => {
+        const d = vitals.audit.details?.[name];
+        return name !== parent && d !== undefined && (d.patchedVersionExists === false || d.vulnerableRange === "*");
+      });
+      // An intermediate sits between the direct parent and those leaves: a
+      // chain package (not the parent) whose own advisory has an upper bound,
+      // so a newer major exists outside it, and whose via strings (recorded
+      // from the same audit graph the effects walk uses for directParents)
+      // name the leaves below it. Overriding that one package, scoped under
+      // the parent, drops the whole chain; pinning the leaves can never work.
+      const intermediate = noPatchedLeaves.length > 0
+        ? packages.find((name) => {
+            if (name === parent) return false;
+            const d = vitals.audit.details?.[name];
+            if (!d) return false;
+            if (d.patchedVersionExists === false || d.vulnerableRange === "*") return false;
+            if (!d.vulnerableRange.includes("<")) return false;
+            return d.via.some((v) => noPatchedLeaves.includes(v));
+          })
+        : undefined;
+      if (intermediate !== undefined) {
+        // Case c': override the intermediate under the direct parent instead
+        // of pinning leaves that have no patched version at all.
+        const midDetail = vitals.audit.details![intermediate];
+        const upper = /<\s*=?\s*(\d+)/.exec(midDetail.vulnerableRange);
+        const major = upper !== null ? Number(upper[1]) + 1 : null;
+        const leafList = noPatchedLeaves.join(", ");
+        const example = major !== null ? ` (for example "${parent}": { "${intermediate}": "^${major}.0.0" })` : "";
+        const title = `Add an npm overrides entry under ${parent} that moves ${intermediate} to the newest major outside ${midDetail.vulnerableRange}${example}, which drops ${leafList}; check that ${parent} still loads it, then install`;
+        const doneCondition = `npm audit reports no critical or high advisory for ${intermediate}, ${leafList}`;
+        const promptLines = [
+          `This job covers: ${intermediate}, ${leafList}`,
+          `Direct parents: ${parent}`,
+          `Pinning ${leafList} can never work: every published version is inside the advisory range. Override ${intermediate} instead, scoped under ${parent} in the npm overrides of package.json.`,
+          `The example major is the smallest one outside ${midDetail.vulnerableRange}; if a newer major exists that ${parent} still loads, prefer it.`,
+          `npm audit suggests ${fix.version} (an older major), so do not downgrade ${fix.name}.`,
+          VERSION_LOOKUP_BUDGET,
+        ];
+        seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
+      } else {
+        const vulnList = packages.join(", ");
+        const title = `Clear the advisories reached through ${parent} without downgrading it: add an npm overrides entry that moves ${vulnList} to a maintained version outside the advisory range, or replace ${parent} if only a script the night's tests do not run uses it`;
+        const doneCondition = `npm audit reports no critical or high advisory for ${packages.join(", ")}`;
+        const promptLines = [
+          `This job covers: ${packages.join(", ")}`,
+          `Direct parents: ${parent}`,
+          `npm audit suggests ${fix.version} (an older major), so do not downgrade ${fix.name}.`,
+          "Add an npm overrides entry in package.json to pin the vulnerable transitive dependencies to versions outside the advisory range.",
+          "If a direct parent is only used by a script the night's tests do not run, consider replacing that parent instead.",
+          VERSION_LOOKUP_BUDGET,
+        ];
+        seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
+      }
     } else if (isCriticalOrHigh) {
       // Case d: runtime parent, no patched version (or other cases) -> noSafeFix
       for (const name of packages) {
@@ -275,8 +319,9 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
         const patchedExists = detail?.patchedVersionExists;
         const fix = detail?.fixAvailable;
 
-        if (patchedExists === false) {
-          // Low/moderate with no patched version -> no job, add to skippedNoSafeFix
+        if (patchedExists === false || detail?.vulnerableRange === "*") {
+          // Low/moderate with no patched version (a "*" range covers every
+          // published version) -> no job, add to skippedNoSafeFix
           const sev = toSkippedSeverity(detail?.severity ?? "low");
           skippedNoSafeFix.push({ name, severity: sev, reason: "no patched version exists" });
         } else if (fix === false) {
@@ -372,7 +417,10 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
         seeds.push({ concern: "security", title, doneCondition, promptNote: promptLines.join("\n") });
       } else {
         // Low/moderate
-        if (isDowngrade) {
+        if (detail.vulnerableRange === "*") {
+          // A "*" range covers every published version: no patched version.
+          skippedNoSafeFix.push({ name, severity: toSkippedSeverity(severity), reason: "no patched version exists" });
+        } else if (isDowngrade) {
           // Low/moderate with downgrade-only fix -> no job, add to skippedNoSafeFix
           skippedNoSafeFix.push({ name, severity: toSkippedSeverity(severity), reason: "only fix npm offers is an older major" });
         } else {
@@ -407,8 +455,9 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
         }
       } else {
         // Low/moderate
-        if (patchedExists === false) {
-          // Low/moderate with no patched version -> no job, add to skippedNoSafeFix
+        if (patchedExists === false || detail.vulnerableRange === "*") {
+          // Low/moderate with no patched version (a "*" range covers every
+          // published version) -> no job, add to skippedNoSafeFix
           const sev = toSkippedSeverity(severity);
           skippedNoSafeFix.push({ name, severity: sev, reason: "no patched version exists" });
         } else {
@@ -424,8 +473,9 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
       }
     } else {
       // fixAvailable is true or missing
-      if (patchedExists === false) {
-        // Low/moderate with no patched version -> no job, add to skippedNoSafeFix
+      if (patchedExists === false || detail.vulnerableRange === "*") {
+        // Low/moderate with no patched version (a "*" range covers every
+        // published version) -> no job, add to skippedNoSafeFix
         const sev = toSkippedSeverity(severity);
         skippedNoSafeFix.push({ name, severity: sev, reason: "no patched version exists" });
       } else {
