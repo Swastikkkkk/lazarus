@@ -6,6 +6,7 @@ import {
   buildVitals,
   chooseBuildScript,
   fetchSonarMetrics,
+  fetchSonarIssues,
   parseAudit,
   parseFailedTestNames,
   parseOutdated,
@@ -641,6 +642,7 @@ describe("fetchSonarMetrics", () => {
     expect(result).toEqual({
       status: "ok",
       metrics: { bugs: 3, vulnerabilities: 1, codeSmells: 104, securityHotspots: 2, coverage: 12.5 },
+      issues: [],
     });
     expect(calls).toHaveLength(1);
     const url = new URL(calls[0].url);
@@ -695,7 +697,259 @@ describe("fetchSonarMetrics", () => {
     expect(await fetchSonarMetrics(NIGHT_ENV, { fetchImpl: blankCoverage.impl })).toEqual({
       status: "ok",
       metrics: { bugs: 0, vulnerabilities: null, codeSmells: null, securityHotspots: null, coverage: null },
+      issues: [],
     });
+  });
+});
+
+// -- SonarQube issues -----------------------------------------------------------
+
+const SONAR_ISSUES_RESPONSE = {
+  issues: [
+    {
+      key: "ISSUE-1",
+      rule: "typescript:S1234",
+      severity: "MAJOR",
+      component: "test-org_request:src/foo.ts",
+      line: 10,
+      message: "Function has too many lines",
+      type: "CODE_SMELL",
+    },
+    {
+      key: "ISSUE-2",
+      rule: "typescript:S5678",
+      severity: "CRITICAL",
+      component: "test-org_request:src/foo.ts",
+      line: 25,
+      message: "Remove this unused variable",
+      type: "CODE_SMELL",
+    },
+    {
+      key: "ISSUE-3",
+      rule: "typescript:S9999",
+      severity: "BLOCKER",
+      component: "test-org_request:src/bar.ts",
+      line: 5,
+      message: "Potential null pointer dereference",
+      type: "BUG",
+    },
+    {
+      key: "ISSUE-4",
+      rule: "typescript:S1111",
+      severity: "MAJOR",
+      component: "test-org_request:src/baz.ts",
+      line: null,
+      message: "Vulnerable dependency",
+      type: "VULNERABILITY",
+    },
+    // Issue with different project key prefix (should not be stripped)
+    {
+      key: "ISSUE-5",
+      rule: "typescript:S2222",
+      severity: "MINOR",
+      component: "other-project:src/other.ts",
+      line: 1,
+      message: "Other project issue",
+      type: "CODE_SMELL",
+    },
+    // Issue with missing line
+    {
+      key: "ISSUE-6",
+      rule: "typescript:S3333",
+      severity: "INFO",
+      component: "test-org_request:src/qux.ts",
+      message: "Missing line issue",
+      type: "BUG",
+    },
+  ],
+};
+
+describe("fetchSonarIssues", () => {
+  it("fetches and parses issues, stripping project key prefix", async () => {
+    const { impl, calls } = fakeFetch(SONAR_ISSUES_RESPONSE);
+    const logger = openLogger();
+    const issues = await fetchSonarIssues(NIGHT_ENV, { fetchImpl: impl, baseUrl: "https://sonar.test/" }, logger);
+
+    expect(issues).toHaveLength(6); // All 6 issues included: 4 with prefix stripped, 1 with different prefix kept, 1 with missing line
+    expect(calls).toHaveLength(1);
+    const url = new URL(calls[0].url);
+    expect(url.origin).toBe("https://sonar.test");
+    expect(url.pathname).toBe("/api/issues/search");
+    expect(url.searchParams.get("componentKeys")).toBe("test-org_request");
+    expect(url.searchParams.get("resolved")).toBe("false");
+    expect(url.searchParams.get("types")).toBe("CODE_SMELL,BUG,VULNERABILITY");
+    expect(url.searchParams.get("ps")).toBe("100");
+    expect(url.searchParams.get("organization")).toBe("test-org");
+    expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
+
+    // First issue: CODE_SMELL in src/foo.ts line 10
+    expect(issues[0]).toEqual({
+      type: "CODE_SMELL",
+      rule: "typescript:S1234",
+      severity: "MAJOR",
+      filePath: "src/foo.ts",
+      line: 10,
+      message: "Function has too many lines",
+    });
+    // Second issue: CODE_SMELL in src/foo.ts line 25
+    expect(issues[1]).toEqual({
+      type: "CODE_SMELL",
+      rule: "typescript:S5678",
+      severity: "CRITICAL",
+      filePath: "src/foo.ts",
+      line: 25,
+      message: "Remove this unused variable",
+    });
+    // Third issue: BUG in src/bar.ts line 5
+    expect(issues[2]).toEqual({
+      type: "BUG",
+      rule: "typescript:S9999",
+      severity: "BLOCKER",
+      filePath: "src/bar.ts",
+      line: 5,
+      message: "Potential null pointer dereference",
+    });
+    // Fourth issue: VULNERABILITY in src/baz.ts, no line
+    expect(issues[3]).toEqual({
+      type: "VULNERABILITY",
+      rule: "typescript:S1111",
+      severity: "MAJOR",
+      filePath: "src/baz.ts",
+      line: null,
+      message: "Vulnerable dependency",
+    });
+    // Fifth issue: CODE_SMELL in other-project:src/other.ts (prefix not stripped)
+    expect(issues[4]).toEqual({
+      type: "CODE_SMELL",
+      rule: "typescript:S2222",
+      severity: "MINOR",
+      filePath: "other-project:src/other.ts",
+      line: 1,
+      message: "Other project issue",
+    });
+    // Sixth issue: BUG in src/qux.ts, no line field at all
+    expect(issues[5]).toEqual({
+      type: "BUG",
+      rule: "typescript:S3333",
+      severity: "INFO",
+      filePath: "src/qux.ts",
+      line: null,
+      message: "Missing line issue",
+    });
+  });
+
+  it("returns empty list and logs event when config is missing", async () => {
+    const { impl } = fakeFetch(SONAR_ISSUES_RESPONSE);
+    const logger = openLogger();
+    const issues = await fetchSonarIssues({}, { fetchImpl: impl }, logger);
+    expect(issues).toEqual([]);
+    expect(impl).not.toHaveBeenCalled();
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    const events = jsonl.trim().split("\n").map((line) => JSON.parse(line));
+    const failedEvent = events.find((e) => e.event === "triage.sonar_issues_failed");
+    expect(failedEvent).toBeDefined();
+    expect(failedEvent.detail.reason).toContain("missing config");
+  });
+
+  it("returns empty list and logs event on HTTP error", async () => {
+    const failing = fakeFetch("not found", 404);
+    const logger = openLogger();
+    const issues = await fetchSonarIssues(NIGHT_ENV, { fetchImpl: failing.impl }, logger);
+    expect(issues).toEqual([]);
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    const events = jsonl.trim().split("\n").map((line) => JSON.parse(line));
+    const failedEvent = events.find((e) => e.event === "triage.sonar_issues_failed");
+    expect(failedEvent).toBeDefined();
+    expect(failedEvent.detail.reason).toBe("HTTP 404");
+  });
+
+  it("returns empty list and logs event on network failure", async () => {
+    const throwing = vi.fn(async () => {
+      throw new Error("connection refused");
+    });
+    const logger = openLogger();
+    const issues = await fetchSonarIssues(NIGHT_ENV, { fetchImpl: throwing }, logger);
+    expect(issues).toEqual([]);
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    const events = jsonl.trim().split("\n").map((line) => JSON.parse(line));
+    const failedEvent = events.find((e) => e.event === "triage.sonar_issues_failed");
+    expect(failedEvent).toBeDefined();
+    expect(failedEvent.detail.reason).toBe("connection refused");
+  });
+
+  it("returns empty list and logs event on malformed JSON", async () => {
+    const badJson = fakeFetch("not json");
+    const logger = openLogger();
+    const issues = await fetchSonarIssues(NIGHT_ENV, { fetchImpl: badJson.impl }, logger);
+    expect(issues).toEqual([]);
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    const events = jsonl.trim().split("\n").map((line) => JSON.parse(line));
+    const failedEvent = events.find((e) => e.event === "triage.sonar_issues_failed");
+    expect(failedEvent).toBeDefined();
+    expect(failedEvent.detail.reason).toContain("not JSON");
+  });
+
+  it("returns empty list and logs event when issues array is missing", async () => {
+    const noIssues = fakeFetch({ errors: [{ msg: "not found" }] });
+    const logger = openLogger();
+    const issues = await fetchSonarIssues(NIGHT_ENV, { fetchImpl: noIssues.impl }, logger);
+    expect(issues).toEqual([]);
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    const events = jsonl.trim().split("\n").map((line) => JSON.parse(line));
+    const failedEvent = events.find((e) => e.event === "triage.sonar_issues_failed");
+    expect(failedEvent).toBeDefined();
+    expect(failedEvent.detail.reason).toBe("no issues array");
+  });
+
+  it("caps results at 100 issues", async () => {
+    const manyIssues = { issues: Array.from({ length: 150 }, (_, i) => ({
+      key: `ISSUE-${i}`,
+      rule: `rule:${i}`,
+      severity: "MAJOR",
+      component: `test-org_request:src/file${i}.ts`,
+      line: i,
+      message: `Message ${i}`,
+      type: "CODE_SMELL",
+    })) };
+    const { impl } = fakeFetch(manyIssues);
+    const logger = openLogger();
+    const issues = await fetchSonarIssues(NIGHT_ENV, { fetchImpl: impl }, logger);
+    expect(issues).toHaveLength(100);
+  });
+
+  it("filters out unknown issue types", async () => {
+    const mixed = {
+      issues: [
+        { key: "1", rule: "r1", severity: "MAJOR", component: "test-org_request:a.ts", line: 1, message: "m1", type: "CODE_SMELL" },
+        { key: "2", rule: "r2", severity: "MAJOR", component: "test-org_request:b.ts", line: 2, message: "m2", type: "UNKNOWN_TYPE" },
+        { key: "3", rule: "r3", severity: "MAJOR", component: "test-org_request:c.ts", line: 3, message: "m3", type: "BUG" },
+      ],
+    };
+    const { impl } = fakeFetch(mixed);
+    const logger = openLogger();
+    const issues = await fetchSonarIssues(NIGHT_ENV, { fetchImpl: impl }, logger);
+    expect(issues).toHaveLength(2);
+    expect(issues.map((i) => i.type)).toEqual(["CODE_SMELL", "BUG"]);
+  });
+
+  it("skips malformed issue entries", async () => {
+    const mixed = {
+      issues: [
+        { key: "1", rule: "r1", severity: "MAJOR", component: "test-org_request:a.ts", line: 1, message: "m1", type: "CODE_SMELL" },
+        "not an object",
+        { key: "2", rule: "r2" }, // missing fields
+        { key: "3", rule: "r3", severity: "MAJOR", component: "test-org_request:c.ts", line: 3, message: "m3", type: "BUG" },
+      ],
+    };
+    const { impl } = fakeFetch(mixed);
+    const logger = openLogger();
+    const issues = await fetchSonarIssues(NIGHT_ENV, { fetchImpl: impl }, logger);
+    expect(issues).toHaveLength(2);
   });
 });
 
@@ -766,6 +1020,7 @@ describe("buildVitals", () => {
     expect(vitals.sonar).toEqual({
       status: "ok",
       metrics: { bugs: 3, vulnerabilities: 1, codeSmells: 104, securityHotspots: 2, coverage: 12.5 },
+      issues: [],
     });
     expect(vitals.recordedAt).toBe("2026-12-19T21:04:11.532Z");
     expect(calls).toEqual([
@@ -775,7 +1030,7 @@ describe("buildVitals", () => {
       "npm audit --json",
       "npm outdated --json",
     ]);
-    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls).toHaveLength(2); // metrics + issues
 
     const records = await checkpoints.load();
     expect(records.map((r) => `${r.jobId}:${r.step}:${r.status}`)).toEqual(
@@ -839,7 +1094,7 @@ describe("buildVitals", () => {
     expect(resumed.audit).toEqual(first.audit);
     expect(resumed.outdated).toEqual(first.outdated);
     expect(resumed.sonar).toEqual(first.sonar);
-    expect(fetchCalls).toHaveLength(1); // only the first run fetched
+    expect(fetchCalls).toHaveLength(2); // metrics + issues
   });
 
   it("resumes at the next unfinished step after a crash in the middle", async () => {

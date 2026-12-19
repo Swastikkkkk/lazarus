@@ -811,8 +811,24 @@ export interface SonarMetrics {
   coverage: number | null;
 }
 
+/** One SonarQube issue (code smell, bug, or vulnerability). */
+export interface SonarIssue {
+  /** The issue type: CODE_SMELL, BUG, or VULNERABILITY. */
+  type: "CODE_SMELL" | "BUG" | "VULNERABILITY";
+  /** The rule key, e.g. "typescript:S1234". */
+  rule: string;
+  /** The issue severity: INFO, MINOR, MAJOR, CRITICAL, BLOCKER. */
+  severity: string;
+  /** The file path relative to the project root (component with project key prefix removed). */
+  filePath: string;
+  /** The line number in the file, if available. */
+  line: number | null;
+  /** The issue message/description. */
+  message: string;
+}
+
 export type SonarResult =
-  | { status: "ok"; metrics: SonarMetrics }
+  | { status: "ok"; metrics: SonarMetrics; issues: readonly SonarIssue[] }
   | { status: "missing_config"; missing: string[] }
   | { status: "error"; error: string };
 
@@ -909,7 +925,91 @@ export async function fetchSonarMetrics(
       metrics[field] = number;
     }
   }
-  return { status: "ok", metrics };
+  return { status: "ok", metrics, issues: [] };
+}
+
+/**
+ * Fetches open SonarQube issues (code smells, bugs, vulnerabilities) for the patient project.
+ * Uses the same authentication and base URL as fetchSonarMetrics.
+ * A failed or malformed fetch returns an empty issue list and records a triage.sonar_issues_failed event.
+ * Never logs the token.
+ */
+export async function fetchSonarIssues(
+  env: NodeJS.ProcessEnv = process.env,
+  options: FetchSonarOptions = {},
+  logger?: JsonlLogger,
+): Promise<readonly SonarIssue[]> {
+  const missing = SONAR_ENV_VARS.filter((name) => env[name]?.trim() === undefined || env[name]?.trim() === "");
+  if (missing.length > 0) {
+    logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: `missing config: ${missing.join(", ")}` } });
+    return [];
+  }
+
+  const configuredBaseUrl = options.baseUrl ?? "https://sonarcloud.io";
+  let baseUrlEnd = configuredBaseUrl.length;
+  while (baseUrlEnd > 0 && configuredBaseUrl[baseUrlEnd - 1] === "/") {
+    baseUrlEnd--;
+  }
+  const baseUrl = configuredBaseUrl.slice(0, baseUrlEnd);
+  const projectKey = env.SONAR_PROJECT_KEY_PATIENT!.trim();
+  const url =
+    `${baseUrl}/api/issues/search` +
+    `?componentKeys=${encodeURIComponent(projectKey)}` +
+    `&resolved=false` +
+    `&types=CODE_SMELL,BUG,VULNERABILITY` +
+    `&ps=100` +
+    `&organization=${encodeURIComponent(env.SONAR_ORGANIZATION!.trim())}`;
+
+  const doFetch = options.fetchImpl ?? fetch;
+  let response: Response;
+  try {
+    response = await doFetch(url, {
+      headers: { Authorization: `Bearer ${env.SONAR_TOKEN!.trim()}` },
+    });
+  } catch (err) {
+    logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: describe(err) } });
+    return [];
+  }
+  if (!response.ok) {
+    logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: `HTTP ${response.status}` } });
+    return [];
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (err) {
+    logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: `not JSON: ${describe(err)}` } });
+    return [];
+  }
+  const issues = (body as { issues?: unknown } | null)?.issues;
+  if (!Array.isArray(issues)) {
+    logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: "no issues array" } });
+    return [];
+  }
+  const projectPrefix = `${projectKey}:`;
+  const result: SonarIssue[] = [];
+  for (const issue of issues) {
+    if (typeof issue !== "object" || issue === null) continue;
+    const i = issue as Record<string, unknown>;
+    const type = i.type;
+    const rule = i.rule;
+    const severity = i.severity;
+    const component = i.component;
+    const line = i.line;
+    const message = i.message;
+    if (typeof type !== "string" || typeof rule !== "string" || typeof severity !== "string" || typeof component !== "string" || typeof message !== "string") {
+      continue;
+    }
+    if (type !== "CODE_SMELL" && type !== "BUG" && type !== "VULNERABILITY") continue;
+    let filePath = component;
+    if (filePath.startsWith(projectPrefix)) {
+      filePath = filePath.slice(projectPrefix.length);
+    }
+    const lineNumber = typeof line === "number" && Number.isFinite(line) ? line : null;
+    result.push({ type, rule, severity, filePath, line: lineNumber, message });
+    if (result.length >= 100) break;
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -1091,7 +1191,12 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
   });
 
   const sonar = await step("sonar", options, records, async () => {
-    return fetchSonarMetrics(options.env ?? process.env, options.sonar);
+    const metricsResult = await fetchSonarMetrics(options.env ?? process.env, options.sonar);
+    if (metricsResult.status === "ok") {
+      const issues = await fetchSonarIssues(options.env ?? process.env, options.sonar, options.logger);
+      return { ...metricsResult, issues };
+    }
+    return metricsResult;
   });
 
   const vitals: PatientVitals = {

@@ -1,7 +1,7 @@
 import type { OmegaAgent, RunOutput } from "@future-agi/omega-sdk";
 import type { CheckpointStore } from "../state/checkpoint-store.js";
 import type { JsonlLogger } from "../log/jsonl-logger.js";
-import type { PatientVitals, VitalsTestResult, AuditDetail } from "./triage.js";
+import type { PatientVitals, VitalsTestResult, AuditDetail, SonarIssue } from "./triage.js";
 
 /**
  * The Planner turns a vitals record from Triage into an ordered list of fix
@@ -435,33 +435,87 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
   // behavior-changing fixes last.
   if (vitals.sonar.status === "ok") {
     const metrics = vitals.sonar.metrics;
-    if (positive(metrics.codeSmells)) {
-      seeds.push({
-        concern: "smells",
-        title: `Clear the ${metrics.codeSmells} SonarQube code smells`,
-        doneCondition: "SonarQube reports 0 code smells for the patient project",
-      });
-    }
-    if (positive(metrics.securityHotspots)) {
-      seeds.push({
-        concern: "smells",
-        title: `Review and clear the ${metrics.securityHotspots} SonarQube security hotspots`,
-        doneCondition: "SonarQube reports 0 security hotspots in need of review",
-      });
-    }
-    if (positive(metrics.vulnerabilities)) {
-      seeds.push({
-        concern: "smells",
-        title: `Clear the ${metrics.vulnerabilities} SonarQube-reported vulnerabilities`,
-        doneCondition: "SonarQube reports 0 vulnerabilities for the patient project",
-      });
-    }
-    if (positive(metrics.bugs)) {
-      seeds.push({
-        concern: "smells",
-        title: `Clear the ${metrics.bugs} SonarQube reliability bugs`,
-        doneCondition: "SonarQube reports 0 bugs for the patient project",
-      });
+    const issues = vitals.sonar.issues ?? [];
+    if (issues.length > 0) {
+      // Group issues by file path and type, then split into chunks of max 5
+      const issuesByFileAndType = new Map<string, Map<string, SonarIssue[]>>();
+      for (const issue of issues) {
+        const fileMap = issuesByFileAndType.get(issue.filePath) ?? new Map();
+        const typeIssues = fileMap.get(issue.type) ?? [];
+        typeIssues.push(issue);
+        fileMap.set(issue.type, typeIssues);
+        issuesByFileAndType.set(issue.filePath, fileMap);
+      }
+      // Sort file paths for deterministic order
+      const sortedFilePaths = [...issuesByFileAndType.keys()].sort(compareStrings);
+      // Type order: CODE_SMELL, VULNERABILITY, BUG (matching the old single-job order)
+      const typeOrder = ["CODE_SMELL", "VULNERABILITY", "BUG"] as const;
+      for (const filePath of sortedFilePaths) {
+        const fileMap = issuesByFileAndType.get(filePath)!;
+        for (const type of typeOrder) {
+          const typeIssues = fileMap.get(type);
+          if (!typeIssues || typeIssues.length === 0) continue;
+          // Sort issues by line number (null lines last), then by rule for determinism
+          typeIssues.sort((a, b) => {
+            const aLine = a.line ?? Number.MAX_SAFE_INTEGER;
+            const bLine = b.line ?? Number.MAX_SAFE_INTEGER;
+            if (aLine !== bLine) return aLine - bLine;
+            return a.rule.localeCompare(b.rule);
+          });
+          // Split into chunks of max 5
+          for (let i = 0; i < typeIssues.length; i += 5) {
+            const chunk = typeIssues.slice(i, i + 5);
+            const typeLabel = type === "CODE_SMELL" ? "code smells" : type.toLowerCase();
+            const title = `Fix ${chunk.length} SonarQube ${typeLabel} in ${filePath}`;
+            const doneCondition = `SonarQube reports none of these issues in ${filePath}`;
+            const promptLines = chunk.map((iss) => `${iss.rule} line ${iss.line ?? "?"}: ${iss.message}`);
+            seeds.push({
+              concern: "smells",
+              title,
+              doneCondition,
+              promptNote: promptLines.join("\n"),
+            });
+          }
+        }
+      }
+      // Security hotspots stay as a single job (not split by file)
+      if (positive(metrics.securityHotspots)) {
+        seeds.push({
+          concern: "smells",
+          title: `Review and clear the ${metrics.securityHotspots} SonarQube security hotspots`,
+          doneCondition: "SonarQube reports 0 security hotspots in need of review",
+        });
+      }
+    } else {
+      // No issues list: fall back to today's single jobs per metric
+      if (positive(metrics.codeSmells)) {
+        seeds.push({
+          concern: "smells",
+          title: `Clear the ${metrics.codeSmells} SonarQube code smells`,
+          doneCondition: "SonarQube reports 0 code smells for the patient project",
+        });
+      }
+      if (positive(metrics.securityHotspots)) {
+        seeds.push({
+          concern: "smells",
+          title: `Review and clear the ${metrics.securityHotspots} SonarQube security hotspots`,
+          doneCondition: "SonarQube reports 0 security hotspots in need of review",
+        });
+      }
+      if (positive(metrics.vulnerabilities)) {
+        seeds.push({
+          concern: "smells",
+          title: `Clear the ${metrics.vulnerabilities} SonarQube-reported vulnerabilities`,
+          doneCondition: "SonarQube reports 0 vulnerabilities for the patient project",
+        });
+      }
+      if (positive(metrics.bugs)) {
+        seeds.push({
+          concern: "smells",
+          title: `Clear the ${metrics.bugs} SonarQube reliability bugs`,
+          doneCondition: "SonarQube reports 0 bugs for the patient project",
+        });
+      }
     }
   }
 
