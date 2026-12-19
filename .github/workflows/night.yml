@@ -55,10 +55,10 @@ on:
         description: "NVIDIA key to try first (1 or 2); the other one is the fallback"
         default: "1"
       surgeon_first:
-        description: "Provider the Surgeon tries first: groq (fast) or nvidia; the others are fallbacks"
+        description: "Provider the Surgeon tries first: nvidia or groq (Groq free tier caps requests at 8000 tokens a minute, too small for most Tirion runs)"
         type: choice
-        options: [groq, nvidia]
-        default: groq
+        options: [nvidia, groq]
+        default: nvidia
 
 permissions:
   contents: write
@@ -140,7 +140,7 @@ jobs:
           GROQ_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_MODELS: "openai/gpt-oss-120b moonshotai/kimi-k2-instruct-0905 qwen/qwen3-32b"
           PREFER: ${{ inputs.nvidia_key || '1' }}
-          SURGEON_FIRST: ${{ inputs.surgeon_first || 'groq' }}
+          SURGEON_FIRST: ${{ inputs.surgeon_first || 'nvidia' }}
           CANDIDATES: "qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro"
         run: |
           # Use the preferred NVIDIA key; if no model answers on it (throttled), use the other key.
