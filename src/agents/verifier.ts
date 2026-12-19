@@ -51,6 +51,8 @@ export interface VerificationTestResult {
 export interface DoneConditionResult {
   passed: boolean;
   reasons: string[];
+  /** Non-failure remarks to surface with the verification result, e.g. a deferral note. */
+  notes?: string[];
 }
 
 /** Facts about the checked-out branch that a done-condition checker may use. */
@@ -92,6 +94,8 @@ export interface VerificationResult {
   retried?: boolean;
   doneCondition: DoneConditionResult;
   reasons: string[];
+  /** Non-failure remarks from the done condition (e.g. a deferred SonarQube check). */
+  notes?: string[];
   policy: PolicyResult;
 }
 
@@ -433,7 +437,12 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
         : `${testCommand.command} failed ${tests.failed} tests (baseline: ${baselineFailed})`,
     );
   }
-  reasons.push(...doneCondition.reasons);
+  // A passed done condition must not fail verification: only a failed one
+  // contributes reasons. Its notes (e.g. a deferred SonarQube check) ride along.
+  if (!doneCondition.passed) {
+    reasons.push(...doneCondition.reasons);
+  }
+  const notes = doneCondition.notes ?? [];
 
   const passed = reasons.length === 0;
   const result: VerificationResult = {
@@ -452,6 +461,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     retried,
     doneCondition,
     reasons,
+    notes,
     policy: policyResults,
   };
   await logger?.log({ agent: VERIFIER_AGENT, event: "tests.result", job: job.id, detail: result });
@@ -808,7 +818,7 @@ export async function checkDoneCondition(
       return failed(`the job did not change ${filePath}`);
     }
     // The file was changed - defer final check to the gate
-    return { passed: true, reasons: ["file changed; final SonarQube check deferred to gate"] };
+    return { passed: true, reasons: [], notes: ["file changed; final SonarQube check deferred to gate"] };
   }
 
   if (condition === "npm test exits 0") {

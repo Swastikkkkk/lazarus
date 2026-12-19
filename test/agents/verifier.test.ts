@@ -650,6 +650,49 @@ describe("verifyJob", () => {
     expect(result.passed).toBe(false);
     expect(result.doneCondition.passed).toBe(false);
     expect(result.reasons.some((r) => r.includes("expected 10 passing"))).toBe(true);
+    expect(result.notes).toEqual([]);
+  });
+
+  it("passes a per-file Sonar job whose file changed, with the deferral note", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+    const baseGit = fakeGitRunner();
+    const sonarGit: GitRunner = async (args) => {
+      if (args[0] === "merge-base") {
+        return { exitCode: 0, stdout: "base123\n", stderr: "" };
+      }
+      if (args[0] === "diff" && args[1] === "--name-only") {
+        return { exitCode: 0, stdout: "src/agents/gate.ts\n", stderr: "" };
+      }
+      return baseGit(args);
+    };
+
+    const result = await verifyJob({
+      job: { ...SAMPLE_JOB, doneCondition: "SonarQube reports none of these issues in src/agents/gate.ts" },
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(PASSING_RESPONSES),
+      gitRunner: sonarGit,
+      logger,
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+
+    expect(result.status).toBe("passed");
+    expect(result.passed).toBe(true);
+    expect(result.doneCondition.passed).toBe(true);
+    expect(result.reasons).toEqual([]);
+    expect(result.notes).toEqual(["file changed; final SonarQube check deferred to gate"]);
+
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    const events = jsonl
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { event: string; detail?: { notes?: string[] } });
+    const testsResult = events.find((e) => e.event === "tests.result");
+    expect(testsResult?.detail?.notes).toEqual(["file changed; final SonarQube check deferred to gate"]);
   });
 
   it("resumes without re-verifying when checkpoint already done", async () => {
@@ -1277,12 +1320,13 @@ describe("checkDoneCondition per-file SonarQube issues", () => {
     return { ...SAMPLE_JOB, doneCondition: `SonarQube reports none of these issues in ${filePath}` };
   }
 
-  it("passes with the deferred-to-gate reason when the file changed against the merge base", async () => {
+  it("passes with the deferred-to-gate note when the file changed against the merge base", async () => {
     const git = fakeSonarGit({ diff: { exitCode: 0, stdout: "src/agents/gate.ts\npackage.json" } });
     const context: DoneConditionContext = { ...baseContext, gitRunner: git.runner };
     const result = await checkDoneCondition(fileJob("src/agents/gate.ts"), context);
     expect(result.passed).toBe(true);
-    expect(result.reasons[0]).toContain("deferred to gate");
+    expect(result.reasons).toEqual([]);
+    expect(result.notes).toEqual(["file changed; final SonarQube check deferred to gate"]);
     expect(git.calls[0]).toEqual(["merge-base", "HEAD", "origin/main"]);
     expect(git.calls[1]).toEqual(["diff", "--name-only", "base123", "--"]);
   });
@@ -1292,7 +1336,8 @@ describe("checkDoneCondition per-file SonarQube issues", () => {
     const context: DoneConditionContext = { ...baseContext, gitRunner: git.runner };
     const result = await checkDoneCondition(fileJob("gate.ts"), context);
     expect(result.passed).toBe(true);
-    expect(result.reasons[0]).toContain("deferred to gate");
+    expect(result.reasons).toEqual([]);
+    expect(result.notes?.[0]).toContain("deferred to gate");
   });
 
   it("fails when the job did not change the file", async () => {
