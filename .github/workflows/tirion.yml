@@ -72,21 +72,27 @@ jobs:
             | jq -r '.data[].id' | sort > /tmp/models.txt
           cp /tmp/models.txt tirion/logs/available-models.txt
           ok=""
-          for m in $MODELS; do
-            if grep -qx "$m" /tmp/models.txt; then
-              code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
-                -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" \
-                -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}") || code="000"
-              if [ "$code" = "429" ]; then
-                # Rate limited: wait a minute and ask once more before giving up on this model.
-                sleep 60
+          # The free endpoint throttles while another run holds it, so try the whole list
+          # up to 6 rounds, 4 minutes apart, before giving up.
+          for round in 1 2 3 4 5 6; do
+            for m in $MODELS; do
+              if grep -qx "$m" /tmp/models.txt; then
                 code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
                   -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" \
                   -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}") || code="000"
+                if [ "$code" = "429" ]; then
+                  # Rate limited: wait a minute and ask once more before giving up on this model.
+                  sleep 60
+                  code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' https://integrate.api.nvidia.com/v1/chat/completions \
+                    -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" \
+                    -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}") || code="000"
+                fi
+                echo "$m answered $code"
+                [ "$code" = "200" ] && ok="$ok $m"
               fi
-              echo "$m answered $code"
-              [ "$code" = "200" ] && ok="$ok $m"
-            fi
+            done
+            [ -n "$ok" ] && break
+            echo "round $round: no model answered"; [ "$round" -lt 6 ] && sleep 240
           done
           if [ -n "$ok" ]; then echo "models=$ok" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "no model answered"; exit 1
