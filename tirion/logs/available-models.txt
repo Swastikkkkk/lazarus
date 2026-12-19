@@ -1,33 +1,77 @@
-bigcode/starcoder2-15b
-fastino/gliner2-pii
-google/gemma-3-12b-it
-google/gemma-3-4b-it
-minimaxai/minimax-m3.1-flash
-moonshotai/kimi-k3.1-pro
-nvidia/ai-synthetic-video-detector
-nvidia/cosmos-reason2-8b
-nvidia/embed-qa-4
-nvidia/ising-calibration-1.5-31b
-nvidia/llama-3.1-nemoguard-8b-topic-control
-nvidia/llama-3.1-nemotron-safety-guard-8b-v3
-nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1
-nvidia/llama-3.2-nv-embedqa-1b-v1
-nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
-nvidia/nemotron-3-ultra-550b-a55b
-nvidia/nemotron-3.5-bolt-e4b
-nvidia/nemotron-3.5-decision-8b
-nvidia/nemotron-3.5-embed-1b
-nvidia/nemotron-3.5-embed-8b
-nvidia/nemotron-3.5-lightning-30b-a3b
-nvidia/nemotron-3.5-super-vl-120b-a12b
-nvidia/nv-embedqa-mistral-7b-v2
-nvidia/nvclip
-nvidia/riva-translate-4b-instruct-v2
-perplexity-ai/pplx-decider-v1.3
-poolside/laguna-xs-2.1
-qwen/qwen4-35b-a3b
-snowflake/arctic-embed-l
-stepfun-ai/step-5-preview
-thinkingmachines/inkling-2-mini
-thinkingmachines/inkling-2-small
-z-ai/glm-5.3-flash
+nvidia2 bigcode/starcoder2-15b
+nvidia2 fastino/gliner2-pii
+nvidia2 google/gemma-3-12b-it
+nvidia2 google/gemma-3-4b-it
+nvidia2 minimaxai/minimax-m3.1-flash
+nvidia2 moonshotai/kimi-k3.1-pro
+nvidia2 nvidia/ai-synthetic-video-detector
+nvidia2 nvidia/cosmos-reason2-8b
+nvidia2 nvidia/embed-qa-4
+nvidia2 nvidia/ising-calibration-1.5-31b
+nvidia2 nvidia/llama-3.1-nemoguard-8b-topic-control
+nvidia2 nvidia/llama-3.1-nemotron-safety-guard-8b-v3
+nvidia2 nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1
+nvidia2 nvidia/llama-3.2-nv-embedqa-1b-v1
+nvidia2 nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+nvidia2 nvidia/nemotron-3-ultra-550b-a55b
+nvidia2 nvidia/nemotron-3.5-bolt-e4b
+nvidia2 nvidia/nemotron-3.5-decision-8b
+nvidia2 nvidia/nemotron-3.5-embed-1b
+nvidia2 nvidia/nemotron-3.5-embed-8b
+nvidia2 nvidia/nemotron-3.5-lightning-30b-a3b
+nvidia2 nvidia/nemotron-3.5-super-vl-120b-a12b
+nvidia2 nvidia/nv-embedqa-mistral-7b-v2
+nvidia2 nvidia/nvclip
+nvidia2 nvidia/riva-translate-4b-instruct-v2
+nvidia2 perplexity-ai/pplx-decider-v1.3
+nvidia2 poolside/laguna-xs-2.1
+nvidia2 qwen/qwen4-35b-a3b
+nvidia2 snowflake/arctic-embed-l
+nvidia2 stepfun-ai/step-5-preview
+nvidia2 thinkingmachines/inkling-2-mini
+nvidia2 thinkingmachines/inkling-2-small
+nvidia2 z-ai/glm-5.3-flash
+nvidia bigcode/starcoder2-15b
+nvidia fastino/gliner2-pii
+nvidia google/gemma-3-12b-it
+nvidia google/gemma-3-4b-it
+nvidia minimaxai/minimax-m3.1-flash
+nvidia moonshotai/kimi-k3.1-pro
+nvidia nvidia/ai-synthetic-video-detector
+nvidia nvidia/cosmos-reason2-8b
+nvidia nvidia/embed-qa-4
+nvidia nvidia/ising-calibration-1.5-31b
+nvidia nvidia/llama-3.1-nemoguard-8b-topic-control
+nvidia nvidia/llama-3.1-nemotron-safety-guard-8b-v3
+nvidia nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1
+nvidia nvidia/llama-3.2-nv-embedqa-1b-v1
+nvidia nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+nvidia nvidia/nemotron-3-ultra-550b-a55b
+nvidia nvidia/nemotron-3.5-bolt-e4b
+nvidia nvidia/nemotron-3.5-decision-8b
+nvidia nvidia/nemotron-3.5-embed-1b
+nvidia nvidia/nemotron-3.5-embed-8b
+nvidia nvidia/nemotron-3.5-lightning-30b-a3b
+nvidia nvidia/nemotron-3.5-super-vl-120b-a12b
+nvidia nvidia/nv-embedqa-mistral-7b-v2
+nvidia nvidia/nvclip
+nvidia nvidia/riva-translate-4b-instruct-v2
+nvidia perplexity-ai/pplx-decider-v1.3
+nvidia poolside/laguna-xs-2.1
+nvidia qwen/qwen4-35b-a3b
+nvidia snowflake/arctic-embed-l
+nvidia stepfun-ai/step-5-preview
+nvidia thinkingmachines/inkling-2-mini
+nvidia thinkingmachines/inkling-2-small
+nvidia z-ai/glm-5.3-flash
+groq allam-2-7b
+groq canopylabs/orpheus-arabic-saudi
+groq canopylabs/orpheus-v1-english
+groq meta-llama/llama-prompt-guard-2-22m
+groq meta-llama/llama-prompt-guard-2-86m
+groq openai/gpt-oss-120b
+groq openai/gpt-oss-20b
+groq openai/gpt-oss-safeguard-20b
+groq qwen/qwen3.8-27b
+groq whisper-large-v3
+groq whisper-large-v3-turbo

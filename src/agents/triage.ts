@@ -487,7 +487,7 @@ export function parseVersionRange(range: string): Array<{ operator: string; vers
   if (trimmed === "*" || trimmed === "") {
     return [{ operator: "*", version: "0.0.0" }];
   }
-  const alternatives = trimmed.split(/\s*\|\|\s*/);
+  const alternatives = trimmed.split("||").map((s) => s.trim());
   const ranges: Array<{ operator: string; version: string }> = [];
   for (const alt of alternatives) {
     const parts = alt.trim().split(/\s+/);
@@ -497,8 +497,8 @@ export function parseVersionRange(range: string): Array<{ operator: string; vers
         ranges.push({ operator: match[1], version: match[2] });
       }
     } else if (parts.length === 2) {
-      const match1 = parts[0].match(/^([<>=!]+)(.+)$/);
-      const match2 = parts[1].match(/^([<>=!]+)(.+)$/);
+      const match1 = parts[0].match(/^([<>=!]+)([^<>=!].*)$/);
+      const match2 = parts[1].match(/^([<>=!]+)([^<>=!].*)$/);
       if (match1 && match2) {
         ranges.push({ operator: match1[1], version: match1[2] });
         ranges.push({ operator: match2[1], version: match2[2] });
@@ -941,7 +941,7 @@ export async function fetchSonarIssues(
 ): Promise<readonly SonarIssue[]> {
   const missing = SONAR_ENV_VARS.filter((name) => env[name]?.trim() === undefined || env[name]?.trim() === "");
   if (missing.length > 0) {
-    logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: `missing config: ${missing.join(", ")}` } });
+    await logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: `missing config: ${missing.join(", ")}` } });
     return [];
   }
 
@@ -967,23 +967,23 @@ export async function fetchSonarIssues(
       headers: { Authorization: `Bearer ${env.SONAR_TOKEN!.trim()}` },
     });
   } catch (err) {
-    logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: describe(err) } });
+    await logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: describe(err) } });
     return [];
   }
   if (!response.ok) {
-    logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: `HTTP ${response.status}` } });
+    await logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: `HTTP ${response.status}` } });
     return [];
   }
   let body: unknown;
   try {
     body = await response.json();
   } catch (err) {
-    logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: `not JSON: ${describe(err)}` } });
+    await logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: `not JSON: ${describe(err)}` } });
     return [];
   }
   const issues = (body as { issues?: unknown } | null)?.issues;
   if (!Array.isArray(issues)) {
-    logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: "no issues array" } });
+    await logger?.log({ agent: "triage", event: "triage.sonar_issues_failed", job: TRIAGE_JOB, detail: { reason: "no issues array" } });
     return [];
   }
   const projectPrefix = `${projectKey}:`;

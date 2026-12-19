@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/103-sonar-gate-triage.md",
+  "model": "nvidia2/nvidia/nemotron-3-ultra-550b-a55b",
+  "started": "2026-12-19T12:09:29Z",
+  "finished": "2026-12-19T12:14:26Z",
+  "exit": 0,
+  "run_id": "50484650926"
+}

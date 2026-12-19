@@ -11,6 +11,7 @@ import {
   parseFailedTestNames,
   parseOutdated,
   parseTestOutput,
+  parseVersionRange,
   patientCheckoutPath,
   patientInstallCommand,
   patientTestCommand,
@@ -557,6 +558,46 @@ describe("markAuditDowngrades", () => {
   });
 });
 
+// -- parseVersionRange -------------------------------------------------------
+
+describe("parseVersionRange", () => {
+  it("parses wildcard *", () => {
+    expect(parseVersionRange("*")).toEqual([{ operator: "*", version: "0.0.0" }]);
+  });
+
+  it("parses empty string", () => {
+    expect(parseVersionRange("")).toEqual([{ operator: "*", version: "0.0.0" }]);
+    expect(parseVersionRange("   ")).toEqual([{ operator: "*", version: "0.0.0" }]);
+  });
+
+  it("parses single upper bound <=2.5.5", () => {
+    expect(parseVersionRange("<=2.5.5")).toEqual([{ operator: "<=", version: "2.5.5" }]);
+  });
+
+  it("parses single lower bound >=3.0.0", () => {
+    expect(parseVersionRange(">=3.0.0")).toEqual([{ operator: ">=", version: "3.0.0" }]);
+  });
+
+  it("parses range >=1.0.0 <2.0.0", () => {
+    expect(parseVersionRange(">=1.0.0 <2.0.0")).toEqual([
+      { operator: ">=", version: "1.0.0" },
+      { operator: "<", version: "2.0.0" },
+    ]);
+  });
+
+  it("parses alternative list <1.2.3 || >=2.0.0", () => {
+    expect(parseVersionRange("<1.2.3 || >=2.0.0")).toEqual([
+      { operator: "<", version: "1.2.3" },
+      { operator: ">=", version: "2.0.0" },
+    ]);
+  });
+
+  it("parses version with prerelease tag", () => {
+    expect(parseVersionRange(">=1.0.0-alpha.1")).toEqual([{ operator: ">=", version: "1.0.0-alpha.1" }]);
+    expect(parseVersionRange("<2.0.0-beta.3")).toEqual([{ operator: "<", version: "2.0.0-beta.3" }]);
+  });
+});
+
 // -- npm outdated ------------------------------------------------------------
 
 describe("parseOutdated", () => {
@@ -950,6 +991,28 @@ describe("fetchSonarIssues", () => {
     const logger = openLogger();
     const issues = await fetchSonarIssues(NIGHT_ENV, { fetchImpl: impl }, logger);
     expect(issues).toHaveLength(2);
+  });
+
+  it("logs failure event before resolving on network error", async () => {
+    let resolveFetch: (value: Response) => void;
+    const fetchPromise = new Promise<Response>((resolve) => {
+      resolveFetch = resolve;
+    });
+    const throwingFetch = vi.fn(async () => fetchPromise);
+    const logger = openLogger();
+    const issuesPromise = fetchSonarIssues(NIGHT_ENV, { fetchImpl: throwingFetch }, logger);
+    
+    // Resolve the fetch with an error response
+    resolveFetch!(new Response(null, { status: 500, statusText: "Internal Server Error" }));
+    const issues = await issuesPromise;
+    
+    expect(issues).toEqual([]);
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    const events = jsonl.trim().split("\n").map((line) => JSON.parse(line));
+    const failedEvent = events.find((e) => e.event === "triage.sonar_issues_failed");
+    expect(failedEvent).toBeDefined();
+    expect(failedEvent.detail.reason).toBe("HTTP 500");
   });
 });
 
