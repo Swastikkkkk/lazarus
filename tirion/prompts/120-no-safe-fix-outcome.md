@@ -1,0 +1,8 @@
+A job that correctly refuses an unsafe change is reported as "needs a human". In night-50571034686, J09 "Fix 1 SonarQube vulnerability in lib/helpers.js" (MD5, which HTTP Digest authentication requires) ended twice with "Surgeon ended with status no_change", and the second pass tried it again. Prompt 118 tells the Surgeon to write "no safe fix: <rule> in <file> is required by <protocol>" in its final answer in that case. Change src/agents/surgeon.ts, src/night.ts, the morning report code under src/nurse/ and src/handover/ that lists outcomes, and their tests only. Do not touch src/agents/triage.ts or src/agents/planner.ts (another prompt changes them at the same time).
+
+1. When the Surgeon ends with no_change and Tirion's final answer contains a line starting with "no safe fix:" (case-insensitive), mark the job with a new state no_safe_fix, with that line as its reason, instead of rejecting it. Log job.no_safe_fix { jobId, reason }. Do not retry it and do not include it in the second pass.
+2. Count no_safe_fix apart from merged, needs_human, skipped and already_done in the night summary and night.finished.
+3. The morning report and the plain summary list these jobs under the existing "No safe fix" heading, one line each with the job title and reason, and do not list them under "Needs you" or "What went wrong".
+4. Tests with mocks: a no_change ending with a "no safe fix:" line becomes no_safe_fix with no retry; a no_change ending without it keeps today's behaviour; the second pass skips no_safe_fix jobs; the summary counts and the report sections are right.
+
+Run the changed tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests.
