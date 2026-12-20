@@ -159,6 +159,29 @@ export interface AuditResult {
   packages: string[];
   /** Optional per-package details for npm >= 7 vulnerabilities format. */
   details?: Record<string, AuditDetail>;
+  /**
+   * Every package npm audit lists under vulnerabilities, via-only ones
+   * included (npm >= 7 format): the whole chain a leaf's advisory comes
+   * through. The planner walks it from a leaf up to its direct parent when a
+   * leaf has no patched version and no intermediate is visible in details.
+   */
+  chain?: Record<string, AuditChainEntry>;
+}
+
+/** One package's place in the npm audit chain, recorded for every listed package. */
+export interface AuditChainEntry {
+  /** The entry's own severity; "moderate" when the entry carried none. */
+  severity: Severity;
+  /** The entry's own vulnerable range, as npm lists it; "*" when it listed none. */
+  range: string;
+  /** The packages that depend on this one, as npm lists them in `effects`. */
+  effects: string[];
+  /** Whether the package is a direct dependency of the project. */
+  isDirect: boolean;
+  /** True when the via list holds no advisory objects: the package is vulnerable only through its dependencies. */
+  viaOnly: boolean;
+  /** Fix availability as npm lists it, normalized like the details' fixAvailable. */
+  fixAvailable: AuditDetail["fixAvailable"];
 }
 
 export interface AuditDetail {
@@ -283,6 +306,7 @@ function auditFromVulnerabilities(
   const counts = precounted ?? zeroCounts();
   const packages: string[] = [];
   const details: Record<string, AuditDetail> = {};
+  const chain: Record<string, AuditChainEntry> = {};
   for (const [name, entry] of Object.entries(vulnerabilities)) {
     if (!isPlainObject(entry)) {
       continue;
@@ -293,6 +317,20 @@ function auditFromVulnerabilities(
     // object `via` is an advisory against this package itself.
     const via = entry.via;
     const hasOwnAdvisory = Array.isArray(via) && via.some((v) => typeof v === "object" && v !== null);
+    // Every listed package rides in the chain, via-only ones included: their
+    // advisories are only "via" their dependencies, so they get no details
+    // entry, but the planner needs them to walk a chain from a leaf up to its
+    // direct parent when a leaf has no patched version.
+    chain[name] = {
+      severity: asSeverity(entry.severity) ?? "moderate",
+      range: typeof entry.range === "string" ? entry.range : "*",
+      effects: Array.isArray(entry.effects)
+        ? entry.effects.filter((effect): effect is string => typeof effect === "string")
+        : [],
+      isDirect: entryIsDirect(entry),
+      viaOnly: !hasOwnAdvisory,
+      fixAvailable: normalizeFixAvailable(entry.fixAvailable),
+    };
     if (!hasOwnAdvisory) {
       continue;
     }
@@ -319,23 +357,8 @@ function auditFromVulnerabilities(
     if (vulnerableRange === "*" && typeof entry.range === "string") {
       vulnerableRange = entry.range;
     }
-    const fixAvailable = entry.fixAvailable;
-    let fixDetail: AuditDetail["fixAvailable"] = false;
-    if (fixAvailable === true) {
-      fixDetail = true;
-    } else if (isPlainObject(fixAvailable)) {
-      const fa = fixAvailable as Record<string, unknown>;
-      if (typeof fa.name === "string" && typeof fa.version === "string" && typeof fa.isSemVerMajor === "boolean") {
-        fixDetail = { name: fa.name, version: fa.version, isSemVerMajor: fa.isSemVerMajor };
-      }
-    }
-    // isDirect: prefer explicit field, otherwise infer from nodes (empty = direct)
-    let isDirect = false;
-    if (typeof entry.direct === "boolean") {
-      isDirect = entry.direct;
-    } else if (Array.isArray(entry.nodes)) {
-      isDirect = entry.nodes.length === 0;
-    }
+    const fixDetail = normalizeFixAvailable(entry.fixAvailable);
+    const isDirect = entryIsDirect(entry);
     // directParents: walk effects upward to find direct dependencies
     const directParents = findDirectParentsByEffects(vulnerabilities, name);
     // Determine if all direct parents are devDependencies
@@ -344,7 +367,36 @@ function auditFromVulnerabilities(
     // severity is already declared above from asSeverity(entry.severity)
     details[name] = { isDirect, via: viaStrings, fixAvailable: fixDetail, directParents, directParentsAreDev, severity: severity ?? "moderate", vulnerableRange, patchedVersionExists: "unknown" };
   }
-  return { counts, packages: packages.sort(compareStrings), details };
+  return { counts, packages: packages.sort(compareStrings), details, chain };
+}
+
+/**
+ * Normalizes npm's fixAvailable to the recorded form: true, false, or the fix
+ * object npm lists (name, version, isSemVerMajor). Anything else npm sends is
+ * recorded as false.
+ */
+function normalizeFixAvailable(value: unknown): AuditDetail["fixAvailable"] {
+  if (value === true) {
+    return true;
+  }
+  if (isPlainObject(value)) {
+    const fa = value as Record<string, unknown>;
+    if (typeof fa.name === "string" && typeof fa.version === "string" && typeof fa.isSemVerMajor === "boolean") {
+      return { name: fa.name, version: fa.version, isSemVerMajor: fa.isSemVerMajor };
+    }
+  }
+  return false;
+}
+
+/** isDirect: prefer the explicit field, otherwise infer from nodes (empty = direct). */
+function entryIsDirect(entry: Record<string, unknown>): boolean {
+  if (typeof entry.direct === "boolean") {
+    return entry.direct;
+  }
+  if (Array.isArray(entry.nodes)) {
+    return entry.nodes.length === 0;
+  }
+  return false;
 }
 
 function auditFromAdvisories(

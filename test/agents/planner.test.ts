@@ -12,7 +12,7 @@ import {
   type OpenIssue,
   type Plan,
 } from "../../src/agents/planner.js";
-import type { PatientVitals } from "../../src/agents/triage.js";
+import type { AuditChainEntry, PatientVitals } from "../../src/agents/triage.js";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
 import { JsonlLogger } from "../../src/log/jsonl-logger.js";
 
@@ -88,14 +88,15 @@ const SONAR_FIX_RULES: readonly string[] = [
 
 const FIXED_NOW = () => new Date("2026-12-19T21:04:11.532Z");
 
-/** Helper to create vitals with audit details for testing security seeds. */
-function vitalsWithAuditDetails(packages: string[], details: Record<string, { isDirect: boolean; via: string[]; fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean; isDowngrade?: boolean }; directParents?: string[]; directParentsAreDev?: boolean; severity?: "critical" | "high" | "moderate" | "low"; patchedVersionExists?: boolean | "unknown"; vulnerableRange?: string }>): PatientVitals {
+/** Helper to create vitals with audit details (and optionally the audit.chain map) for testing security seeds. */
+function vitalsWithAuditDetails(packages: string[], details: Record<string, { isDirect: boolean; via: string[]; fixAvailable: false | true | { name: string; version: string; isSemVerMajor: boolean; isDowngrade?: boolean }; directParents?: string[]; directParentsAreDev?: boolean; severity?: "critical" | "high" | "moderate" | "low"; patchedVersionExists?: boolean | "unknown"; vulnerableRange?: string }>, chain?: Record<string, AuditChainEntry>): PatientVitals {
   return {
     ...HEALTHY,
     audit: {
       counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 },
       packages,
       details,
+      ...(chain !== undefined ? { chain } : {}),
     },
   };
 }
@@ -649,6 +650,64 @@ describe("audit chain intermediate override", () => {
     expect(plan.skippedNoSafeFix[0]).toEqual({ name: "elliptic", severity: "low", reason: "no patched version exists" });
   });
 });
+
+  // -- audit chain: via-only intermediates ride in audit.chain (prompt 119) ---
+
+  /**
+   * The browserify-istanbul chain as npm audit listed it in night-50571034686:
+   * only babel-traverse carries advisory objects of its own, so it is the only
+   * package with a details entry; istanbul-lib-instrument, babel-template and
+   * browserify-istanbul are listed under vulnerabilities but only "via" their
+   * dependencies, and ride in audit.chain instead.
+   */
+  function viaOnlyChainVitals(): PatientVitals {
+    const downgrade = { name: "browserify-istanbul", version: "2.0.0", isSemVerMajor: true, isDowngrade: true } as const;
+    const chain: Record<string, AuditChainEntry> = {
+      "babel-traverse": { severity: "critical", range: "<7.23.2", effects: ["babel-template", "istanbul-lib-instrument"], isDirect: false, viaOnly: false, fixAvailable: { name: "browserify-istanbul", version: "2.0.0", isSemVerMajor: true } },
+      "babel-template": { severity: "critical", range: "*", effects: ["istanbul-lib-instrument"], isDirect: false, viaOnly: true, fixAvailable: false },
+      "istanbul-lib-instrument": { severity: "critical", range: "<=1.10.2", effects: ["browserify-istanbul"], isDirect: false, viaOnly: true, fixAvailable: false },
+      "browserify-istanbul": { severity: "critical", range: "*", effects: [], isDirect: true, viaOnly: true, fixAvailable: false },
+    };
+    return vitalsWithAuditDetails(
+      ["babel-traverse"],
+      {
+        "babel-traverse": { isDirect: false, via: [], fixAvailable: downgrade, directParents: ["browserify-istanbul"], directParentsAreDev: true, severity: "critical", vulnerableRange: "<7.23.2", patchedVersionExists: false },
+      },
+      chain,
+    );
+  }
+
+  describe("audit chain via-only intermediates", () => {
+    it("plans the istanbul-lib-instrument override under browserify-istanbul when the intermediate has no details entry", () => {
+      const plan = planJobs(viaOnlyChainVitals());
+      const security = plan.jobs.filter((j) => j.concern === "security");
+      expect(security).toHaveLength(1);
+      expect(security[0].title).toBe(
+        'Add an npm overrides entry under browserify-istanbul that moves istanbul-lib-instrument to the newest major outside <=1.10.2 (for example "browserify-istanbul": { "istanbul-lib-instrument": "^2.0.0" }), which drops babel-traverse; check that browserify-istanbul still loads it, then install',
+      );
+      expect(security[0].doneCondition).toBe(
+        "npm audit reports no critical or high advisory for istanbul-lib-instrument, babel-traverse",
+      );
+      expect(security[0].tirionPrompt).toContain("This job covers: istanbul-lib-instrument, babel-traverse");
+      expect(security[0].tirionPrompt).toContain(
+        "Override istanbul-lib-instrument instead, scoped under browserify-istanbul in the npm overrides of package.json.",
+      );
+      expect(plan.noSafeFix).toHaveLength(0);
+      expect(plan.skippedNoSafeFix).toHaveLength(0);
+    });
+
+    it("keeps today's chain job when no via-only package in the chain has an upper-bounded range", () => {
+      const vitals = viaOnlyChainVitals();
+      vitals.audit.chain!["istanbul-lib-instrument"].range = "*";
+      const plan = planJobs(vitals);
+      const security = plan.jobs.filter((j) => j.concern === "security");
+      expect(security).toHaveLength(1);
+      expect(security[0].title).toBe(
+        "Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-traverse to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night's tests do not run uses it",
+      );
+      expect(security[0].doneCondition).toBe("npm audit reports no critical or high advisory for babel-traverse");
+    });
+  });
 
 // -- per-file SonarQube planning (singular/plural, chunking, line sorting, file ordering) ---
 

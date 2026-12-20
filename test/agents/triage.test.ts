@@ -123,6 +123,66 @@ const AUDIT_V2_WITHOUT_METADATA = JSON.stringify({
   },
 });
 
+/**
+ * The browserify-istanbul chain as npm audit listed it in night-50571034686:
+ * babel-traverse carries the advisory objects, so it alone gets a details
+ * entry; istanbul-lib-instrument, babel-template and browserify-istanbul are
+ * listed under vulnerabilities but only "via" their dependencies.
+ */
+const AUDIT_CHAIN_FORK = JSON.stringify({
+  vulnerabilities: {
+    "babel-traverse": {
+      name: "babel-traverse",
+      severity: "critical",
+      isDirect: false,
+      via: [
+        {
+          source: 1097087,
+          name: "babel-traverse",
+          dependency: "babel-traverse",
+          title: "babel-traverse is vulnerable through its dependency chain",
+          range: "<7.23.2",
+          severity: "critical",
+        },
+      ],
+      effects: ["babel-template", "istanbul-lib-instrument"],
+      range: "<7.23.2",
+      nodes: ["node_modules/babel-traverse"],
+      fixAvailable: { name: "browserify-istanbul", version: "2.0.0", isSemVerMajor: true },
+    },
+    "babel-template": {
+      name: "babel-template",
+      severity: "critical",
+      isDirect: false,
+      via: ["babel-traverse"],
+      effects: ["istanbul-lib-instrument"],
+      range: "*",
+      nodes: ["node_modules/babel-template"],
+      fixAvailable: false,
+    },
+    "istanbul-lib-instrument": {
+      name: "istanbul-lib-instrument",
+      severity: "critical",
+      isDirect: false,
+      via: ["babel-traverse"],
+      effects: ["browserify-istanbul"],
+      range: "<=1.10.2",
+      nodes: ["node_modules/istanbul-lib-instrument"],
+      fixAvailable: false,
+    },
+    "browserify-istanbul": {
+      name: "browserify-istanbul",
+      severity: "critical",
+      isDirect: true,
+      via: ["istanbul-lib-instrument"],
+      effects: [],
+      range: "*",
+      nodes: [],
+      fixAvailable: false,
+    },
+  },
+});
+
 /** npm 6 legacy `npm audit --json`: advisories keyed by advisory id. */
 const AUDIT_LEGACY = JSON.stringify({
   advisories: {
@@ -483,6 +543,61 @@ describe("parseAudit", () => {
     });
     const result = parseAudit(auditJson);
     expect(result.details?.['elliptic'].directParents).toEqual(["browserify-sign", "create-ecdh"]);
+  });
+
+  it("records every listed package, via-only ones included, in audit.chain and keeps details for own-advisory packages only", () => {
+    const result = parseAudit(AUDIT_CHAIN_FORK);
+
+    // Only babel-traverse carries advisory objects of its own: details stay exactly as they were.
+    expect(result.packages).toEqual(["babel-traverse"]);
+    expect(result.counts).toEqual({ info: 0, low: 0, moderate: 0, high: 0, critical: 1 });
+    expect(result.details).toEqual({
+      "babel-traverse": {
+        isDirect: false,
+        via: [],
+        fixAvailable: { name: "browserify-istanbul", version: "2.0.0", isSemVerMajor: true },
+        directParents: ["browserify-istanbul"],
+        directParentsAreDev: false,
+        severity: "critical",
+        vulnerableRange: "<7.23.2",
+        patchedVersionExists: "unknown",
+      },
+    });
+    // The chain records all four packages, via-only ones included.
+    expect(result.chain).toEqual({
+      "babel-traverse": {
+        severity: "critical",
+        range: "<7.23.2",
+        effects: ["babel-template", "istanbul-lib-instrument"],
+        isDirect: false,
+        viaOnly: false,
+        fixAvailable: { name: "browserify-istanbul", version: "2.0.0", isSemVerMajor: true },
+      },
+      "babel-template": {
+        severity: "critical",
+        range: "*",
+        effects: ["istanbul-lib-instrument"],
+        isDirect: false,
+        viaOnly: true,
+        fixAvailable: false,
+      },
+      "istanbul-lib-instrument": {
+        severity: "critical",
+        range: "<=1.10.2",
+        effects: ["browserify-istanbul"],
+        isDirect: false,
+        viaOnly: true,
+        fixAvailable: false,
+      },
+      "browserify-istanbul": {
+        severity: "critical",
+        range: "*",
+        effects: [],
+        isDirect: true,
+        viaOnly: true,
+        fixAvailable: false,
+      },
+    });
   });
 });
 

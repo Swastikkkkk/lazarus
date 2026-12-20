@@ -1,7 +1,7 @@
 import type { OmegaAgent, RunOutput } from "@future-agi/omega-sdk";
 import type { CheckpointStore } from "../state/checkpoint-store.js";
 import type { JsonlLogger } from "../log/jsonl-logger.js";
-import type { PatientVitals, VitalsTestResult, AuditDetail, SonarIssue } from "./triage.js";
+import type { PatientVitals, VitalsTestResult, AuditDetail, AuditChainEntry, SonarIssue } from "./triage.js";
 
 /**
  * The Planner turns a vitals record from Triage into an ordered list of fix
@@ -247,37 +247,47 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
         const d = vitals.audit.details?.[name];
         return name !== parent && d !== undefined && (d.patchedVersionExists === false || d.vulnerableRange === "*");
       });
-      // An intermediate sits between the direct parent and those leaves: a
-      // chain package (not the parent) whose own advisory has an upper bound,
-      // so a newer major exists outside it, and whose via strings (recorded
-      // from the same audit graph the effects walk uses for directParents)
-      // name the leaves below it. Overriding that one package, scoped under
-      // the parent, drops the whole chain; pinning the leaves can never work.
+      // An intermediate sits between the direct parent and those leaves. Two
+      // ways one can hide, checked in order. Overriding that one package,
+      // scoped under the parent, drops the whole chain; pinning the leaves can
+      // never work.
+      // - via-only (prompt 119): a package whose advisory is only "via" its
+      //   dependencies has no details entry at all — only audit.chain records
+      //   it — so walk from the leaves up through the chain effects toward the
+      //   direct parent and take the first via-only package whose own range
+      //   has an upper bound (e.g. istanbul-lib-instrument "<=1.10.2").
+      // - own advisory (prompt 115): a chain package (not the parent) whose
+      //   own advisory has an upper bound, so a newer major exists outside it,
+      //   and whose via strings (recorded from the same audit graph the
+      //   effects walk uses for directParents) name the leaves below it.
       const intermediate = noPatchedLeaves.length > 0
-        ? packages.find((name) => {
+        ? (findViaOnlyIntermediate(vitals.audit.chain, noPatchedLeaves, parent) ??
+          packages.find((name) => {
             if (name === parent) return false;
             const d = vitals.audit.details?.[name];
             if (!d) return false;
             if (d.patchedVersionExists === false || d.vulnerableRange === "*") return false;
             if (!d.vulnerableRange.includes("<")) return false;
             return d.via.some((v) => noPatchedLeaves.includes(v));
-          })
+          }))
         : undefined;
       if (intermediate !== undefined) {
         // Case c': override the intermediate under the direct parent instead
         // of pinning leaves that have no patched version at all.
-        const midDetail = vitals.audit.details![intermediate];
-        const upper = /<\s*=?\s*(\d+)/.exec(midDetail.vulnerableRange);
+        // A via-only intermediate has no details entry: its range rides in the chain.
+        const intermediateRange =
+          vitals.audit.details?.[intermediate]?.vulnerableRange ?? vitals.audit.chain?.[intermediate]?.range ?? "*";
+        const upper = /<\s*=?\s*(\d+)/.exec(intermediateRange);
         const major = upper !== null ? Number(upper[1]) + 1 : null;
         const leafList = noPatchedLeaves.join(", ");
         const example = major !== null ? ` (for example "${parent}": { "${intermediate}": "^${major}.0.0" })` : "";
-        const title = `Add an npm overrides entry under ${parent} that moves ${intermediate} to the newest major outside ${midDetail.vulnerableRange}${example}, which drops ${leafList}; check that ${parent} still loads it, then install`;
+        const title = `Add an npm overrides entry under ${parent} that moves ${intermediate} to the newest major outside ${intermediateRange}${example}, which drops ${leafList}; check that ${parent} still loads it, then install`;
         const doneCondition = `npm audit reports no critical or high advisory for ${intermediate}, ${leafList}`;
         const promptLines = [
           `This job covers: ${intermediate}, ${leafList}`,
           `Direct parents: ${parent}`,
           `Pinning ${leafList} can never work: every published version is inside the advisory range. Override ${intermediate} instead, scoped under ${parent} in the npm overrides of package.json.`,
-          `The example major is the smallest one outside ${midDetail.vulnerableRange}; if a newer major exists that ${parent} still loads, prefer it.`,
+          `The example major is the smallest one outside ${intermediateRange}; if a newer major exists that ${parent} still loads, prefer it.`,
           `npm audit suggests ${fix.version} (an older major), so do not downgrade ${fix.name}.`,
           VERSION_LOOKUP_BUDGET,
         ];
@@ -737,6 +747,61 @@ function positive(value: number | null): boolean {
 
 function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Finds the intermediate package between a direct parent and the chain's
+ * unfixable leaves by walking `audit.chain` upward: from each leaf through
+ * the `effects` npm lists (the packages that depend on this one) toward the
+ * direct parent. Only a via-only package qualifies — one whose advisory is
+ * just "via" its dependencies, so it has no details entry of its own — and
+ * its own range must carry an upper bound, because the job moves it to the
+ * newest major outside that range. The direct parent itself never qualifies:
+ * the override is scoped under it. Breadth-first, effects in the order npm
+ * lists them, so the same vitals always give the same intermediate.
+ */
+function findViaOnlyIntermediate(
+  chain: Record<string, AuditChainEntry> | undefined,
+  leaves: readonly string[],
+  directParent: string,
+): string | undefined {
+  if (chain === undefined) {
+    return undefined;
+  }
+  const visited = new Set<string>(leaves);
+  let frontier: readonly string[] = leaves;
+  while (frontier.length > 0) {
+    const next: string[] = [];
+    for (const name of frontier) {
+      const entry: AuditChainEntry | undefined = chain[name];
+      if (entry === undefined) {
+        continue;
+      }
+      for (const effect of entry.effects) {
+        // The override is scoped under the direct parent, so the parent is
+        // never the intermediate; a visited package is never walked twice.
+        if (effect === directParent || visited.has(effect)) {
+          continue;
+        }
+        visited.add(effect);
+        const effectEntry: AuditChainEntry | undefined = chain[effect];
+        if (effectEntry === undefined) {
+          continue;
+        }
+        if (effectEntry.viaOnly && rangeHasUpperBound(effectEntry.range)) {
+          return effect;
+        }
+        next.push(effect);
+      }
+    }
+    frontier = next;
+  }
+  return undefined;
+}
+
+/** True when a vulnerable range caps versions from above ("<=1.10.2", "<7.23.2", ">=1.0.0 <2.0.0"). */
+function rangeHasUpperBound(range: string): boolean {
+  return range.includes("<");
 }
 
 // ---------------------------------------------------------------------------
