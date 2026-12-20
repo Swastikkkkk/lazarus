@@ -122,6 +122,10 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 116 | Patched-version check for every advisory package, not only fixAvailable false | built (af301de); 1101 tests |
 | 117 | Sonar jobs may not change existing test lines; gate removes .scannerwork, policy ignores it | built on the second NVIDIA key (d79ba7a); 1115 tests |
 | 118 | Sonar job guidance: same behaviour, no protocol algorithm changes, code-unit sort order, no suppressions | built (a74b45f); 1117 tests, lines 97.45% |
+| 119 | Record every npm audit package (audit.chain, via-only ones too) so the planner can override the intermediate | built (db0a46f); 1120 tests; on the real audit it plans the istanbul-lib-instrument override |
+| 120 | "No safe fix" outcome, in one prompt | ran out of time installing node_modules; no code. tirion.yml now runs npm ci first; split into 120a and 120b |
+| 120a | "no_safe_fix" job state when the Surgeon refuses an unsafe change, no retry, counted apart | built on the second NVIDIA key (1ccc93c); 1128 tests |
+| 120b | "No safe fix" jobs shown in the morning report and plain summary | built (db032e1); 1133 tests, lines 97.67% |
 
 ## Standing rules
 
