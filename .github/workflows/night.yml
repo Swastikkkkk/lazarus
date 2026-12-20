@@ -352,7 +352,7 @@ jobs:
           done
           git -c user.name="Lazarus night crew (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "night: logs from run ${{ github.run_id }}" || { echo "no new logs"; exit 0; }
-          git pull -q --rebase origin main && git push -q origin HEAD:main
+          git pull -q --rebase --autostash origin main && git push -q origin HEAD:main
 
       - name: Check the night's files for secrets
         id: scan
