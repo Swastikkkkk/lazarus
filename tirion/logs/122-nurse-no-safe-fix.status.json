@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/122-nurse-no-safe-fix.md",
+  "model": "nvidia2/qwen/qwen4-35b-a3b",
+  "started": "2026-12-20T12:52:23Z",
+  "finished": "2026-12-20T13:07:37Z",
+  "exit": 0,
+  "run_id": "50626637283"
+}

@@ -54,8 +54,8 @@ export interface NightJobFact {
   id: string;
   /** The job's title when known. */
   title?: string;
-  /** The job's final status. */
-  status: "merged" | "rejected" | "needs_human" | "skipped";
+  /** The job's final status. no_safe_fix means the Surgeon correctly left the job unchanged. */
+  status: "merged" | "rejected" | "needs_human" | "skipped" | "no_safe_fix";
   /** The stage where it ended. */
   stage: string;
   /** Short reasons from the last event for this job. */
@@ -77,6 +77,8 @@ export interface NightTotals {
   merged: number;
   rejected: number;
   needsHuman: number;
+  /** Jobs the Surgeon correctly refused because the protocol requires that code. */
+  noSafeFix: number;
   skipped: number;
   hoursOnShift: number | null;
   restarts: number;
@@ -95,6 +97,7 @@ const NURSE_SYSTEM_PROMPT = [
   "Every job id you mention must exist in the night's jobs; otherwise the note is rejected.",
   "No prose outside the JSON. Wrap the JSON in a markdown code fence if you like.",
   "Write plain sentences. Never use em dashes or en dashes.",
+  "A no_safe_fix job was correctly left unchanged because the protocol requires that code. Describe it as correctly left unchanged, never as rejected or failed.",
 ].join("\n");
 
 /** The read-only tool's name. */
@@ -110,9 +113,10 @@ export const NURSE_AGENT_ID = "nurse";
  */
 export function createReadNightTool(model: MorningModel) {
   // Build a map of job id -> final status by processing complications in order:
-  // needs_human wins over rejected (final state), merged from treatments wins over all.
-  // Skipped jobs are only set if the job has no other final status.
-  const jobStatus = new Map<string, { status: "merged" | "rejected" | "needs_human" | "skipped"; stage: string; reasons: string[]; title?: string; gateConditions?: NightJobFact["gateConditions"] }>();
+  // needs_human wins over rejected (final state), merged comes from treatments,
+  // skipped only applies with no other final status, and a no_safe_fix refusal
+  // wins over all of them.
+  const jobStatus = new Map<string, { status: "merged" | "rejected" | "needs_human" | "skipped" | "no_safe_fix"; stage: string; reasons: string[]; title?: string; gateConditions?: NightJobFact["gateConditions"] }>();
 
   // Start with merged jobs from treatments (final state: merged)
   for (const treatment of model.treatments) {
@@ -168,6 +172,18 @@ export function createReadNightTool(model: MorningModel) {
     }
   }
 
+  // Jobs the Surgeon refused as unsafe (job.no_safe_fix events): the job was
+  // correctly left unchanged because the protocol requires that code. This is
+  // final: a later rejected or needs_human state never replaces it.
+  for (const entry of model.jobNoSafeFix ?? []) {
+    jobStatus.set(entry.jobId, {
+      status: "no_safe_fix",
+      stage: "surgeon",
+      reasons: [entry.reason.slice(0, 200)],
+      title: entry.title,
+    });
+  }
+
   // Also check failures for any additional jobs not already captured
   for (const failure of model.failures) {
     const match = failure.match(/^(\S+)/);
@@ -193,11 +209,13 @@ export function createReadNightTool(model: MorningModel) {
   let merged = 0;
   let rejected = 0;
   let needsHuman = 0;
+  let noSafeFix = 0;
   let skipped = 0;
   for (const job of jobs) {
     if (job.status === "merged") merged++;
     else if (job.status === "rejected") rejected++;
     else if (job.status === "needs_human") needsHuman++;
+    else if (job.status === "no_safe_fix") noSafeFix++;
     else if (job.status === "skipped") skipped++;
   }
 
@@ -205,6 +223,7 @@ export function createReadNightTool(model: MorningModel) {
     merged,
     rejected,
     needsHuman,
+    noSafeFix,
     skipped,
     hoursOnShift: model.hoursOnShift,
     restarts: model.restarts,
@@ -353,6 +372,7 @@ export async function runNurseAgent(
   const env = options.env ?? process.env;
   const validJobIds = new Set([
     ...model.treatments.map((t) => t.jobId),
+    ...(model.jobNoSafeFix ?? []).map((entry) => entry.jobId),
     ...model.complications.filter((c) => c.job).map((c) => c.job!),
     ...model.failures.map((f) => f.match(/^(\S+)/)?.[1]).filter((id): id is string => id !== undefined),
     ...model.doctor.map((d) => d.match(/^(\S+)/)?.[1]).filter((id): id is string => id !== undefined),
@@ -450,7 +470,7 @@ function cleanNurseNote(note: NurseNote): NurseNote {
 
 export function buildFallbackNote(model: MorningModel): NurseNote {
   // Count each job once by its final state (same logic as createReadNightTool)
-  const jobStatus = new Map<string, "merged" | "rejected" | "needs_human" | "skipped">();
+  const jobStatus = new Map<string, "merged" | "rejected" | "needs_human" | "skipped" | "no_safe_fix">();
 
   // Merged jobs from treatments
   for (const treatment of model.treatments) {
@@ -469,6 +489,12 @@ export function buildFallbackNote(model: MorningModel): NurseNote {
     }
   }
 
+  // Jobs the Surgeon refused as unsafe (job.no_safe_fix events): final state,
+  // never replaced by a later rejected or needs_human complication.
+  for (const entry of model.jobNoSafeFix ?? []) {
+    jobStatus.set(entry.jobId, "no_safe_fix");
+  }
+
   // Failures for jobs not already captured
   for (const failure of model.failures) {
     const match = failure.match(/^(\S+)/);
@@ -484,17 +510,22 @@ export function buildFallbackNote(model: MorningModel): NurseNote {
   let merged = 0;
   let rejected = 0;
   let needsHuman = 0;
+  let noSafeFix = 0;
   let skipped = 0;
   for (const status of jobStatus.values()) {
     if (status === "merged") merged++;
     else if (status === "rejected") rejected++;
     else if (status === "needs_human") needsHuman++;
+    else if (status === "no_safe_fix") noSafeFix++;
     else if (status === "skipped") skipped++;
   }
 
   // An unclosed log (no night.finished) is a night that stopped early; the
   // headline must say so instead of claiming the night closed.
   let headline = `${model.dischargedAt === null ? "Night stopped early" : "Night closed"}: ${merged} merged, ${rejected} rejected, ${needsHuman} need a human`;
+  if (noSafeFix > 0) {
+    headline += `, ${noSafeFix} no safe fix`;
+  }
   if (skipped > 0) {
     headline += `, ${skipped} skipped for time`;
   }

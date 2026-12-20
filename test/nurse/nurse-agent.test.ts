@@ -10,11 +10,12 @@ import {
   runNurseAgent,
   type NurseAgentOptions,
   type NurseNote,
+  type ReadNightPayload,
   buildFallbackNote,
 } from "../../src/nurse/nurse-agent.js";
 import type { MorningModel } from "../../src/nurse/chart.js";
 import type { OmegaAgentRunner } from "../../src/agents/planner.js";
-import { line, nightJsonl, NIGHT_START, nurseEnv } from "./fixtures.js";
+import { BEFORE_VITALS, line, nightJsonl, NIGHT_START, nurseEnv } from "./fixtures.js";
 import { parseNightEvents } from "../../src/nurse/events.js";
 import { buildMorningModel } from "../../src/nurse/chart.js";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
@@ -73,6 +74,7 @@ describe("createReadNightTool", () => {
       merged: 2,
       rejected: 1,
       needsHuman: 1,
+      noSafeFix: 0,
       skipped: 0,
       hoursOnShift: expect.any(Number),
       restarts: 2,
@@ -680,5 +682,78 @@ describe("writeMorningReport with nurse", () => {
     expect(html).toContain("Headline:");
     expect(html).toContain("Notes:");
     expect(html).toContain("Next night:");
+  });
+});
+
+describe("no_safe_fix jobs", () => {
+  /** A night where the Surgeon refused J09 as unsafe and J11 needs a human. */
+  function noSafeFixNightLines(options: { rejectedAfterRefusal?: boolean } = {}): string {
+    const t = (offsetSeconds: number): string =>
+      new Date(Date.parse(NIGHT_START) + offsetSeconds * 1000).toISOString();
+    const lines = [
+      line(t(0), "night", "night.started", { detail: { runId: "night-2026-12-19" } }),
+      line(t(3), "triage", "triage.vitals", { job: "triage", detail: BEFORE_VITALS }),
+      line(t(5), "night", "job.started", { job: "J09", detail: { title: "Keep HTTP Digest auth intact", branch: "lazarus/job-J09" } }),
+      line(t(6), "surgeon", "job.no_safe_fix", { job: "J09", detail: { jobId: "J09", reason: "no safe fix: MD5 is required by HTTP Digest authentication" } }),
+      line(t(7), "night", "job.started", { job: "J11", detail: { title: "Update the login flow", branch: "lazarus/job-J11" } }),
+      line(t(8), "night", "job.needs_human", { job: "J11", detail: { attempts: 2, reasons: ["tests failed: 3 failed"] } }),
+    ];
+    if (options.rejectedAfterRefusal === true) {
+      lines.push(line(t(9), "verifier", "job.rejected", { job: "J09", detail: { stage: "verification", reasons: ["stale retry recorded"] } }));
+    }
+    lines.push(line(t(20), "night", "night.finished", { detail: { reason: "NIGHT_MAX_HOURS" } }));
+    return `${lines.join("\n")}\n`;
+  }
+
+  function noSafeFixModel(options: { rejectedAfterRefusal?: boolean } = {}): MorningModel {
+    return buildMorningModel({
+      events: parseNightEvents(noSafeFixNightLines(options)),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: nurseEnv(),
+      jsonlPath: "runs/2026-12-19T21-04-11Z.jsonl",
+      runStamp: "2026-12-19T21-04-11Z",
+    });
+  }
+
+  it("gives the refused job no_safe_fix with its reason and counts it next to the other statuses", () => {
+    const result = createReadNightTool(noSafeFixModel()).execute() as unknown as ReadNightPayload;
+    const j09 = result.jobs.find((job) => job.id === "J09");
+    const j11 = result.jobs.find((job) => job.id === "J11");
+    expect(j09?.status).toBe("no_safe_fix");
+    expect(j09?.reasons).toContain("no safe fix: MD5 is required by HTTP Digest authentication");
+    expect(j11?.status).toBe("needs_human");
+    expect(result.totals).toMatchObject({ merged: 0, rejected: 0, needsHuman: 1, noSafeFix: 1, skipped: 0 });
+  });
+
+  it("never lets a later rejected event overwrite no_safe_fix", () => {
+    const model = noSafeFixModel({ rejectedAfterRefusal: true });
+    const result = createReadNightTool(model).execute() as unknown as ReadNightPayload;
+    const j09 = result.jobs.find((job) => job.id === "J09");
+    expect(j09?.status).toBe("no_safe_fix");
+    expect(result.totals.noSafeFix).toBe(1);
+    expect(result.totals.rejected).toBe(0);
+    const note = buildFallbackNote(model);
+    expect(note.headline).toBe("Night closed: 0 merged, 0 rejected, 1 need a human, 1 no safe fix");
+  });
+
+  it("shows '1 no safe fix' in the fallback headline only when there is one", () => {
+    expect(buildFallbackNote(noSafeFixModel()).headline).toContain("1 no safe fix");
+    expect(buildFallbackNote(MODEL).headline).not.toContain("no safe fix");
+  });
+
+  it("tells the model that a no_safe_fix job was correctly left unchanged", () => {
+    expect(createNurseAgent(MODEL).spec.instructions).toContain("no_safe_fix");
+  });
+
+  it("accepts a model note that mentions a no_safe_fix job", async () => {
+    const note: NurseNote = {
+      headline: "Night closed: J09 correctly left unchanged, J11 needs a human",
+      notes: ["J09 was left unchanged: MD5 is required by HTTP Digest authentication"],
+      nextNight: ["Review J11 with a human"],
+    };
+    const result = await runNurseAgent(noSafeFixModel(), { runAgent: fakeRunner(note) });
+    expect(result.path).toBe("agent");
+    expect(result.reason).toBe("model note accepted");
   });
 });
