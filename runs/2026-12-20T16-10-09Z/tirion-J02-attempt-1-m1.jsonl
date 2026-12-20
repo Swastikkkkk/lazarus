@@ -1,0 +1,152 @@
+{"type":"stream_header","data":{"schema_version":1,"session_id":"sess_f3d19eb5f0a2085f","provider":"openai_compatible","model":"qwen/qwen4-35b-a3b","permission_mode":"allow-and-record","session_mode":"build","effective_configuration":{"requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","served_identity_unavailable_reason":"not_available_before_first_provider_response","wire_protocol":"open_ai_chat_completions","sampling":{"requested":{},"effective":{}},"reasoning":{"summary":"auto","display_reasoning":true},"limits":{"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","effective_output_tokens":32000,"output_limit_unavailable_reason":"no_authoritative_model_output_limit"},"restrictions":{"no_subagents":false,"no_memory_auto_save":false,"offline":false,"output_schema_required":false}},"capabilities":["text_delta","reasoning_delta","tool_events","approval_events","interaction_declined_events","warning_events","cache_waste_details","mcp_status_events","background_drain_events","background_drain_details","todo_list_events","command_events","provider_retry","gateway_response_diagnostics","pricing_status","provider_retry_historical","provider_retry_protocol_fallback","provider_retry_refusal","turn_routed","sandbox_warning","recovery_events","service_recovery_events","subagent_events","subagent_tool_execution_signature","effective_configuration","cost","turn_timing_opt_in","context_compaction_events","session_usage_outcome","steers_deferred","run_outcome","terminal_event"]},"ts_unix_ms":1797784836323}
+{"type":"accepted","ts_unix_ms":1797784836326}
+{"type":"tool_call_started","data":{"call_id":"planner_symbol_overview","name":"symbol_overview","arguments":{"query":"nyc_output","max_results":32,"max_references":12}},"ts_unix_ms":1797784836421}
+{"type":"tool_call_started","data":{"call_id":"planner_test_glob","name":"glob","arguments":{"pattern":"**/*{test,Test,spec,Spec}*","max_paths":50}},"ts_unix_ms":1797784836421}
+{"type":"tool_call_completed","data":{"call_id":"planner_symbol_overview","tool_name":"symbol_overview","status":"Success","content":{"tool":"symbol_overview","graph_available":true,"freshness_mode":"watcher","query":"nyc_output","symbol_id":null,"diff_baseline":"worktree","diff_only":false,"offset":0,"packets":[],"fallback":{"status":"no_graph_evidence","reason":"no_path_scope","hint":"try a different query, or drop `path`/`language` if either is set; this tool has no `kind` argument","message":"No graph evidence found: try a different query, or drop `path`/`language` if either is set; this tool has no `kind` argument.","next_action":{"tool":"code_body_search","arguments":{"query":"nyc_output"},"reason":"Search indexed behavior while preserving the requested path, language and test scope"},"parse_coverage":{"status":"partial","scope_file_count":108,"partial_file_count":1,"partial_files":["tests/test-proxy.js"],"omitted_partial_files":0,"note":"Syntax extraction is partial in these files. Inspect source before treating missing declarations as absent; returned facts retain their own confidence.","next_action":{"tool":"read_slice","arguments":{"path":"tests/test-proxy.js"},"reason":"Inspect the exact source behind known partial parser coverage"}},"path":null,"language":null},"truncated":false,"total_matches":0,"returned_matches":0,"total_matches_exact":true,"matched_span_bytes_total":0,"bytes_returned":1296},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":1296,"redactions":0,"truncated":false,"tool_execution_attempts":1,"native_progress":"no_narrowing","graph_refresh_breakdown":{"queue_and_coordination_ms":0,"build_refresh_ms":0,"discovery_ms":0,"validation_ms":0,"unattributed_ms":0}},"receipt":{"output_sha256":"a2ee3cf0d06374f0b145758fa35bee62160114a9070619fe4d5a97e6669d3358"}},"ts_unix_ms":1797784836439}
+{"type":"tool_call_completed","data":{"call_id":"planner_test_glob","tool_name":"glob","status":"Success","content":{"paths":["tests/browser/test.js","tests/ssl/test.crt","tests/ssl/test.key","tests/test-agent.js","tests/test-agentOptions.js","tests/test-api.js","tests/test-aws.js","tests/test-baseUrl.js","tests/test-basic-auth.js","tests/test-bearer-auth.js","tests/test-body.js","tests/test-cookies.js","tests/test-defaults.js","tests/test-digest-auth.js","tests/test-emptyBody.js","tests/test-errors.js","tests/test-event-forwarding.js","tests/test-follow-all-303.js","tests/test-follow-all.js","tests/test-form-data-error.js","tests/test-form-data.js","tests/test-form-urlencoded.js","tests/test-form.js","tests/test-gzip.js","tests/test-har.js","tests/test-hawk.js","tests/test-headers.js","tests/test-http-signature.js","tests/test-httpModule.js","tests/test-https.js","tests/test-isUrl.js","tests/test-json-request.js","tests/test-localAddress.js","tests/test-multipart-encoding.js","tests/test-multipart.js","tests/test-node-debug.js","tests/test-oauth.js","tests/test-onelineproxy.js","tests/test-option-reuse.js","tests/test-options-convenience-method.js","tests/test-params.js","tests/test-piped-redirect.js","tests/test-pipes.js","tests/test-pool.js","tests/test-promise.js","tests/test-proxy-connect.js","tests/test-proxy.js","tests/test-qs.js","tests/test-redirect-auth.js","tests/test-redirect-complex.js"],"metadata":{"pattern":"**/*{test,Test,spec,Spec}*","path":".","include_ignored":false,"diff_only":false,"offset":0,"skipped_secret_files":0,"symlinks_not_followed":true,"symlink_skipped_count":0,"walk_errors":0,"dirs_visited":10,"entries_scanned":125,"elapsed_ms":1,"truncated":true,"max_paths":50,"max_scan_entries":100000,"output_byte_cap":20904,"truncation_reasons":["max_paths"],"next_offset":50,"truncated_hint":"the listing stopped at max_paths -- raise it (up to 1000) or page forward with `offset`; more matches may exist","message":null}},"cost_hint":{"files_scanned":112,"bytes_read":0,"matches_returned":50,"output_bytes":1855,"redactions":0,"truncated":true,"tool_execution_attempts":1,"native_progress":"mixed"},"receipt":{"output_sha256":"492c86141b6050525ec875e1dc263f050feb734de9cc9b05d877d9576300000f"}},"ts_unix_ms":1797784836441}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797784836574}
+{"type":"started","ts_unix_ms":1797784845054}
+{"type":"reasoning_delta","data":"Let's ","ts_unix_ms":1797784846849}
+{"type":"reasoning_delta","data":"understand ","ts_unix_ms":1797784846870}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797784846989}
+{"type":"reasoning_delta","data":"task. I'm ","ts_unix_ms":1797784847009}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797784847028}
+{"type":"reasoning_delta","data":"Surgeon ","ts_unix_ms":1797784847048}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797784847068}
+{"type":"reasoning_delta","data":"the Lazarus ","ts_unix_ms":1797784847087}
+{"type":"reasoning_delta","data":"Night ","ts_unix_ms":1797784847126}
+{"type":"reasoning_delta","data":"Crew. ","ts_unix_ms":1797784847146}
+{"type":"reasoning_delta","data":"Job J02: ","ts_unix_ms":1797784847164}
+{"type":"reasoning_delta","data":"update tape ","ts_unix_ms":1797784847184}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797784847203}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797784847223}
+{"type":"reasoning_delta","data":"latest ","ts_unix_ms":1797784847242}
+{"type":"reasoning_delta","data":"version. ","ts_unix_ms":1797784847261}
+{"type":"reasoning_delta","data":"Completion condition: ","ts_unix_ms":1797784847281}
+{"type":"reasoning_delta","data":"`npm outdated` ","ts_unix_ms":1797784847300}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797784847319}
+{"type":"reasoning_delta","data":"longer ","ts_unix_ms":1797784847358}
+{"type":"reasoning_delta","data":"lists ","ts_unix_ms":1797784847378}
+{"type":"reasoning_delta","data":"tape.\n\n","ts_unix_ms":1797784847397}
+{"type":"reasoning_delta","data":"Steps:\n","ts_unix_ms":1797784847416}
+{"type":"reasoning_delta","data":"1. ","ts_unix_ms":1797784847437}
+{"type":"reasoning_delta","data":"Modify ","ts_unix_ms":1797784847561}
+{"type":"reasoning_delta","data":"package.json (and ","ts_unix_ms":1797784847683}
+{"type":"reasoning_delta","data":"package-lock.json ","ts_unix_ms":1797784847702}
+{"type":"reasoning_delta","data":"if it ","ts_unix_ms":1797784847722}
+{"type":"reasoning_delta","data":"exists) to ","ts_unix_ms":1797784847742}
+{"type":"reasoning_delta","data":"a version ","ts_unix_ms":1797784847761}
+{"type":"reasoning_delta","data":"that resolves ","ts_unix_ms":1797784847800}
+{"type":"reasoning_delta","data":"it\n2. ","ts_unix_ms":1797784847899}
+{"type":"reasoning_delta","data":"If ","ts_unix_ms":1797784847917}
+{"type":"reasoning_delta","data":"LAZARUS_PATIENT_INSTALL_COMMAND is ","ts_unix_ms":1797784847936}
+{"type":"reasoning_delta","data":"set, ","ts_unix_ms":1797784847956}
+{"type":"reasoning_delta","data":"install ","ts_unix_ms":1797784847976}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797784847995}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797784848014}
+{"type":"reasoning_delta","data":"(otherwise ","ts_unix_ms":1797784848034}
+{"type":"reasoning_delta","data":"npm install)\n","ts_unix_ms":1797784848053}
+{"type":"reasoning_delta","data":"3. Verify ","ts_unix_ms":1797784848073}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797784848092}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797784848117}
+{"type":"reasoning_delta","data":"completion ","ts_unix_ms":1797784848133}
+{"type":"reasoning_delta","data":"condition's ","ts_unix_ms":1797784848156}
+{"type":"reasoning_delta","data":"command ","ts_unix_ms":1797784848179}
+{"type":"reasoning_delta","data":"(npm ","ts_unix_ms":1797784848201}
+{"type":"reasoning_delta","data":"outdated)\n4. ","ts_unix_ms":1797784848224}
+{"type":"reasoning_delta","data":"Don't touch ","ts_unix_ms":1797784848246}
+{"type":"reasoning_delta","data":"source files ","ts_unix_ms":1797784848269}
+{"type":"reasoning_delta","data":"unless the ","ts_unix_ms":1797784848292}
+{"type":"reasoning_delta","data":"new ","ts_unix_ms":1797784848314}
+{"type":"reasoning_delta","data":"version ","ts_unix_ms":1797784848337}
+{"type":"reasoning_delta","data":"breaks tests\n","ts_unix_ms":1797784848359}
+{"type":"reasoning_delta","data":"5. ","ts_unix_ms":1797784848381}
+{"type":"reasoning_delta","data":"Install at ","ts_unix_ms":1797784848401}
+{"type":"reasoning_delta","data":"most 2 ","ts_unix_ms":1797784848439}
+{"type":"reasoning_delta","data":"times\n6. ","ts_unix_ms":1797784848459}
+{"type":"reasoning_delta","data":"Run npm ","ts_unix_ms":1797784848478}
+{"type":"reasoning_delta","data":"audit once ","ts_unix_ms":1797784848497}
+{"type":"reasoning_delta","data":"at the ","ts_unix_ms":1797784848516}
+{"type":"reasoning_delta","data":"end ","ts_unix_ms":1797784848555}
+{"type":"reasoning_delta","data":"to confirm\n","ts_unix_ms":1797784848575}
+{"type":"reasoning_delta","data":"7. Don't ","ts_unix_ms":1797784848594}
+{"type":"reasoning_delta","data":"run ","ts_unix_ms":1797784848613}
+{"type":"reasoning_delta","data":"the entire ","ts_unix_ms":1797784848633}
+{"type":"reasoning_delta","data":"test ","ts_unix_ms":1797784848652}
+{"type":"reasoning_delta","data":"suite. ","ts_unix_ms":1797784848671}
+{"type":"reasoning_delta","data":"If necessary, ","ts_unix_ms":1797784848709}
+{"type":"reasoning_delta","data":"run 1-2 ","ts_unix_ms":1797784848729}
+{"type":"reasoning_delta","data":"test files ","ts_unix_ms":1797784848748}
+{"type":"reasoning_delta","data":"covering ","ts_unix_ms":1797784848767}
+{"type":"reasoning_delta","data":"what ","ts_unix_ms":1797784848787}
+{"type":"reasoning_delta","data":"was changed\n","ts_unix_ms":1797784848806}
+{"type":"reasoning_delta","data":"8. Work ","ts_unix_ms":1797784848827}
+{"type":"reasoning_delta","data":"only ","ts_unix_ms":1797784848865}
+{"type":"reasoning_delta","data":"in this ","ts_unix_ms":1797784848981}
+{"type":"reasoning_delta","data":"worktree, ","ts_unix_ms":1797784849019}
+{"type":"reasoning_delta","data":"don't commit\n","ts_unix_ms":1797784849039}
+{"type":"reasoning_delta","data":"9. Don't ","ts_unix_ms":1797784849057}
+{"type":"reasoning_delta","data":"create files ","ts_unix_ms":1797784849079}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797784849119}
+{"type":"reasoning_delta","data":"the repo ","ts_unix_ms":1797784849141}
+{"type":"reasoning_delta","data":"root, ","ts_unix_ms":1797784849156}
+{"type":"reasoning_delta","data":"don't ","ts_unix_ms":1797784849176}
+{"type":"reasoning_delta","data":"commit ","ts_unix_ms":1797784849216}
+{"type":"reasoning_delta","data":"node_modules ","ts_unix_ms":1797784849371}
+{"type":"reasoning_delta","data":"etc.\n\n","ts_unix_ms":1797784849524}
+{"type":"reasoning_delta","data":"Wait — ","ts_unix_ms":1797784849676}
+{"type":"reasoning_delta","data":"\"don't create ","ts_unix_ms":1797784849845}
+{"type":"reasoning_delta","data":"files ","ts_unix_ms":1797784849985}
+{"type":"reasoning_delta","data":"in the ","ts_unix_ms":1797784850143}
+{"type":"reasoning_delta","data":"repo ","ts_unix_ms":1797784850338}
+{"type":"reasoning_delta","data":"root\" — ","ts_unix_ms":1797784850493}
+{"type":"reasoning_delta","data":"node_modules will ","ts_unix_ms":1797784850653}
+{"type":"reasoning_delta","data":"be ","ts_unix_ms":1797784850811}
+{"type":"reasoning_delta","data":"created ","ts_unix_ms":1797784850968}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797784851126}
+{"type":"reasoning_delta","data":"npm install. ","ts_unix_ms":1797784851286}
+{"type":"reasoning_delta","data":"That's ","ts_unix_ms":1797784851445}
+{"type":"reasoning_delta","data":"fine. ","ts_unix_ms":1797784851607}
+{"type":"reasoning_delta","data":"It ","ts_unix_ms":1797784851770}
+{"type":"reasoning_delta","data":"means I ","ts_unix_ms":1797784851943}
+{"type":"reasoning_delta","data":"shouldn't ","ts_unix_ms":1797784852109}
+{"type":"reasoning_delta","data":"manually ","ts_unix_ms":1797784852275}
+{"type":"reasoning_delta","data":"create files. ","ts_unix_ms":1797784852606}
+{"type":"reasoning_delta","data":"Also \"don't ","ts_unix_ms":1797784852942}
+{"type":"reasoning_delta","data":"commit ","ts_unix_ms":1797784853114}
+{"type":"reasoning_delta","data":"node_modules\" — ","ts_unix_ms":1797784853319}
+{"type":"reasoning_delta","data":"but I'm ","ts_unix_ms":1797784853487}
+{"type":"reasoning_delta","data":"not ","ts_unix_ms":1797784853645}
+{"type":"reasoning_delta","data":"committing at ","ts_unix_ms":1797784853798}
+{"type":"reasoning_delta","data":"all ","ts_unix_ms":1797784853820}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797784853839}
+{"type":"reasoning_delta","data":"the first ","ts_unix_ms":1797784853858}
+{"type":"reasoning_delta","data":"place.\n\nFirst ","ts_unix_ms":1797784853879}
+{"type":"reasoning_delta","data":"let ","ts_unix_ms":1797784853899}
+{"type":"reasoning_delta","data":"me ","ts_unix_ms":1797784853917}
+{"type":"reasoning_delta","data":"check package.json ","ts_unix_ms":1797784853938}
+{"type":"reasoning_delta","data":"to see ","ts_unix_ms":1797784853957}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797784853976}
+{"type":"reasoning_delta","data":"current ","ts_unix_ms":1797784853997}
+{"type":"reasoning_delta","data":"tape ","ts_unix_ms":1797784854016}
+{"type":"reasoning_delta","data":"version.\n\nFirst ","ts_unix_ms":1797784854036}
+{"type":"reasoning_delta","data":"let's look ","ts_unix_ms":1797784854056}
+{"type":"reasoning_delta","data":"at ","ts_unix_ms":1797784854094}
+{"type":"reasoning_delta","data":"the current ","ts_unix_ms":1797784854115}
+{"type":"reasoning_delta","data":"state:\n","ts_unix_ms":1797784854135}
+{"type":"reasoning_delta","data":"1. Read ","ts_unix_ms":1797784854175}
+{"type":"reasoning_delta","data":"package.json\n","ts_unix_ms":1797784854195}
+{"type":"reasoning_delta","data":"2. ","ts_unix_ms":1797784854215}
+{"type":"reasoning_delta","data":"Check ","ts_unix_ms":1797784854235}
+{"type":"reasoning_delta","data":"if ","ts_unix_ms":1797784854256}
+{"type":"reasoning_delta","data":"package-lock.json exists\n","ts_unix_ms":1797784854279}
+{"type":"reasoning_delta","data":"3. Check ","ts_unix_ms":1797784854392}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797784854412}
+{"type":"reasoning_delta","data":"LAZARUS_PATIENT_INSTALL_COMMAND ","ts_unix_ms":1797784854432}
+{"type":"reasoning_delta","data":"environment variable\n","ts_unix_ms":1797784854458}
+{"type":"reasoning_delta","data":"4. Check ","ts_unix_ms":1797784854479}
+{"type":"reasoning_delta","data":"the latest ","ts_unix_ms":1797784854508}
+{"type":"reasoning_delta","data":"version ","ts_unix_ms":1797784854529}
+{"type":"reasoning_delta","data":"of tape ","ts_unix_ms":1797784854552}
+{"type":"reasoning_delta","data":"(npm ","ts_unix_ms":1797784854576}
+{"type":"reasoning_delta","data":"view tape ","ts_unix_ms":1797784854624}
