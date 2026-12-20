@@ -137,6 +137,20 @@ jobs:
           git config --global user.name "Lazarus night crew"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+      # Omega encrypts its saved state with a key. A fresh runner makes a new random key, so a later leg
+      # could not read the state. Derive one key per night from an existing secret instead; it is masked
+      # and never written to a file or a log.
+      - name: Derive the night's state key
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          t=$(printf '%s' "$SONAR_TOKEN" | tr -d '[:space:]')
+          if [ -z "$t" ]; then echo "no SONAR_TOKEN, so Omega keeps its own random key"; exit 0; fi
+          k=$(printf '%s' "lazarus-omega-store:$LAZARUS_RUN_ID" | openssl dgst -sha256 -hmac "$t" -binary | base64)
+          echo "::add-mask::$k"
+          echo "OMEGA_STORE_KEY=$k" >> "$GITHUB_ENV"
+          echo "state key ready for $LAZARUS_RUN_ID"
+
       - name: Restore the previous leg
         if: inputs.prev_run != ''
         uses: actions/download-artifact@v4
