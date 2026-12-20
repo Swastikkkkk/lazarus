@@ -1,0 +1,10 @@
+Investigation complete. Evidence trail:
+
+- **`lib/helpers.js:31`** — `crypto.createHash('md5')` inside the exported `md5` helper; it is the only weak-hash use in the file (66 lines, single `createHash`).
+- **Sole consumer** — `lib/auth.js:7` (`var md5 = helpers.md5`), used only in `Auth.prototype.digest`, the HTTP Digest access authentication implementation. The code itself cites the standard ("RFC 2617: handle both MD5 and MD5-sess algorithms", link to rfc2617#section-3), and computes HA1/HA2/response exactly as the protocol defines: `MD5(user:realm:pass)`, optional `MD5-sess` re-hash, `MD5(method:uri)`, `MD5(HA1:nonce[:nc:cnonce:qop]:HA2)`.
+- **Why the algorithm can't change** — the server's `Digest` challenge dictates the algorithm (default MD5 per RFC 2617; MD5/MD5-sess are the protocol's baseline algorithms, carried into RFC 7616). The client must emit the exact MD5-derived `response` or the server rejects the `Authorization` header. Swapping in a stronger hash would change the computed value for every digest-authenticated request, break interop with default-algorithm servers, and invalidate the expected header values in the existing `tests/test-digest-auth.js`.
+- **No alternative fix exists within the rules** — the only code change that silences `javascript:S4790` is an algorithm swap (forbidden above and by "do not change what the code does for any input"); suppression comments (`NOSONAR`/eslint-disable) are explicitly banned; indirection or relocation would only hide the finding, not fix it.
+
+The job's own resolution rule applies verbatim here, and the previous attempt's failure was ending without this documented decision rather than a missing edit — any edit would violate the job's protocol-preservation and behavior-preservation constraints. The worktree is left clean (no files changed, nothing to test or lint) for the Verifier.
+
+no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication (RFC 2617/7616, MD5/MD5-sess algorithms used by `Auth.prototype.digest` in lib/auth.js)

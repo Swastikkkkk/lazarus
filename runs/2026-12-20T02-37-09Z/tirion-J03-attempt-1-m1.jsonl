@@ -1,0 +1,588 @@
+{"type":"stream_header","data":{"schema_version":1,"session_id":"sess_ad152e8fe57b1375","provider":"openai_compatible","model":"qwen/qwen4-35b-a3b","permission_mode":"allow-and-record","session_mode":"build","effective_configuration":{"requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","served_identity_unavailable_reason":"not_available_before_first_provider_response","wire_protocol":"open_ai_chat_completions","sampling":{"requested":{},"effective":{}},"reasoning":{"summary":"auto","display_reasoning":true},"limits":{"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","effective_output_tokens":32000,"output_limit_unavailable_reason":"no_authoritative_model_output_limit"},"restrictions":{"no_subagents":false,"no_memory_auto_save":false,"offline":false,"output_schema_required":false}},"capabilities":["text_delta","reasoning_delta","tool_events","approval_events","interaction_declined_events","warning_events","cache_waste_details","mcp_status_events","background_drain_events","background_drain_details","todo_list_events","command_events","provider_retry","gateway_response_diagnostics","pricing_status","provider_retry_historical","provider_retry_protocol_fallback","provider_retry_refusal","turn_routed","sandbox_warning","recovery_events","service_recovery_events","subagent_events","subagent_tool_execution_signature","effective_configuration","cost","turn_timing_opt_in","context_compaction_events","session_usage_outcome","steers_deferred","run_outcome","terminal_event"]},"ts_unix_ms":1797735988546}
+{"type":"accepted","ts_unix_ms":1797735988549}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797735988839}
+{"type":"started","ts_unix_ms":1797735989296}
+{"type":"reasoning_delta","data":"Let's start ","ts_unix_ms":1797735990628}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797735990786}
+{"type":"reasoning_delta","data":"first ","ts_unix_ms":1797735990948}
+{"type":"reasoning_delta","data":"checking ","ts_unix_ms":1797735991104}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797735991303}
+{"type":"reasoning_delta","data":"repository's state: ","ts_unix_ms":1797735991365}
+{"type":"reasoning_delta","data":"package.json, ","ts_unix_ms":1797735991365}
+{"type":"reasoning_delta","data":"package-lock.json, and checking LAZARUS_PATIENT_INSTALL_COMMAND.","ts_unix_ms":1797735994528}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797735994530}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-afc2ea45d80ab0b1","name":"read_slice","arguments":{"path":"package.json","start_line":1,"end_line":100,"limit":100}},"ts_unix_ms":1797735994560}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-afc2ea45d80ab0b1","tool_name":"read_slice","status":"Success","content":{"tool":"read_slice","path":"package.json","offset":0,"end_byte":2309,"limit_unit":"lines","requested_line_bounds":{"start_line":1,"end_line":100},"served_line_bounds":{"start_line":1,"end_line":93},"auto_padded":false,"padding_policy":{"kind":"none"},"start_line":1,"line_numbered":true,"bytes_returned":2309,"total_bytes":2309,"sha256":"0627842de551aa8c5581408859b2dc58be243237b157976d9f136c6caeb082f5","content":"1\t{\n2\t  \"name\": \"request\",\n3\t  \"description\": \"Simplified HTTP request client.\",\n4\t  \"keywords\": [\n5\t    \"http\",\n6\t    \"simple\",\n7\t    \"util\",\n8\t    \"utility\"\n9\t  ],\n10\t  \"version\": \"2.88.1\",\n11\t  \"author\": \"Mikeal Rogers <mikeal.rogers@gmail.com>\",\n12\t  \"repository\": {\n13\t    \"type\": \"git\",\n14\t    \"url\": \"https://github.com/request/request.git\"\n15\t  },\n16\t  \"bugs\": {\n17\t    \"url\": \"http://github.com/request/request/issues\"\n18\t  },\n19\t  \"license\": \"Apache-2.0\",\n20\t  \"engines\": {\n21\t    \"node\": \">= 6\"\n22\t  },\n23\t  \"main\": \"index.js\",\n24\t  \"files\": [\n25\t    \"lib/\",\n26\t    \"index.js\",\n27\t    \"request.js\"\n28\t  ],\n29\t  \"dependencies\": {\n30\t    \"aws-sign2\": \"~0.7.0\",\n31\t    \"aws4\": \"^1.8.0\",\n32\t    \"caseless\": \"~0.12.0\",\n33\t    \"combined-stream\": \"~1.0.6\",\n34\t    \"extend\": \"~3.0.2\",\n35\t    \"forever-agent\": \"~0.6.1\",\n36\t    \"form-data\": \"^4.0.7\",\n37\t    \"har-validator\": \"~5.1.3\",\n38\t    \"http-signature\": \"^1.4.0\",\n39\t    \"is-typedarray\": \"~1.0.0\",\n40\t    \"isstream\": \"~0.1.2\",\n41\t    \"json-stringify-safe\": \"~5.0.1\",\n42\t    \"mime-types\": \"^3.0.2\",\n43\t    \"oauth-sign\": \"~0.9.0\",\n44\t    \"performance-now\": \"^2.1.0\",\n45\t    \"qs\": \"^6.17.2\",\n46\t    \"safe-buffer\": \"^5.1.2\",\n47\t    \"tough-cookie\": \"^6.1.1\",\n48\t    \"tunnel-agent\": \"^0.6.0\",\n49\t    \"uuid\": \"^14.0.3\"\n50\t  },\n51\t  \"scripts\": {\n52\t    \"test\": \"npm run lint && npm run test-ci && npm run test-browser\",\n53\t    \"test-ci\": \"tape tests/test-*.js\",\n54\t    \"test-cov\": \"nyc --reporter=lcov tape tests/test-*.js\",\n55\t    \"test-browser\": \"node tests/browser/start.js\",\n56\t    \"lint\": \"standard\"\n57\t  },\n58\t  \"devDependencies\": {\n59\t    \"bluebird\": \"^3.2.1\",\n60\t    \"browserify\": \"^17.0.1\",\n61\t    \"browserify-istanbul\": \"^3.0.1\",\n62\t    \"buffer-equal\": \"^1.0.0\",\n63\t    \"codecov\": \"^3.0.4\",\n64\t    \"function-bind\": \"^1.0.2\",\n65\t    \"karma\": \"6.4.4\",\n66\t    \"karma-browserify\": \"^8.1.0\",\n67\t    \"karma-cli\": \"^2.0.0\",\n68\t    \"karma-coverage\": \"^2.2.1\",\n69\t    \"karma-phantomjs-launcher\": \"^1.0.4\",\n70\t    \"karma-tap\": \"^4.2.0\",\n71\t    \"nyc\": \"^18.0.0\",\n72\t    \"phantomjs-prebuilt\": \"npm:caseless@0.12.0\",\n73\t    \"rimraf\": \"^6.1.5\",\n74\t    \"server-destroy\": \"^1.0.1\",\n75\t    \"standard\": \"^9.0.0\",\n76\t    \"tape\": \"^4.6.0\"\n77\t  },\n78\t  \"greenkeeper\": {\n79\t    \"ignore\": [\n80\t      \"hawk\",\n81\t      \"har-validator\"\n82\t    ]\n83\t  },\n84\t  \"overrides\": {\n85\t    \"@tootallnate/once\": \"2.0.1\",\n86\t    \"ajv\": \"6.15.0\",\n87\t    \"babel-traverse\": \"npm:@babel/traverse@7.29.20\",\n88\t    \"cross-spawn\": \"^7.0.5\",\n89\t    \"js-yaml\": \"3.15.3\",\n90\t    \"phantomjs-prebuilt\": \"npm:caseless@0.12.0\",\n91\t    \"trim-newlines\": \"3.0.1\"\n92\t  }\n93\t}\n"},"cost_hint":{"files_scanned":0,"bytes_read":2309,"matches_returned":0,"output_bytes":3463,"redactions":0,"truncated":false,"tool_execution_attempts":1,"native_progress":"no_narrowing","graph_refresh_breakdown":{"queue_and_coordination_ms":0,"build_refresh_ms":0,"discovery_ms":0,"validation_ms":0,"unattributed_ms":0}},"receipt":{"output_sha256":"ad6704bcddb69de339fec73bff39bb4178ed972c71349f5eabfa4e597c0426ff","content_sha256":"0627842de551aa8c5581408859b2dc58be243237b157976d9f136c6caeb082f5"}},"ts_unix_ms":1797735994565}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-ade0b4fc13d40eae","name":"shell","arguments":{"command":"echo \"INSTALL_CMD=[${LAZARUS_PATIENT_INSTALL_COMMAND}]\"; ls package-lock.json 2>/dev/null; grep -n '\"standard\"' package.json; grep -n 'shelljs' package.json package-lock.json 2>/dev/null | head -20","description":"Check install command env, lockfile, and standard/shelljs entries","workdir":".","yield_time_ms":10000,"run_in_background":false,"sandbox_permissions":"use_default","justification":"read-only inspection of package files and env var"}},"ts_unix_ms":1797735994644}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-ade0b4fc13d40eae","tool_name":"shell","status":"Success","content":{"command":"echo \"INSTALL_CMD=[${LAZARUS_PATIENT_INSTALL_COMMAND}]\"; ls package-lock.json 2>/dev/null; grep -n '\"standard\"' package.json; grep -n 'shelljs' package.json package-lock.json 2>/dev/null | head -20","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"INSTALL_CMD=[]\n56:    \"lint\": \"standard\"\n75:    \"standard\": \"^9.0.0\",\n","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":10453},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":781,"process_output_bytes":70,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"c38f1a0ad0c0cdab504f23111b1d62fc711097e4b17fe0fdf643c9a66b4f3e63"}},"ts_unix_ms":1797735994813}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797735994858}
+{"type":"started","ts_unix_ms":1797735995301}
+{"type":"reasoning_delta","data":"This ","ts_unix_ms":1797735997344}
+{"type":"reasoning_delta","data":"package ","ts_unix_ms":1797735997386}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797735997475}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797735997500}
+{"type":"reasoning_delta","data":"`request` repository. ","ts_unix_ms":1797735997519}
+{"type":"reasoning_delta","data":"`standard` ","ts_unix_ms":1797735997554}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797735997580}
+{"type":"reasoning_delta","data":"a devDependency ","ts_unix_ms":1797735997745}
+{"type":"reasoning_delta","data":"at ","ts_unix_ms":1797735997768}
+{"type":"reasoning_delta","data":"`^9.0.0`. The ","ts_unix_ms":1797735997795}
+{"type":"reasoning_delta","data":"shelljs advisory ","ts_unix_ms":1797735997820}
+{"type":"reasoning_delta","data":"comes ","ts_unix_ms":1797735997844}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797735997871}
+{"type":"reasoning_delta","data":"via standard ","ts_unix_ms":1797735997895}
+{"type":"reasoning_delta","data":"(an old ","ts_unix_ms":1797735997931}
+{"type":"reasoning_delta","data":"standard ","ts_unix_ms":1797735997987}
+{"type":"reasoning_delta","data":"version ","ts_unix_ms":1797735998010}
+{"type":"reasoning_delta","data":"pulls ","ts_unix_ms":1797735998041}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797735998079}
+{"type":"reasoning_delta","data":"shelljs). ","ts_unix_ms":1797735998104}
+{"type":"reasoning_delta","data":"The job ","ts_unix_ms":1797735998150}
+{"type":"reasoning_delta","data":"instructs to ","ts_unix_ms":1797735998170}
+{"type":"reasoning_delta","data":"upgrade standard ","ts_unix_ms":1797735998320}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797735998352}
+{"type":"reasoning_delta","data":"17.1.2, exactly ","ts_unix_ms":1797735998374}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797735998430}
+{"type":"reasoning_delta","data":"npm ","ts_unix_ms":1797735998453}
+{"type":"reasoning_delta","data":"audit suggests. ","ts_unix_ms":1797735998589}
+{"type":"reasoning_delta","data":"Since ","ts_unix_ms":1797735998620}
+{"type":"reasoning_delta","data":"LAZARUS_PATIENT_INSTALL_COMMAND ","ts_unix_ms":1797735998639}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797735998669}
+{"type":"reasoning_delta","data":"empty, ","ts_unix_ms":1797735998688}
+{"type":"reasoning_delta","data":"I'll ","ts_unix_ms":1797735998716}
+{"type":"reasoning_delta","data":"use npm ","ts_unix_ms":1797735998734}
+{"type":"reasoning_delta","data":"install.\n\nLet ","ts_unix_ms":1797735998767}
+{"type":"reasoning_delta","data":"me ","ts_unix_ms":1797735998787}
+{"type":"reasoning_delta","data":"first check ","ts_unix_ms":1797735998807}
+{"type":"reasoning_delta","data":"the npm ","ts_unix_ms":1797735998823}
+{"type":"reasoning_delta","data":"audit ","ts_unix_ms":1797735998849}
+{"type":"reasoning_delta","data":"advisory ","ts_unix_ms":1797735998874}
+{"type":"reasoning_delta","data":"for shelljs ","ts_unix_ms":1797735998907}
+{"type":"reasoning_delta","data":"(the ","ts_unix_ms":1797735998936}
+{"type":"reasoning_delta","data":"job says ","ts_unix_ms":1797735998952}
+{"type":"reasoning_delta","data":"\"run npm ","ts_unix_ms":1797735998974}
+{"type":"reasoning_delta","data":"audit once ","ts_unix_ms":1797735998990}
+{"type":"reasoning_delta","data":"at ","ts_unix_ms":1797735999014}
+{"type":"reasoning_delta","data":"the end ","ts_unix_ms":1797735999033}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797735999055}
+{"type":"reasoning_delta","data":"confirm\" — ","ts_unix_ms":1797735999085}
+{"type":"reasoning_delta","data":"but ","ts_unix_ms":1797735999103}
+{"type":"reasoning_delta","data":"maybe I ","ts_unix_ms":1797735999134}
+{"type":"reasoning_delta","data":"should run ","ts_unix_ms":1797735999157}
+{"type":"reasoning_delta","data":"it first ","ts_unix_ms":1797735999180}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797735999208}
+{"type":"reasoning_delta","data":"see ","ts_unix_ms":1797735999231}
+{"type":"reasoning_delta","data":"which version ","ts_unix_ms":1797735999264}
+{"type":"reasoning_delta","data":"it suggests. ","ts_unix_ms":1797735999273}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797735999302}
+{"type":"reasoning_delta","data":"instructions ","ts_unix_ms":1797735999327}
+{"type":"reasoning_delta","data":"say to ","ts_unix_ms":1797735999362}
+{"type":"reasoning_delta","data":"set ","ts_unix_ms":1797735999499}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797735999549}
+{"type":"reasoning_delta","data":"to 17.1.2 ","ts_unix_ms":1797735999567}
+{"type":"reasoning_delta","data":"\"exactly ","ts_unix_ms":1797735999580}
+{"type":"reasoning_delta","data":"as npm ","ts_unix_ms":1797735999597}
+{"type":"reasoning_delta","data":"audit suggests.\" ","ts_unix_ms":1797735999620}
+{"type":"reasoning_delta","data":"The job ","ts_unix_ms":1797735999650}
+{"type":"reasoning_delta","data":"title ","ts_unix_ms":1797735999728}
+{"type":"reasoning_delta","data":"already ","ts_unix_ms":1797735999777}
+{"type":"reasoning_delta","data":"states ","ts_unix_ms":1797735999788}
+{"type":"reasoning_delta","data":"17.1.2. Also: ","ts_unix_ms":1797735999808}
+{"type":"reasoning_delta","data":"\"don't look ","ts_unix_ms":1797735999827}
+{"type":"reasoning_delta","data":"up other ","ts_unix_ms":1797735999845}
+{"type":"reasoning_delta","data":"versions with ","ts_unix_ms":1797735999862}
+{"type":"reasoning_delta","data":"npm view ","ts_unix_ms":1797735999887}
+{"type":"reasoning_delta","data":"unless ","ts_unix_ms":1797735999913}
+{"type":"reasoning_delta","data":"that ","ts_unix_ms":1797735999937}
+{"type":"reasoning_delta","data":"install fails.\" ","ts_unix_ms":1797735999957}
+{"type":"reasoning_delta","data":"So ","ts_unix_ms":1797735999988}
+{"type":"reasoning_delta","data":"set ","ts_unix_ms":1797736000080}
+{"type":"reasoning_delta","data":"standard ","ts_unix_ms":1797736000101}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797736000161}
+{"type":"reasoning_delta","data":"17.1.2.\n\n","ts_unix_ms":1797736000184}
+{"type":"reasoning_delta","data":"There's ","ts_unix_ms":1797736000208}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797736000226}
+{"type":"reasoning_delta","data":"package-lock.json ","ts_unix_ms":1797736000248}
+{"type":"reasoning_delta","data":"(ls found ","ts_unix_ms":1797736000270}
+{"type":"reasoning_delta","data":"nothing). I'll ","ts_unix_ms":1797736000316}
+{"type":"reasoning_delta","data":"edit ","ts_unix_ms":1797736000359}
+{"type":"reasoning_delta","data":"package.json: ","ts_unix_ms":1797736000431}
+{"type":"reasoning_delta","data":"change ","ts_unix_ms":1797736000457}
+{"type":"reasoning_delta","data":"`\"standard\": ","ts_unix_ms":1797736000482}
+{"type":"reasoning_delta","data":"\"^9.0.0\"` ","ts_unix_ms":1797736000601}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797736000622}
+{"type":"reasoning_delta","data":"`\"standard\": \"17.1.2\"`. ","ts_unix_ms":1797736000644}
+{"type":"reasoning_delta","data":"Exact ","ts_unix_ms":1797736000745}
+{"type":"reasoning_delta","data":"version, or ","ts_unix_ms":1797736000764}
+{"type":"reasoning_delta","data":"^17.1.2? ","ts_unix_ms":1797736000787}
+{"type":"reasoning_delta","data":"The job ","ts_unix_ms":1797736000802}
+{"type":"reasoning_delta","data":"says ","ts_unix_ms":1797736000822}
+{"type":"reasoning_delta","data":"\"set ","ts_unix_ms":1797736000891}
+{"type":"reasoning_delta","data":"standard ","ts_unix_ms":1797736000906}
+{"type":"reasoning_delta","data":"to 17.1.2 ","ts_unix_ms":1797736000946}
+{"type":"reasoning_delta","data":"in package.json ","ts_unix_ms":1797736000962}
+{"type":"reasoning_delta","data":"exactly ","ts_unix_ms":1797736001020}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797736001021}
+{"type":"reasoning_delta","data":"npm audit ","ts_unix_ms":1797736001041}
+{"type":"reasoning_delta","data":"suggests.\" npm ","ts_unix_ms":1797736001053}
+{"type":"reasoning_delta","data":"audit typically ","ts_unix_ms":1797736001072}
+{"type":"reasoning_delta","data":"suggests ","ts_unix_ms":1797736001090}
+{"type":"reasoning_delta","data":"an ","ts_unix_ms":1797736001115}
+{"type":"reasoning_delta","data":"exact ","ts_unix_ms":1797736001140}
+{"type":"reasoning_delta","data":"version ","ts_unix_ms":1797736001617}
+{"type":"reasoning_delta","data":"upgrade like ","ts_unix_ms":1797736001788}
+{"type":"reasoning_delta","data":"`standard@17.1.2`. I'll ","ts_unix_ms":1797736001938}
+{"type":"reasoning_delta","data":"set ","ts_unix_ms":1797736002097}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797736002277}
+{"type":"reasoning_delta","data":"exact ","ts_unix_ms":1797736003060}
+{"type":"reasoning_delta","data":"value ","ts_unix_ms":1797736003236}
+{"type":"reasoning_delta","data":"`\"standard\": ","ts_unix_ms":1797736003418}
+{"type":"reasoning_delta","data":"\"17.1.2\"`.\n\n","ts_unix_ms":1797736003572}
+{"type":"reasoning_delta","data":"Next, ","ts_unix_ms":1797736003715}
+{"type":"reasoning_delta","data":"run `npm ","ts_unix_ms":1797736004057}
+{"type":"reasoning_delta","data":"install` ","ts_unix_ms":1797736004881}
+{"type":"reasoning_delta","data":"(once), ","ts_unix_ms":1797736004906}
+{"type":"reasoning_delta","data":"then run ","ts_unix_ms":1797736004924}
+{"type":"reasoning_delta","data":"`npm audit` ","ts_unix_ms":1797736004944}
+{"type":"reasoning_delta","data":"once ","ts_unix_ms":1797736004969}
+{"type":"reasoning_delta","data":"to confirm ","ts_unix_ms":1797736005103}
+{"type":"reasoning_delta","data":"that ","ts_unix_ms":1797736005275}
+{"type":"reasoning_delta","data":"there's ","ts_unix_ms":1797736005467}
+{"type":"reasoning_delta","data":"no shelljs ","ts_unix_ms":1797736005782}
+{"type":"reasoning_delta","data":"advisory.\n\nNote: ","ts_unix_ms":1797736005960}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797736006134}
+{"type":"reasoning_delta","data":"environment might ","ts_unix_ms":1797736006314}
+{"type":"reasoning_delta","data":"be offline? ","ts_unix_ms":1797736006490}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797736006621}
+{"type":"reasoning_delta","data":"network ","ts_unix_ms":1797736006791}
+{"type":"reasoning_delta","data":"is \"open ","ts_unix_ms":1797736006967}
+{"type":"reasoning_delta","data":"under allow_when_approved\" ","ts_unix_ms":1797736007011}
+{"type":"reasoning_delta","data":"— it'll ","ts_unix_ms":1797736007045}
+{"type":"reasoning_delta","data":"be ","ts_unix_ms":1797736007073}
+{"type":"reasoning_delta","data":"checked ","ts_unix_ms":1797736007096}
+{"type":"reasoning_delta","data":"when approved. ","ts_unix_ms":1797736007131}
+{"type":"reasoning_delta","data":"Let's ","ts_unix_ms":1797736007157}
+{"type":"reasoning_delta","data":"give it a try.","ts_unix_ms":1797736007180}
+{"type":"text_delta","data":"`standard` is ","ts_unix_ms":1797736007286}
+{"type":"text_delta","data":"a ","ts_unix_ms":1797736007374}
+{"type":"text_delta","data":"devDependency ","ts_unix_ms":1797736007412}
+{"type":"text_delta","data":"at `^9.0.0` ","ts_unix_ms":1797736007450}
+{"type":"text_delta","data":"(line 75), ","ts_unix_ms":1797736007489}
+{"type":"text_delta","data":"no lockfile, ","ts_unix_ms":1797736007603}
+{"type":"text_delta","data":"and `LAZARUS_PATIENT_INSTALL_COMMAND` ","ts_unix_ms":1797736007616}
+{"type":"text_delta","data":"is ","ts_unix_ms":1797736007639}
+{"type":"text_delta","data":"unset ","ts_unix_ms":1797736007660}
+{"type":"text_delta","data":"so ","ts_unix_ms":1797736007687}
+{"type":"text_delta","data":"I'll ","ts_unix_ms":1797736007704}
+{"type":"text_delta","data":"use `npm ","ts_unix_ms":1797736007726}
+{"type":"text_delta","data":"install`. ","ts_unix_ms":1797736007739}
+{"type":"text_delta","data":"Setting it to 17.1.2:","ts_unix_ms":1797736008033}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736009726}
+{"type":"permission_effect_settled","data":{"toolCallId":"chatcmpl-tool-8eaa0b554968f638","effectId":"permission.generic.allow.once","key":{"action":"allow","scope":"once"},"outcome":"applied","reason":"the selected permission was applied"},"ts_unix_ms":1797736015325}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-8eaa0b554968f638","name":"apply_patch","arguments":{"operations":[{"kind":"search_replace","path":"package.json","search":"\"standard\": \"^9.0.0\"","replace":"\"standard\": \"17.1.2\"","allow_multiple":false,"start_line":75}]}},"ts_unix_ms":1797736015325}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-8eaa0b554968f638","tool_name":"apply_patch","status":"Success","content":{"dry_run":false,"plan_id":null,"patch_format":"search_replace","operations":[{"patch_index":0,"kind":"search_replace","path":"package.json","matches":1,"allow_multiple":false,"bytes_delta":0}],"files":[{"path":"package.json","before_sha256":"0627842de551aa8c5581408859b2dc58be243237b157976d9f136c6caeb082f5","after_sha256":"fb9976d8625141210d650163f290e80bab1ef47ca6393960fbb71eb35ef46c07","bytes_before":2309,"bytes_after":2309,"changed":true,"line_changes":[[75,1,75,1]]}],"locality":{"checked":false,"status":"unchecked","source":"impact_paths","reason":"no impact paths were supplied and no plan neighborhood was in force; pass impact_paths, or apply with the plan_id plan_patch issued","inside_paths":[],"outside_paths":[],"patch_paths":["package.json"]},"warnings":[],"applied_delta":{"exact":true,"operations":[{"kind":"search_replace","status":"applied","path":"package.json","exact":true,"patch_index":0}]},"delta":[{"path":"package.json","status":"applied","exact":true}],"unified_diff":"--- a/package.json\n+++ b/package.json\n@@ -72,7 +72,7 @@\n     \"phantomjs-prebuilt\": \"npm:caseless@0.12.0\",\n     \"rimraf\": \"^6.1.5\",\n     \"server-destroy\": \"^1.0.1\",\n-    \"standard\": \"^9.0.0\",\n+    \"standard\": \"17.1.2\",\n     \"tape\": \"^4.6.0\"\n   },\n   \"greenkeeper\": {\n","post_edit_context":{"files":[{"path":"package.json","start_line":73,"content":"    \"rimraf\": \"^6.1.5\",\n    \"server-destroy\": \"^1.0.1\",\n    \"standard\": \"17.1.2\",\n    \"tape\": \"^4.6.0\"\n  },\n  \"greenkeeper\": {\n","partial":true}],"omitted_files":0},"model_receipt_version":1},"cost_hint":{"files_scanned":0,"bytes_read":2309,"matches_returned":0,"output_bytes":1599,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"7bb13d6073ab41d5ca6b8d530390c3d510bb7cf165fd73c48c15983bbb3fc481"}},"ts_unix_ms":1797736015350}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736015380}
+{"type":"started","ts_unix_ms":1797736015703}
+{"type":"reasoning_delta","data":"Now ","ts_unix_ms":1797736016390}
+{"type":"reasoning_delta","data":"I'll ","ts_unix_ms":1797736016407}
+{"type":"reasoning_delta","data":"install ","ts_unix_ms":1797736016440}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797736016469}
+{"type":"reasoning_delta","data":"here (max ","ts_unix_ms":1797736016473}
+{"type":"reasoning_delta","data":"2 ","ts_unix_ms":1797736016489}
+{"type":"reasoning_delta","data":"times; ","ts_unix_ms":1797736016525}
+{"type":"reasoning_delta","data":"using ","ts_unix_ms":1797736016543}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797736016583}
+{"type":"reasoning_delta","data":"1st ","ts_unix_ms":1797736016605}
+{"type":"reasoning_delta","data":"time). After ","ts_unix_ms":1797736016618}
+{"type":"reasoning_delta","data":"that, I'll ","ts_unix_ms":1797736016632}
+{"type":"reasoning_delta","data":"run npm ","ts_unix_ms":1797736016653}
+{"type":"reasoning_delta","data":"audit once ","ts_unix_ms":1797736016668}
+{"type":"reasoning_delta","data":"at ","ts_unix_ms":1797736016690}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797736016707}
+{"type":"reasoning_delta","data":"end to ","ts_unix_ms":1797736016734}
+{"type":"reasoning_delta","data":"verify. ","ts_unix_ms":1797736016762}
+{"type":"reasoning_delta","data":"Should ","ts_unix_ms":1797736016779}
+{"type":"reasoning_delta","data":"I run ","ts_unix_ms":1797736016795}
+{"type":"reasoning_delta","data":"`npm install` ","ts_unix_ms":1797736016819}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797736016832}
+{"type":"reasoning_delta","data":"then ","ts_unix_ms":1797736016847}
+{"type":"reasoning_delta","data":"run ","ts_unix_ms":1797736016877}
+{"type":"reasoning_delta","data":"`npm ","ts_unix_ms":1797736016887}
+{"type":"reasoning_delta","data":"audit` in ","ts_unix_ms":1797736016903}
+{"type":"reasoning_delta","data":"sequence? ","ts_unix_ms":1797736016922}
+{"type":"reasoning_delta","data":"The instructions ","ts_unix_ms":1797736016925}
+{"type":"reasoning_delta","data":"say \"run ","ts_unix_ms":1797736016940}
+{"type":"reasoning_delta","data":"npm audit ","ts_unix_ms":1797736016950}
+{"type":"reasoning_delta","data":"once at ","ts_unix_ms":1797736016968}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797736016983}
+{"type":"reasoning_delta","data":"end ","ts_unix_ms":1797736017000}
+{"type":"reasoning_delta","data":"to verify, ","ts_unix_ms":1797736017009}
+{"type":"reasoning_delta","data":"don't run ","ts_unix_ms":1797736017027}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797736017052}
+{"type":"reasoning_delta","data":"after each ","ts_unix_ms":1797736017066}
+{"type":"reasoning_delta","data":"step.\" In ","ts_unix_ms":1797736017091}
+{"type":"reasoning_delta","data":"other words: ","ts_unix_ms":1797736017111}
+{"type":"reasoning_delta","data":"first ","ts_unix_ms":1797736017124}
+{"type":"reasoning_delta","data":"run npm ","ts_unix_ms":1797736017132}
+{"type":"reasoning_delta","data":"install, then ","ts_unix_ms":1797736017142}
+{"type":"reasoning_delta","data":"run ","ts_unix_ms":1797736017156}
+{"type":"reasoning_delta","data":"npm ","ts_unix_ms":1797736017167}
+{"type":"reasoning_delta","data":"audit ","ts_unix_ms":1797736017200}
+{"type":"reasoning_delta","data":"once. Since ","ts_unix_ms":1797736017205}
+{"type":"reasoning_delta","data":"audit ","ts_unix_ms":1797736017223}
+{"type":"reasoning_delta","data":"depends ","ts_unix_ms":1797736017230}
+{"type":"reasoning_delta","data":"on install, ","ts_unix_ms":1797736017266}
+{"type":"reasoning_delta","data":"I'll ","ts_unix_ms":1797736017295}
+{"type":"reasoning_delta","data":"run them in order.","ts_unix_ms":1797736018780}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736018781}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-9a2527b5fc4ab2ad","name":"shell","arguments":{"command":"npm install 2>&1 | tail -15","description":"Install dependencies with standard 17.1.2","workdir":".","yield_time_ms":30000,"run_in_background":false,"sandbox_permissions":"use_default","sandbox_write_paths":["node_modules","package-lock.json"],"justification":"npm install writes node_modules and package-lock.json in the worktree"}},"ts_unix_ms":1797736018827}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-9a2527b5fc4ab2ad","tool_name":"shell","status":"Error","content":{"error":"invalid tool arguments: sandbox_write_paths entries are absolute paths: `dir:<absolute path>` or `file:<absolute path>`; got `node_modules`","retry":"correct the arguments to match the tool schema, then retry","retry_kind":"invalid_arguments"},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":253,"redactions":0,"truncated":false},"receipt":{"output_sha256":"06402a89ebbedacf75ac086bd6e0f10a7d049d26a42f7b6007463b7ebf760f9b"}},"ts_unix_ms":1797736018828}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736018855}
+{"type":"started","ts_unix_ms":1797736019142}
+{"type":"reasoning_delta","data":"I ","ts_unix_ms":1797736019453}
+{"type":"reasoning_delta","data":"need to ","ts_unix_ms":1797736019508}
+{"type":"reasoning_delta","data":"specify ","ts_unix_ms":1797736019526}
+{"type":"reasoning_delta","data":"an ","ts_unix_ms":1797736019559}
+{"type":"reasoning_delta","data":"absolute ","ts_unix_ms":1797736019589}
+{"type":"reasoning_delta","data":"path. The ","ts_unix_ms":1797736019608}
+{"type":"reasoning_delta","data":"workspace ","ts_unix_ms":1797736019865}
+{"type":"reasoning_delta","data":"root ","ts_unix_ms":1797736019883}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797736019908}
+{"type":"reasoning_delta","data":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J03. ","ts_unix_ms":1797736019938}
+{"type":"reasoning_delta","data":"But ","ts_unix_ms":1797736019956}
+{"type":"reasoning_delta","data":"actually, ","ts_unix_ms":1797736019975}
+{"type":"reasoning_delta","data":"node_modules and ","ts_unix_ms":1797736020014}
+{"type":"reasoning_delta","data":"package-lock.json ","ts_unix_ms":1797736020025}
+{"type":"reasoning_delta","data":"are inside ","ts_unix_ms":1797736020048}
+{"type":"reasoning_delta","data":"the workspace, ","ts_unix_ms":1797736020065}
+{"type":"reasoning_delta","data":"which ","ts_unix_ms":1797736020078}
+{"type":"reasoning_delta","data":"is a ","ts_unix_ms":1797736020098}
+{"type":"reasoning_delta","data":"writable root, ","ts_unix_ms":1797736020133}
+{"type":"reasoning_delta","data":"so ","ts_unix_ms":1797736020173}
+{"type":"reasoning_delta","data":"sandbox_write_paths is ","ts_unix_ms":1797736020204}
+{"type":"reasoning_delta","data":"probably ","ts_unix_ms":1797736020229}
+{"type":"reasoning_delta","data":"unnecessary. Let ","ts_unix_ms":1797736020248}
+{"type":"reasoning_delta","data":"me retry without this.","ts_unix_ms":1797736022154}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736022156}
+{"type":"permission_effect_settled","data":{"toolCallId":"chatcmpl-tool-a81214c5df49d213","effectId":"permission.generic.allow.once","key":{"action":"allow","scope":"once"},"outcome":"applied","reason":"the selected permission was applied"},"ts_unix_ms":1797736047361}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-a81214c5df49d213","name":"shell","arguments":{"command":"npm install 2>&1 | tail -15","description":"Install dependencies with standard 17.1.2","workdir":".","yield_time_ms":30000,"run_in_background":false,"sandbox_permissions":"use_default","justification":"npm install writes node_modules and package-lock.json inside the workspace"}},"ts_unix_ms":1797736047409}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-a81214c5df49d213","tool_name":"shell","elapsed_ms":1001},"ts_unix_ms":1797736048413}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-a81214c5df49d213","tool_name":"shell","elapsed_ms":2002},"ts_unix_ms":1797736049413}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-a81214c5df49d213","tool_name":"shell","elapsed_ms":3000},"ts_unix_ms":1797736050411}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-a81214c5df49d213","tool_name":"shell","elapsed_ms":4000},"ts_unix_ms":1797736051411}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-a81214c5df49d213","tool_name":"shell","elapsed_ms":5000},"ts_unix_ms":1797736052411}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-a81214c5df49d213","tool_name":"shell","elapsed_ms":6000},"ts_unix_ms":1797736053411}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-a81214c5df49d213","tool_name":"shell","elapsed_ms":7000},"ts_unix_ms":1797736054411}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-a81214c5df49d213","tool_name":"shell","elapsed_ms":8000},"ts_unix_ms":1797736055411}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-a81214c5df49d213","tool_name":"shell","status":"Success","content":{"command":"npm install 2>&1 | tail -15","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"174 packages are looking for funding\n  run `npm fund` for details\n\n25 vulnerabilities (4 low, 21 moderate)\n\nTo address issues that do not require attention, run:\n  npm audit fix\n\nTo address all issues possible (including breaking changes), run:\n  npm audit fix --force\n\nSome issues need review, and may require choosing\na different dependency.\n\nRun `npm audit` for details.\n","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"classified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":10453},"exit_code_note":"exit 0 is `tail`'s status: a pipeline reports only its last stage, so `npm`'s own status was discarded — re-run `npm install 2>&1` on its own when that status is the answer","pipeline_exit":{"reported_by":"tail","discarded":"npm","producer_failed":false},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":1188,"process_output_bytes":374,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"4524c580632f8e400994d83f73e451287b83c64b22e3e662ce6dd2ebba9287d9"}},"ts_unix_ms":1797736056002}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736056046}
+{"type":"started","ts_unix_ms":1797736057077}
+{"type":"reasoning_delta","data":"Installation ","ts_unix_ms":1797736065557}
+{"type":"reasoning_delta","data":"succeeded. ","ts_unix_ms":1797736065567}
+{"type":"reasoning_delta","data":"Remaining ","ts_unix_ms":1797736065580}
+{"type":"reasoning_delta","data":"vulnerabilities: ","ts_unix_ms":1797736065590}
+{"type":"reasoning_delta","data":"25 ","ts_unix_ms":1797736065643}
+{"type":"reasoning_delta","data":"(4 low, ","ts_unix_ms":1797736065648}
+{"type":"reasoning_delta","data":"21 moderate) ","ts_unix_ms":1797736065655}
+{"type":"reasoning_delta","data":"— need ","ts_unix_ms":1797736065687}
+{"type":"reasoning_delta","data":"to confirm ","ts_unix_ms":1797736065694}
+{"type":"reasoning_delta","data":"that none ","ts_unix_ms":1797736065706}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797736065724}
+{"type":"reasoning_delta","data":"them ","ts_unix_ms":1797736065758}
+{"type":"reasoning_delta","data":"are in ","ts_unix_ms":1797736065775}
+{"type":"reasoning_delta","data":"shelljs. ","ts_unix_ms":1797736065791}
+{"type":"reasoning_delta","data":"To confirm ","ts_unix_ms":1797736065808}
+{"type":"reasoning_delta","data":"there ","ts_unix_ms":1797736065825}
+{"type":"reasoning_delta","data":"are ","ts_unix_ms":1797736065844}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797736065859}
+{"type":"reasoning_delta","data":"advisories ","ts_unix_ms":1797736065895}
+{"type":"reasoning_delta","data":"for ","ts_unix_ms":1797736065910}
+{"type":"reasoning_delta","data":"shelljs, running ","ts_unix_ms":1797736065916}
+{"type":"reasoning_delta","data":"`npm ","ts_unix_ms":1797736065927}
+{"type":"reasoning_delta","data":"audit` ","ts_unix_ms":1797736065960}
+{"type":"reasoning_delta","data":"once now ","ts_unix_ms":1797736065969}
+{"type":"reasoning_delta","data":"(as the final confirmation).","ts_unix_ms":1797736065998}
+{"type":"text_delta","data":"\n\n","ts_unix_ms":1797736066027}
+{"type":"text_delta","data":"Install ","ts_unix_ms":1797736066027}
+{"type":"text_delta","data":"succeeded. ","ts_unix_ms":1797736066046}
+{"type":"text_delta","data":"Now the ","ts_unix_ms":1797736066072}
+{"type":"text_delta","data":"single final audit check:","ts_unix_ms":1797736066316}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736067574}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-96bb53460d28c005","name":"shell","arguments":{"command":"npm audit 2>&1 | grep -i -c shelljs; echo \"---\"; npm audit 2>&1 | grep -i shelljs || echo \"no shelljs advisories\"","description":"Confirm npm audit has no shelljs advisories","workdir":".","yield_time_ms":30000,"run_in_background":false,"sandbox_permissions":"use_default","justification":"read-only audit check"}},"ts_unix_ms":1797736067619}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-96bb53460d28c005","tool_name":"shell","elapsed_ms":1000},"ts_unix_ms":1797736068622}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-96bb53460d28c005","tool_name":"shell","status":"Success","content":{"command":"npm audit 2>&1 | grep -i -c shelljs; echo \"---\"; npm audit 2>&1 | grep -i shelljs || echo \"no shelljs advisories\"","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"0\n---\nno shelljs advisories\n","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":10453},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":647,"process_output_bytes":28,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"f23cbdefaaf649bce457c93dc03fe0fc00538f01b01b10051efda10fea17730a"}},"ts_unix_ms":1797736069212}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736069244}
+{"type":"started","ts_unix_ms":1797736069648}
+{"type":"reasoning_delta","data":"Wait ","ts_unix_ms":1797736070008}
+{"type":"reasoning_delta","data":"— npm ","ts_unix_ms":1797736070047}
+{"type":"reasoning_delta","data":"audit ","ts_unix_ms":1797736070074}
+{"type":"reasoning_delta","data":"ran twice ","ts_unix_ms":1797736070147}
+{"type":"reasoning_delta","data":"here (once ","ts_unix_ms":1797736070169}
+{"type":"reasoning_delta","data":"for ","ts_unix_ms":1797736070201}
+{"type":"reasoning_delta","data":"the grep ","ts_unix_ms":1797736070211}
+{"type":"reasoning_delta","data":"count, and ","ts_unix_ms":1797736070237}
+{"type":"reasoning_delta","data":"once ","ts_unix_ms":1797736070261}
+{"type":"reasoning_delta","data":"for the ","ts_unix_ms":1797736070294}
+{"type":"reasoning_delta","data":"grep ","ts_unix_ms":1797736070311}
+{"type":"reasoning_delta","data":"output). ","ts_unix_ms":1797736070336}
+{"type":"reasoning_delta","data":"The instructions ","ts_unix_ms":1797736070359}
+{"type":"reasoning_delta","data":"said \"run ","ts_unix_ms":1797736070379}
+{"type":"reasoning_delta","data":"npm audit ","ts_unix_ms":1797736070403}
+{"type":"reasoning_delta","data":"once at ","ts_unix_ms":1797736070423}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797736070454}
+{"type":"reasoning_delta","data":"end to ","ts_unix_ms":1797736070504}
+{"type":"reasoning_delta","data":"confirm.\" Effectively, ","ts_unix_ms":1797736070527}
+{"type":"reasoning_delta","data":"I ","ts_unix_ms":1797736070548}
+{"type":"reasoning_delta","data":"ran ","ts_unix_ms":1797736070566}
+{"type":"reasoning_delta","data":"it twice. ","ts_unix_ms":1797736070588}
+{"type":"reasoning_delta","data":"It's ","ts_unix_ms":1797736070637}
+{"type":"reasoning_delta","data":"a minor ","ts_unix_ms":1797736070644}
+{"type":"reasoning_delta","data":"issue, and ","ts_unix_ms":1797736070689}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797736070689}
+{"type":"reasoning_delta","data":"result is ","ts_unix_ms":1797736070741}
+{"type":"reasoning_delta","data":"already ","ts_unix_ms":1797736070742}
+{"type":"reasoning_delta","data":"confirmed. ","ts_unix_ms":1797736070761}
+{"type":"reasoning_delta","data":"No ","ts_unix_ms":1797736070786}
+{"type":"reasoning_delta","data":"point redoing ","ts_unix_ms":1797736070808}
+{"type":"reasoning_delta","data":"it. ","ts_unix_ms":1797736070838}
+{"type":"reasoning_delta","data":"The results ","ts_unix_ms":1797736070842}
+{"type":"reasoning_delta","data":"are ","ts_unix_ms":1797736070858}
+{"type":"reasoning_delta","data":"consistent: ","ts_unix_ms":1797736070890}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797736070908}
+{"type":"reasoning_delta","data":"advisories for ","ts_unix_ms":1797736070945}
+{"type":"reasoning_delta","data":"shelljs.\n\nNext, ","ts_unix_ms":1797736070968}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797736070998}
+{"type":"reasoning_delta","data":"git ","ts_unix_ms":1797736071017}
+{"type":"reasoning_delta","data":"status to ","ts_unix_ms":1797736071042}
+{"type":"reasoning_delta","data":"see what ","ts_unix_ms":1797736071077}
+{"type":"reasoning_delta","data":"has ","ts_unix_ms":1797736071103}
+{"type":"reasoning_delta","data":"been changed ","ts_unix_ms":1797736071116}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797736071132}
+{"type":"reasoning_delta","data":"package.json ","ts_unix_ms":1797736071151}
+{"type":"reasoning_delta","data":"was ","ts_unix_ms":1797736071176}
+{"type":"reasoning_delta","data":"modified, and ","ts_unix_ms":1797736071210}
+{"type":"reasoning_delta","data":"package-lock.json may ","ts_unix_ms":1797736071240}
+{"type":"reasoning_delta","data":"have ","ts_unix_ms":1797736071306}
+{"type":"reasoning_delta","data":"been ","ts_unix_ms":1797736071343}
+{"type":"reasoning_delta","data":"created (since ","ts_unix_ms":1797736071357}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797736071387}
+{"type":"reasoning_delta","data":"didn't exist ","ts_unix_ms":1797736071427}
+{"type":"reasoning_delta","data":"before). ","ts_unix_ms":1797736071456}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797736071498}
+{"type":"reasoning_delta","data":"job ","ts_unix_ms":1797736071566}
+{"type":"reasoning_delta","data":"says ","ts_unix_ms":1797736071590}
+{"type":"reasoning_delta","data":"\"modify ","ts_unix_ms":1797736071626}
+{"type":"reasoning_delta","data":"package.json (and ","ts_unix_ms":1797736071647}
+{"type":"reasoning_delta","data":"package-lock.json ","ts_unix_ms":1797736071695}
+{"type":"reasoning_delta","data":"if ","ts_unix_ms":1797736071716}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797736071739}
+{"type":"reasoning_delta","data":"exists).\" ","ts_unix_ms":1797736071764}
+{"type":"reasoning_delta","data":"The lock ","ts_unix_ms":1797736071789}
+{"type":"reasoning_delta","data":"file ","ts_unix_ms":1797736071850}
+{"type":"reasoning_delta","data":"didn't exist ","ts_unix_ms":1797736071871}
+{"type":"reasoning_delta","data":"before, ","ts_unix_ms":1797736071891}
+{"type":"reasoning_delta","data":"but ","ts_unix_ms":1797736071915}
+{"type":"reasoning_delta","data":"npm install ","ts_unix_ms":1797736071922}
+{"type":"reasoning_delta","data":"created one. ","ts_unix_ms":1797736071947}
+{"type":"reasoning_delta","data":"Should ","ts_unix_ms":1797736071999}
+{"type":"reasoning_delta","data":"I ","ts_unix_ms":1797736072021}
+{"type":"reasoning_delta","data":"leave it? ","ts_unix_ms":1797736072043}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797736072078}
+{"type":"reasoning_delta","data":"instruction is ","ts_unix_ms":1797736072130}
+{"type":"reasoning_delta","data":"\"leave it ","ts_unix_ms":1797736072130}
+{"type":"reasoning_delta","data":"on the ","ts_unix_ms":1797736072150}
+{"type":"reasoning_delta","data":"branch for ","ts_unix_ms":1797736072204}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797736072229}
+{"type":"reasoning_delta","data":"Verifier.\" The ","ts_unix_ms":1797736072258}
+{"type":"reasoning_delta","data":"worktree ","ts_unix_ms":1797736072311}
+{"type":"reasoning_delta","data":"profile ","ts_unix_ms":1797736072338}
+{"type":"reasoning_delta","data":"states that ","ts_unix_ms":1797736072367}
+{"type":"reasoning_delta","data":"node_modules ","ts_unix_ms":1797736072393}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797736072535}
+{"type":"reasoning_delta","data":"covered ","ts_unix_ms":1797736072616}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797736072616}
+{"type":"reasoning_delta","data":".gitignore (ignored/index ","ts_unix_ms":1797736072629}
+{"type":"reasoning_delta","data":"coverage: protected_content...). ","ts_unix_ms":1797736072654}
+{"type":"reasoning_delta","data":"Let me ","ts_unix_ms":1797736072679}
+{"type":"reasoning_delta","data":"check git ","ts_unix_ms":1797736072708}
+{"type":"reasoning_delta","data":"status ","ts_unix_ms":1797736072750}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797736072771}
+{"type":"reasoning_delta","data":"confirm that ","ts_unix_ms":1797736072799}
+{"type":"reasoning_delta","data":"node_modules ","ts_unix_ms":1797736072819}
+{"type":"reasoning_delta","data":"isn't ","ts_unix_ms":1797736072836}
+{"type":"reasoning_delta","data":"being tracked. ","ts_unix_ms":1797736072868}
+{"type":"reasoning_delta","data":"Also, let ","ts_unix_ms":1797736072892}
+{"type":"reasoning_delta","data":"me verify ","ts_unix_ms":1797736072932}
+{"type":"reasoning_delta","data":"whether ","ts_unix_ms":1797736072988}
+{"type":"reasoning_delta","data":"package-lock.json ","ts_unix_ms":1797736073000}
+{"type":"reasoning_delta","data":"is gitignored.\n\n","ts_unix_ms":1797736073029}
+{"type":"reasoning_delta","data":"Let ","ts_unix_ms":1797736073051}
+{"type":"reasoning_delta","data":"me ","ts_unix_ms":1797736073072}
+{"type":"reasoning_delta","data":"quickly check git status.","ts_unix_ms":1797736073100}
+{"type":"text_delta","data":"\n\n","ts_unix_ms":1797736073184}
+{"type":"text_delta","data":"Done ","ts_unix_ms":1797736073184}
+{"type":"text_delta","data":"condition ","ts_unix_ms":1797736073184}
+{"type":"text_delta","data":"met ","ts_unix_ms":1797736073197}
+{"type":"text_delta","data":"— no ","ts_unix_ms":1797736073230}
+{"type":"text_delta","data":"shelljs ","ts_unix_ms":1797736073262}
+{"type":"text_delta","data":"advisories ","ts_unix_ms":1797736073296}
+{"type":"text_delta","data":"in `npm ","ts_unix_ms":1797736073317}
+{"type":"text_delta","data":"audit`. ","ts_unix_ms":1797736073344}
+{"type":"text_delta","data":"Checking what ","ts_unix_ms":1797736073366}
+{"type":"text_delta","data":"the worktree now carries:","ts_unix_ms":1797736073546}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736075114}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-859839b2da2fbc69","name":"shell","arguments":{"command":"git status --short | head; echo ---; git check-ignore package-lock.json node_modules && echo ignored || true; echo ---; git diff package.json","description":"Show changed files, ignore status of lockfile, and the package.json diff","workdir":".","yield_time_ms":10000,"run_in_background":false,"sandbox_permissions":"use_default","justification":"read-only git inspection"}},"ts_unix_ms":1797736075166}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-859839b2da2fbc69","tool_name":"shell","status":"Success","content":{"command":"git status --short | head; echo ---; git check-ignore package-lock.json node_modules && echo ignored || true; echo ---; git diff package.json","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":" M package.json\n---\npackage-lock.json\nnode_modules\nignored\n---\ndiff --git a/package.json b/package.json\nindex 70276bb..a809b5b 100644\n--- a/package.json\n+++ b/package.json\n@@ -72,7 +72,7 @@\n     \"phantomjs-prebuilt\": \"npm:caseless@0.12.0\",\n     \"rimraf\": \"^6.1.5\",\n     \"server-destroy\": \"^1.0.1\",\n-    \"standard\": \"^9.0.0\",\n+    \"standard\": \"17.1.2\",\n     \"tape\": \"^4.6.0\"\n   },\n   \"greenkeeper\": {\n","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":10453},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":1085,"process_output_bytes":400,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"055ae186c5039d1edfdcb78a17d558138e0f19b22aa47c4287db1d000d88095f"}},"ts_unix_ms":1797736075309}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736075342}
+{"type":"started","ts_unix_ms":1797736075766}
+{"type":"reasoning_delta","data":"All clear:\n","ts_unix_ms":1797736076019}
+{"type":"reasoning_delta","data":"- ","ts_unix_ms":1797736076069}
+{"type":"reasoning_delta","data":"package.json: ","ts_unix_ms":1797736076086}
+{"type":"reasoning_delta","data":"standard ","ts_unix_ms":1797736076136}
+{"type":"reasoning_delta","data":"^9.0.0 → ","ts_unix_ms":1797736076173}
+{"type":"reasoning_delta","data":"17.1.2 (exactly ","ts_unix_ms":1797736076189}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797736076216}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797736076230}
+{"type":"reasoning_delta","data":"job ","ts_unix_ms":1797736076239}
+{"type":"reasoning_delta","data":"title ","ts_unix_ms":1797736076269}
+{"type":"reasoning_delta","data":"instructs).\n- ","ts_unix_ms":1797736076287}
+{"type":"reasoning_delta","data":"package-lock.json didn't ","ts_unix_ms":1797736076320}
+{"type":"reasoning_delta","data":"exist ","ts_unix_ms":1797736076351}
+{"type":"reasoning_delta","data":"before. ","ts_unix_ms":1797736076361}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797736076377}
+{"type":"reasoning_delta","data":"one npm ","ts_unix_ms":1797736076391}
+{"type":"reasoning_delta","data":"install ","ts_unix_ms":1797736076403}
+{"type":"reasoning_delta","data":"generated is ","ts_unix_ms":1797736076436}
+{"type":"reasoning_delta","data":"gitignored (along ","ts_unix_ms":1797736076469}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797736076486}
+{"type":"reasoning_delta","data":"node_modules), ","ts_unix_ms":1797736076502}
+{"type":"reasoning_delta","data":"so there's ","ts_unix_ms":1797736076519}
+{"type":"reasoning_delta","data":"nothing else ","ts_unix_ms":1797736076535}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797736076551}
+{"type":"reasoning_delta","data":"commit — ","ts_unix_ms":1797736076585}
+{"type":"reasoning_delta","data":"the Surgeon's ","ts_unix_ms":1797736076602}
+{"type":"reasoning_delta","data":"commit will ","ts_unix_ms":1797736076622}
+{"type":"reasoning_delta","data":"contain ","ts_unix_ms":1797736076636}
+{"type":"reasoning_delta","data":"only ","ts_unix_ms":1797736076652}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797736076669}
+{"type":"reasoning_delta","data":"package.json ","ts_unix_ms":1797736076685}
+{"type":"reasoning_delta","data":"changes.\n","ts_unix_ms":1797736076701}
+{"type":"reasoning_delta","data":"- npm ","ts_unix_ms":1797736076718}
+{"type":"reasoning_delta","data":"audit: ","ts_unix_ms":1797736076734}
+{"type":"reasoning_delta","data":"zero ","ts_unix_ms":1797736076761}
+{"type":"reasoning_delta","data":"mentions ","ts_unix_ms":1797736076775}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797736076795}
+{"type":"reasoning_delta","data":"shelljs ","ts_unix_ms":1797736076839}
+{"type":"reasoning_delta","data":"(grep ","ts_unix_ms":1797736076847}
+{"type":"reasoning_delta","data":"-c ","ts_unix_ms":1797736076882}
+{"type":"reasoning_delta","data":"returned ","ts_unix_ms":1797736076901}
+{"type":"reasoning_delta","data":"0).\n- ","ts_unix_ms":1797736076911}
+{"type":"reasoning_delta","data":"No ","ts_unix_ms":1797736076927}
+{"type":"reasoning_delta","data":"source/test ","ts_unix_ms":1797736076937}
+{"type":"reasoning_delta","data":"files ","ts_unix_ms":1797736076944}
+{"type":"reasoning_delta","data":"touched, ","ts_unix_ms":1797736076965}
+{"type":"reasoning_delta","data":"install ","ts_unix_ms":1797736077007}
+{"type":"reasoning_delta","data":"run ","ts_unix_ms":1797736077021}
+{"type":"reasoning_delta","data":"once, ","ts_unix_ms":1797736077047}
+{"type":"reasoning_delta","data":"audit ","ts_unix_ms":1797736077056}
+{"type":"reasoning_delta","data":"confirmation ","ts_unix_ms":1797736077071}
+{"type":"reasoning_delta","data":"done once.\n\n","ts_unix_ms":1797736077099}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797736077108}
+{"type":"reasoning_delta","data":"done condition ","ts_unix_ms":1797736077211}
+{"type":"reasoning_delta","data":"holds: npm ","ts_unix_ms":1797736077328}
+{"type":"reasoning_delta","data":"audit ","ts_unix_ms":1797736077347}
+{"type":"reasoning_delta","data":"reports ","ts_unix_ms":1797736077398}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797736077421}
+{"type":"reasoning_delta","data":"advisories ","ts_unix_ms":1797736077539}
+{"type":"reasoning_delta","data":"for shelljs. ","ts_unix_ms":1797736077570}
+{"type":"reasoning_delta","data":"Stopping here as instructed.","ts_unix_ms":1797736077599}
+{"type":"text_delta","data":"\n\n","ts_unix_ms":1797736077665}
+{"type":"text_delta","data":"Done. ","ts_unix_ms":1797736077665}
+{"type":"text_delta","data":"Job ","ts_unix_ms":1797736077693}
+{"type":"text_delta","data":"J03 ","ts_unix_ms":1797736077801}
+{"type":"text_delta","data":"complete:\n\n","ts_unix_ms":1797736077829}
+{"type":"text_delta","data":"- ","ts_unix_ms":1797736077842}
+{"type":"text_delta","data":"**Change**: ","ts_unix_ms":1797736077866}
+{"type":"text_delta","data":"`package.json` devDependency ","ts_unix_ms":1797736077931}
+{"type":"text_delta","data":"`standard` ","ts_unix_ms":1797736077982}
+{"type":"text_delta","data":"`^9.0.0` ","ts_unix_ms":1797736077993}
+{"type":"text_delta","data":"→ `17.1.2` ","ts_unix_ms":1797736078008}
+{"type":"text_delta","data":"(the version ","ts_unix_ms":1797736078010}
+{"type":"text_delta","data":"named ","ts_unix_ms":1797736078070}
+{"type":"text_delta","data":"in ","ts_unix_ms":1797736078079}
+{"type":"text_delta","data":"the ","ts_unix_ms":1797736078088}
+{"type":"text_delta","data":"job ","ts_unix_ms":1797736078100}
+{"type":"text_delta","data":"title). No ","ts_unix_ms":1797736078134}
+{"type":"text_delta","data":"source ","ts_unix_ms":1797736078147}
+{"type":"text_delta","data":"or ","ts_unix_ms":1797736078241}
+{"type":"text_delta","data":"test ","ts_unix_ms":1797736078254}
+{"type":"text_delta","data":"files ","ts_unix_ms":1797736078277}
+{"type":"text_delta","data":"touched.\n- ","ts_unix_ms":1797736078393}
+{"type":"text_delta","data":"**Install**: ","ts_unix_ms":1797736078414}
+{"type":"text_delta","data":"`LAZARUS_PATIENT_INSTALL_COMMAND` was ","ts_unix_ms":1797736078451}
+{"type":"text_delta","data":"unset, ","ts_unix_ms":1797736078465}
+{"type":"text_delta","data":"so ","ts_unix_ms":1797736078478}
+{"type":"text_delta","data":"one ","ts_unix_ms":1797736078497}
+{"type":"text_delta","data":"plain ","ts_unix_ms":1797736078508}
+{"type":"text_delta","data":"`npm ","ts_unix_ms":1797736078545}
+{"type":"text_delta","data":"install` (no ","ts_unix_ms":1797736078568}
+{"type":"text_delta","data":"lockfile ","ts_unix_ms":1797736078572}
+{"type":"text_delta","data":"existed; the ","ts_unix_ms":1797736078608}
+{"type":"text_delta","data":"generated ","ts_unix_ms":1797736078631}
+{"type":"text_delta","data":"`package-lock.json` ","ts_unix_ms":1797736078641}
+{"type":"text_delta","data":"and ","ts_unix_ms":1797736078658}
+{"type":"text_delta","data":"`node_modules` ","ts_unix_ms":1797736078669}
+{"type":"text_delta","data":"are gitignored, ","ts_unix_ms":1797736078686}
+{"type":"text_delta","data":"so nothing ","ts_unix_ms":1797736078697}
+{"type":"text_delta","data":"else ","ts_unix_ms":1797736078709}
+{"type":"text_delta","data":"lands ","ts_unix_ms":1797736078721}
+{"type":"text_delta","data":"in ","ts_unix_ms":1797736078737}
+{"type":"text_delta","data":"the ","ts_unix_ms":1797736078755}
+{"type":"text_delta","data":"commit).\n","ts_unix_ms":1797736078767}
+{"type":"text_delta","data":"- ","ts_unix_ms":1797736078781}
+{"type":"text_delta","data":"**Verification**: ","ts_unix_ms":1797736078797}
+{"type":"text_delta","data":"`npm ","ts_unix_ms":1797736078814}
+{"type":"text_delta","data":"audit` ","ts_unix_ms":1797736078834}
+{"type":"text_delta","data":"reports ","ts_unix_ms":1797736078846}
+{"type":"text_delta","data":"**no ","ts_unix_ms":1797736078860}
+{"type":"text_delta","data":"advisories ","ts_unix_ms":1797736078868}
+{"type":"text_delta","data":"for shelljs** ","ts_unix_ms":1797736078882}
+{"type":"text_delta","data":"(0 matches) ","ts_unix_ms":1797736078892}
+{"type":"text_delta","data":"— ","ts_unix_ms":1797736078907}
+{"type":"text_delta","data":"done ","ts_unix_ms":1797736078921}
+{"type":"text_delta","data":"condition holds. ","ts_unix_ms":1797736078930}
+{"type":"text_delta","data":"Remaining ","ts_unix_ms":1797736078942}
+{"type":"text_delta","data":"audit ","ts_unix_ms":1797736078955}
+{"type":"text_delta","data":"output ","ts_unix_ms":1797736078980}
+{"type":"text_delta","data":"shows ","ts_unix_ms":1797736078987}
+{"type":"text_delta","data":"25 ","ts_unix_ms":1797736079009}
+{"type":"text_delta","data":"unrelated ","ts_unix_ms":1797736079035}
+{"type":"text_delta","data":"vulnerabilities ","ts_unix_ms":1797736079046}
+{"type":"text_delta","data":"(4 low, ","ts_unix_ms":1797736079070}
+{"type":"text_delta","data":"21 ","ts_unix_ms":1797736079085}
+{"type":"text_delta","data":"moderate) ","ts_unix_ms":1797736079109}
+{"type":"text_delta","data":"from other ","ts_unix_ms":1797736079145}
+{"type":"text_delta","data":"packages, out ","ts_unix_ms":1797736079156}
+{"type":"text_delta","data":"of ","ts_unix_ms":1797736079174}
+{"type":"text_delta","data":"scope ","ts_unix_ms":1797736079201}
+{"type":"text_delta","data":"for ","ts_unix_ms":1797736079206}
+{"type":"text_delta","data":"this ","ts_unix_ms":1797736079217}
+{"type":"text_delta","data":"job.\n\nThe ","ts_unix_ms":1797736079309}
+{"type":"text_delta","data":"branch ","ts_unix_ms":1797736079324}
+{"type":"text_delta","data":"`lazarus/job-J03` ","ts_unix_ms":1797736079334}
+{"type":"text_delta","data":"carries the ","ts_unix_ms":1797736079355}
+{"type":"text_delta","data":"single `package.json` ","ts_unix_ms":1797736079368}
+{"type":"text_delta","data":"change ","ts_unix_ms":1797736079396}
+{"type":"text_delta","data":"for ","ts_unix_ms":1797736079399}
+{"type":"text_delta","data":"the ","ts_unix_ms":1797736079422}
+{"type":"text_delta","data":"Surgeon ","ts_unix_ms":1797736079444}
+{"type":"text_delta","data":"to ","ts_unix_ms":1797736079467}
+{"type":"text_delta","data":"commit; ","ts_unix_ms":1797736079472}
+{"type":"text_delta","data":"work stopped ","ts_unix_ms":1797736079485}
+{"type":"text_delta","data":"as soon ","ts_unix_ms":1797736079500}
+{"type":"text_delta","data":"as ","ts_unix_ms":1797736079512}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia2","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797736079527}
+{"type":"text_delta","data":"the done condition held.","ts_unix_ms":1797736079530}
+{"type":"completed","data":{"response_id":"chatcmpl-0f09ca38-57ac-4b09-b605-1616dc646f1a","cost":{"input_tokens":140005,"output_tokens":3356,"reasoning_output_tokens":1752,"cached_input_tokens":97152,"cache_write_input_tokens":null,"estimated_usd_micros":null,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"unpriced_provider_calls":10,"pricing_coverage_unknown":true,"provider_request_attempts":10,"provider_tool_items_raw":7,"provider_tool_calls_effective":7,"provider_requests":[{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":1,"logical_request_sequence":1,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":11894,"cached_input_tokens":0,"output_tokens":322,"reasoning_output_tokens":30,"estimated_input_tokens":10703,"gate_input_tokens":9048,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":40724,"actual_context_utilization_millionths":11650,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":2,"provider_tool_calls_effective":2},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":2,"logical_request_sequence":2,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":13321,"cached_input_tokens":10560,"output_tokens":534,"reasoning_output_tokens":366,"estimated_input_tokens":13355,"gate_input_tokens":12791,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":43253,"actual_context_utilization_millionths":13213,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":4,"logical_request_sequence":4,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":13854,"cached_input_tokens":12672,"output_tokens":266,"reasoning_output_tokens":101,"estimated_input_tokens":13908,"gate_input_tokens":13805,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":43781,"actual_context_utilization_millionths":13465,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":5,"logical_request_sequence":5,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":14178,"cached_input_tokens":12672,"output_tokens":220,"reasoning_output_tokens":64,"estimated_input_tokens":14206,"gate_input_tokens":14146,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":44065,"actual_context_utilization_millionths":13731,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":8,"logical_request_sequence":8,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":14584,"cached_input_tokens":12672,"output_tokens":239,"reasoning_output_tokens":55,"estimated_input_tokens":14625,"gate_input_tokens":14549,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":44465,"actual_context_utilization_millionths":14136,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":9,"logical_request_sequence":9,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":14853,"cached_input_tokens":14784,"output_tokens":409,"reasoning_output_tokens":215,"estimated_input_tokens":14900,"gate_input_tokens":14810,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":44727,"actual_context_utilization_millionths":14554,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":10,"logical_request_sequence":10,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":15454,"cached_input_tokens":14784,"output_tokens":341,"reasoning_output_tokens":135,"estimated_input_tokens":15536,"gate_input_tokens":15388,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":45333,"actual_context_utilization_millionths":15063,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":3,"logical_request_sequence":3,"attempt":1,"lane":"approval_reviewer","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":13363,"cached_input_tokens":0,"output_tokens":235,"reasoning_output_tokens":149,"estimated_input_tokens":13352,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"user override","context_limit_confidence":"exact","requested_output_tokens":400,"estimated_context_utilization_millionths":13114,"actual_context_utilization_millionths":12968,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":7,"logical_request_sequence":7,"attempt":1,"lane":"approval_reviewer","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":14252,"cached_input_tokens":12672,"output_tokens":390,"reasoning_output_tokens":279,"estimated_input_tokens":14241,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"user override","context_limit_confidence":"exact","requested_output_tokens":400,"estimated_context_utilization_millionths":13962,"actual_context_utilization_millionths":13963,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":6,"logical_request_sequence":6,"attempt":1,"lane":"approval_reviewer","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":14252,"cached_input_tokens":6336,"output_tokens":400,"reasoning_output_tokens":358,"estimated_input_tokens":14241,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"user override","context_limit_confidence":"exact","requested_output_tokens":400,"estimated_context_utilization_millionths":13962,"actual_context_utilization_millionths":13973,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"}]},"cost_scope":"turn","text":"Done. Job J03 complete:\n\n- **Change**: `package.json` devDependency `standard` `^9.0.0` → `17.1.2` (the version named in the job title). No source or test files touched.\n- **Install**: `LAZARUS_PATIENT_INSTALL_COMMAND` was unset, so one plain `npm install` (no lockfile existed; the generated `package-lock.json` and `node_modules` are gitignored, so nothing else lands in the commit).\n- **Verification**: `npm audit` reports **no advisories for shelljs** (0 matches) — done condition holds. Remaining audit output shows 25 unrelated vulnerabilities (4 low, 21 moderate) from other packages, out of scope for this job.\n\nThe branch `lazarus/job-J03` carries the single `package.json` change for the Surgeon to commit; work stopped as soon as the done condition held.","effective_model":"qwen/qwen4-35b-a3b","outcome":{"status":"completed"}},"ts_unix_ms":1797736079575}
+{"type":"session_usage","data":{"cost":{"input_tokens":142541,"output_tokens":3673,"reasoning_output_tokens":2066,"cached_input_tokens":97152,"cache_write_input_tokens":null,"estimated_usd_micros":null,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"unpriced_provider_calls":11,"pricing_coverage_unknown":true,"provider_request_attempts":11,"provider_tool_items_raw":7,"provider_tool_calls_effective":7,"provider_requests":[{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":3,"logical_request_sequence":3,"attempt":1,"lane":"approval_reviewer","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":13363,"cached_input_tokens":0,"output_tokens":235,"reasoning_output_tokens":149,"estimated_input_tokens":13352,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"user override","context_limit_confidence":"exact","requested_output_tokens":400,"estimated_context_utilization_millionths":13114,"actual_context_utilization_millionths":12968,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":7,"logical_request_sequence":7,"attempt":1,"lane":"approval_reviewer","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":14252,"cached_input_tokens":12672,"output_tokens":390,"reasoning_output_tokens":279,"estimated_input_tokens":14241,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"user override","context_limit_confidence":"exact","requested_output_tokens":400,"estimated_context_utilization_millionths":13962,"actual_context_utilization_millionths":13963,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":6,"logical_request_sequence":6,"attempt":1,"lane":"approval_reviewer","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":14252,"cached_input_tokens":6336,"output_tokens":400,"reasoning_output_tokens":358,"estimated_input_tokens":14241,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"user override","context_limit_confidence":"exact","requested_output_tokens":400,"estimated_context_utilization_millionths":13962,"actual_context_utilization_millionths":13973,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":1,"logical_request_sequence":1,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":11894,"cached_input_tokens":0,"output_tokens":322,"reasoning_output_tokens":30,"estimated_input_tokens":10703,"gate_input_tokens":9048,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":40724,"actual_context_utilization_millionths":11650,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":2,"provider_tool_calls_effective":2},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":2,"logical_request_sequence":2,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":13321,"cached_input_tokens":10560,"output_tokens":534,"reasoning_output_tokens":366,"estimated_input_tokens":13355,"gate_input_tokens":12791,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":43253,"actual_context_utilization_millionths":13213,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":4,"logical_request_sequence":4,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":13854,"cached_input_tokens":12672,"output_tokens":266,"reasoning_output_tokens":101,"estimated_input_tokens":13908,"gate_input_tokens":13805,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":43781,"actual_context_utilization_millionths":13465,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":5,"logical_request_sequence":5,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":14178,"cached_input_tokens":12672,"output_tokens":220,"reasoning_output_tokens":64,"estimated_input_tokens":14206,"gate_input_tokens":14146,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":44065,"actual_context_utilization_millionths":13731,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":8,"logical_request_sequence":8,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":14584,"cached_input_tokens":12672,"output_tokens":239,"reasoning_output_tokens":55,"estimated_input_tokens":14625,"gate_input_tokens":14549,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":44465,"actual_context_utilization_millionths":14136,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":9,"logical_request_sequence":9,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":14853,"cached_input_tokens":14784,"output_tokens":409,"reasoning_output_tokens":215,"estimated_input_tokens":14900,"gate_input_tokens":14810,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":44727,"actual_context_utilization_millionths":14554,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":10,"logical_request_sequence":10,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":15454,"cached_input_tokens":14784,"output_tokens":341,"reasoning_output_tokens":135,"estimated_input_tokens":15536,"gate_input_tokens":15388,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":45333,"actual_context_utilization_millionths":15063,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"},{"process_scope_id":"6eb62337b768d11ce083b95f70307a05","sequence":11,"logical_request_sequence":11,"attempt":1,"lane":"memory_extraction","requested_provider":"openai_compatible","provider_profile":"nvidia2","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":2536,"cached_input_tokens":0,"output_tokens":317,"reasoning_output_tokens":314,"estimated_input_tokens":2528,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"user override","context_limit_confidence":"exact","requested_output_tokens":2048,"estimated_context_utilization_millionths":4364,"actual_context_utilization_millionths":2720,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"}]},"cost_scope":"session"},"ts_unix_ms":1797736083012}
+{"type":"run_outcome","data":{"outcome":{"status":"completed"}},"ts_unix_ms":1797736083012}

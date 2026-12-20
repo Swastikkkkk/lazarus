@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazarus chart: request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", Poppins, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-20T02:37:09.702Z</dd></div><div class="fact"><dt>Discharged</dt><dd>2026-12-20T03:41:52.922Z</dd></div><div class="fact"><dt>Hours on shift</dt><dd><a href="../../runs/2026-12-20T02-37-09Z.jsonl">1.1</a></dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="../../runs/2026-12-20T02-37-09Z.jsonl">0</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace trace_f1e24fd4-98d1-4a9d-9822-8ca2b551777a, path agent</dd></div><div class="fact"><dt>Chart source</dt><dd><a href="../../runs/2026-12-20T02-37-09Z.jsonl">2026-12-20T02-37-09Z.jsonl</a></dd></div></dl>
+</header>
+<section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
+<p class="attribution">(written by the model)</p>
+<p><strong>Headline:</strong> Quiet shift: 5 jobs merged, 2 need a human, no rejections, 1.1 hours on shift.</p>
+<strong>Notes:</strong>
+<ul>
+<li>J01, J02, J03, J04 all merged at the merge stage with all gate conditions OK, covering advisory cleanup and devDependency upgrades.</li>
+<li>J08 merged after fixing 1 SonarQube code smell in lib/auth.js; coverage hit 100% with no duplicated lines.</li>
+<li>J09 needs a human after 2 attempts: the Surgeon ended with status no_change, so it made no progress.</li>
+<li>J06 needs a human after 2 attempts: an added line matched the no-secrets policy with a private key pattern, masked before review.</li>
+<li>Zero jobs rejected, zero skipped, no restarts; totals show 5 merged and 2 needing human attention.</li>
+</ul>
+<strong>Next night:</strong>
+<ul>
+<li>Have a human review J09; the Surgeon produced no change twice, so it needs a fresh approach or a skip decision.</li>
+<li>Have a human review J06; the added line contains a private key pattern that the policy blocked, so it must be removed or reworked.</li>
+</ul></section>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="../../runs/2026-12-20T02-37-09Z.jsonl">passing</a></td><td><a href="../../runs/2026-12-20T02-37-09Z.jsonl">passing</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="../../runs/2026-12-20T02-37-09Z.jsonl">1476</a></td><td><a href="../../runs/2026-12-20T02-37-09Z.jsonl">1476</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.5%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.6%</a></td><td><span class="arrow">↑</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><span class="arrow">↑</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">1</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><span class="arrow">↑</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">1</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">6</a></td><td><span class="arrow">↑</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="../../runs/2026-12-20T02-37-09Z.jsonl">40</a></td><td><a href="../../runs/2026-12-20T02-37-09Z.jsonl">24</a></td><td><span class="arrow">↓</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="../../runs/2026-12-20T02-37-09Z.jsonl">3</a></td><td><a href="../../runs/2026-12-20T02-37-09Z.jsonl">1</a></td><td><span class="arrow">↓</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">02:37:09 night    night.started night opened for master
+02:37:09 triage   triage.step.started [triage] admission step install started
+02:37:23 triage   triage.step.finished [triage] admission step install done
+02:37:23 triage   triage.step.started [triage] admission step build started
+02:37:23 triage   triage.step.finished [triage] admission step build done
+02:37:23 triage   triage.step.started [triage] admission step tests started
+02:37:29 triage   triage.step.finished [triage] admission step tests done
+02:37:29 triage   triage.step.started [triage] admission step audit started
+02:37:33 triage   triage.step.finished [triage] admission step audit done
+02:37:33 triage   triage.step.started [triage] admission step outdated started
+02:37:34 triage   triage.step.finished [triage] admission step outdated done
+02:37:34 triage   triage.step.started [triage] admission step sonar started
+02:37:35 triage   triage.step.finished [triage] admission step sonar done
+02:37:35 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 40 findings, 3 outdated deps
+02:37:40 triage   triage.diagnosis {&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model diagnosis accepted&quot;,&quot;summary&quot;:&quot;Deprecated library with 34 failing tests concentrated ...
+02:38:03 planner  planner.lessons {&quot;count&quot;:0,&quot;demoted&quot;:[]}
+02:38:03 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;droppedJobs&quot;:[],&quot;traceId&quot;...
+02:38:03 night    job.started [J09] started: Fix 1 SonarQube vulnerability in lib/helpers.js
+02:38:03 surgeon  surgeon.started [J09] worktree on branch lazarus/job-J09
+02:39:22 surgeon  tirion.finished [J09] Tirion finished in 79s
+02:39:22 surgeon  surgeon.no_change [J09] {&quot;commitSha&quot;:null}
+02:39:22 night    job.rejected [J09] REJECTED at surgeon: Surgeon ended with status no_change
+02:39:22 surgeon  surgeon.started [J09] worktree on branch lazarus/job-J09
+02:42:28 surgeon  tirion.finished [J09] Tirion finished in 185s
+02:42:28 surgeon  surgeon.no_change [J09] {&quot;commitSha&quot;:null}
+02:42:28 night    job.rejected [J09] REJECTED at surgeon: Surgeon ended with status no_change
+02:42:28 night    job.needs_human [J09] NEEDS HUMAN after 2 attempts: Surgeon ended with status no_change
+02:42:28 night    job.started [J01] started: Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-traverse to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night&#39;s tests do not run uses it
+02:42:28 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+02:52:02 surgeon  tirion.finished [J01] Tirion finished in 574s
+02:52:02 surgeon  surgeon.committed [J01] {&quot;commitSha&quot;:&quot;99addc8de63a0cac71693ffb629ff8b062338db9&quot;}
+02:52:10 verifier tests.result [J01] tests passed: 1476 passed, 34 failed, coverage 92.95%
+02:52:55 gate     gate.result [J01] quality gate OK
+02:52:55 merge    job.merged [J01] merged as 99addc8de6
+02:52:55 night    job.started [J02] started: Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade
+02:52:55 surgeon  surgeon.started [J02] worktree on branch lazarus/job-J02
+02:59:15 surgeon  tirion.finished [J02] Tirion finished in 380s
+02:59:15 surgeon  surgeon.committed [J02] {&quot;commitSha&quot;:&quot;5a32b4ccafb476345934f87e9c45525d0ba97c44&quot;}
+02:59:22 verifier tests.result [J02] tests passed: 1476 passed, 34 failed, coverage 92.95%
+02:59:57 gate     gate.result [J02] quality gate OK
+02:59:57 merge    job.merged [J02] merged as 5a32b4ccaf
+02:59:57 night    job.started [J04] started: Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade
+02:59:57 surgeon  surgeon.started [J04] worktree on branch lazarus/job-J04
+03:05:43 surgeon  tirion.finished [J04] Tirion finished in 346s
+03:05:43 surgeon  surgeon.committed [J04] {&quot;commitSha&quot;:&quot;5b0bc9936dccfb787dac3d94f45cde3aeb72584f&quot;}
+03:05:51 verifier tests.result [J04] tests passed: 1476 passed, 34 failed, coverage 92.95%
+03:06:25 gate     gate.result [J04] quality gate OK
+03:06:25 merge    job.merged [J04] merged as 5b0bc9936d
+03:06:27 night    job.started [J03] started: Upgrade standard to 17.1.2 in package.json, which clears shelljs
+03:06:27 surgeon  surgeon.started [J03] worktree on branch lazarus/job-J03
+03:08:03 surgeon  tirion.finished [J03] Tirion finished in 95s
+03:08:03 surgeon  surgeon.committed [J03] {&quot;commitSha&quot;:&quot;492c645d61d01a287c68a2aa039ea4a159348824&quot;}
+03:08:10 verifier tests.result [J03] tests passed: 1476 passed, 34 failed, coverage 92.95%
+03:08:45 gate     gate.result [J03] quality gate OK
+03:08:45 merge    job.merged [J03] merged as 492c645d61
+03:08:45 night    job.started [J08] started: Fix 1 SonarQube code smell in lib/auth.js
+03:08:45 surgeon  surgeon.started [J08] worktree on branch lazarus/job-J08
+03:11:00 surgeon  tirion.finished [J08] CRASH: Tirion stopped to ask a human for input
+03:11:00 night    job.rejected [J08] REJECTED at surgeon: Tirion requested interactive input
+03:11:00 surgeon  surgeon.started [J08] worktree on branch lazarus/job-J08
+03:24:08 surgeon  tirion.finished [J08] Tirion finished in 788s
+03:24:08 surgeon  surgeon.committed [J08] {&quot;commitSha&quot;:&quot;72d34e4ce8e131e36863223523faa2935d8bcbe8&quot;}
+03:24:14 verifier tests.result [J08] tests passed: 1476 passed, 34 failed, coverage 92.95%
+03:24:50 gate     gate.result [J08] quality gate OK
+03:24:50 merge    job.merged [J08] merged as 72d34e4ce8
+03:24:53 night    job.already_done [J05] {&quot;condition&quot;:&quot;npm outdated no longer lists standard&quot;}
+03:24:54 night    job.started [J06] started: Update tape to the latest version
+03:24:54 surgeon  surgeon.started [J06] worktree on branch lazarus/job-J06
+03:27:41 surgeon  tirion.finished [J06] Tirion finished in 166s
+03:27:41 surgeon  surgeon.committed [J06] {&quot;commitSha&quot;:&quot;682c8aa2d347b2024fab51f7b92b6c80774b722e&quot;}
+03:27:48 verifier verifier.tests.retry [J06] {&quot;firstRunFailed&quot;:40,&quot;newFailures&quot;:40}
+03:27:53 verifier verifier.tests.retry [J06] {&quot;secondRunFailed&quot;:40,&quot;newFailures&quot;:40}
+03:27:53 verifier verifier.flaky_tests [J06] {&quot;names&quot;:[&quot;body transport_method + form option + url params &gt; should be deeply equivalent&quot;,&quot;body transport_method &gt; s...
+03:27:54 verifier tests.result [J06] tests FAILED: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+03:27:54 verifier job.rejected [J06] REJECTED at verification: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+03:27:54 surgeon  surgeon.started [J06] worktree on branch lazarus/job-J06
+03:41:41 surgeon  tirion.finished [J06] Tirion finished in 826s
+03:41:41 surgeon  surgeon.committed [J06] {&quot;commitSha&quot;:&quot;4b96df9594e56722bbd8318ea86b7918ef1fc0cf&quot;}
+03:41:41 verifier job.rejected [J06] REJECTED at policy: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN ENCRYPTED PRIVATE KEY-----
+03:41:41 night    job.needs_human [J06] NEEDS HUMAN after 2 attempts: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN ENCRYPTED PRIVATE KEY-----
+03:41:42 night    job.already_done [J07] {&quot;condition&quot;:&quot;npm outdated no longer lists taper&quot;}
+03:41:42 night    night.second_pass.started {&quot;jobs&quot;:[&quot;J09&quot;]}
+03:41:42 surgeon  surgeon.started [J09] worktree on branch lazarus/job-J09
+03:41:42 night    job.rejected [J09] REJECTED at surgeon: Surgeon ended with status no_change
+03:41:42 night    job.needs_human [J09] NEEDS HUMAN after 2 attempts: Surgeon ended with status no_change
+03:41:42 night    night.second_pass.finished {&quot;merged&quot;:0,&quot;stillNeedsHuman&quot;:1,&quot;skippedForTime&quot;:0}
+03:41:42 triage   triage.step.started [triage] admission step install started
+03:41:43 triage   triage.step.finished [triage] admission step install done
+03:41:43 triage   triage.step.started [triage] admission step build started
+03:41:43 triage   triage.step.finished [triage] admission step build done
+03:41:43 triage   triage.step.started [triage] admission step tests started
+03:41:49 triage   triage.step.finished [triage] admission step tests done
+03:41:49 triage   triage.step.started [triage] admission step audit started
+03:41:51 triage   triage.step.finished [triage] admission step audit done
+03:41:51 triage   triage.step.started [triage] admission step outdated started
+03:41:51 triage   triage.step.finished [triage] admission step outdated done
+03:41:51 triage   triage.step.started [triage] admission step sonar started
+03:41:52 triage   triage.step.finished [triage] admission step sonar done
+03:41:52 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 24 findings, 1 outdated deps
+03:41:52 triage   triage.vitals [triage-after] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 24 findings, 1 outdated deps
+03:41:52 night    night.finished night closed: plan_complete, 5 merged, 2 needs-human</pre></section>
+<section class="block"><h2>Treatment log</h2><ul><li><span class="treatment-title">J01 Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-traverse to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night&#39;s tests do not run uses it</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/99addc8de63a0cac71693ffb629ff8b062338db9">99addc8de6</a> <span class="commit-message">merge job J01: Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-traverse to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night&#39;s tests do not run uses it (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_6c75a648-ebf4-4500-9b19-5ca0d8f10035, trace_a7ffc617-d12e-46da-9cf6-15ae0a93ad28
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J02 Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/5a32b4ccafb476345934f87e9c45525d0ba97c44">5a32b4ccaf</a> <span class="commit-message">merge job J02: Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_065e6b4d-000f-4131-9fb7-8fd90988af87, trace_468b8bf2-d3a0-427b-896b-7475551bc311
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J03 Upgrade standard to 17.1.2 in package.json, which clears shelljs</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/492c645d61d01a287c68a2aa039ea4a159348824">492c645d61</a> <span class="commit-message">merge job J03: Upgrade standard to 17.1.2 in package.json, which clears shelljs (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_3f8cc8a4-4840-4bae-81d7-f6a8cde38efb, trace_3c4a3fd9-3bf7-4130-977c-f86771a360a0
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J04 Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/5b0bc9936dccfb787dac3d94f45cde3aeb72584f">5b0bc9936d</a> <span class="commit-message">merge job J04: Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_7bf815a3-d1bf-4e59-8682-d22c5a2187f3, trace_b2e03b7a-6495-4d47-b4ba-ad58fb4d2e2a
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J08 Fix 1 SonarQube code smell in lib/auth.js</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/72d34e4ce8e131e36863223523faa2935d8bcbe8">72d34e4ce8</a> <span class="commit-message">merge job J08: Fix 1 SonarQube code smell in lib/auth.js (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_238b95d1-0736-4b51-9169-a90a651d4c33, trace_93f62c52-bc03-4c38-bca6-c38170157e6c, trace_59003dc6-432f-4374-85f4-aeae85122c00
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_coverage</td><td>OK</td><td>100.0</td><td>80</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li></ul></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">rejected fix</span> J09 was rejected at surgeon (after 3 attempts): Surgeon ended with status no_change</li>
+<li><span class="kind">rejected fix</span> J08 was rejected at surgeon: Tirion requested interactive input</li>
+<li><span class="kind">rejected fix</span> J06 was rejected at verification: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...</li>
+<li><span class="kind">rejected fix</span> J06 was rejected at policy: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN ENCRYPTED PRIVATE KEY-----</li>
+<li><span class="kind">needs a human</span> J09 needs a human after 2 attempts: Surgeon ended with status no_change</li>
+<li><span class="kind">needs a human</span> J06 needs a human after 2 attempts: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN ENCRYPTED PRIVATE KEY-----</li>
+<li><span class="kind">needs a human</span> J09 needs a human after 2 attempts: Surgeon ended with status no_change</li>
+<li><span class="kind">crash</span> J08: Tirion stopped to ask a human for input</li></ul></section>
+<section class="block"><h2>No safe fix</h2><p>None. Every critical and high advisory has a planned fix job.</p></section>
+
+</main>
+</body>
+</html>

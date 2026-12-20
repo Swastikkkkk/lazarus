@@ -1,0 +1,10 @@
+e12b976 merge job J08: Fix 1 SonarQube code smell in lib/auth.js (gate passed)
+72d34e4 job J08: Fix 1 SonarQube code smell in lib/auth.js
+66eb5ca merge job J03: Upgrade standard to 17.1.2 in package.json, which clears shelljs (gate passed)
+492c645 job J03: Upgrade standard to 17.1.2 in package.json, which clears shelljs
+926b004 merge job J04: Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade (gate passed)
+5b0bc99 job J04: Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade
+14be316 merge job J02: Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade (gate passed)
+5a32b4c job J02: Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade
+f14095a merge job J01: Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-traverse to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night's tests do not run uses it (gate passed)
+99addc8 job J01: Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-traverse to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night's tests do not run uses it
