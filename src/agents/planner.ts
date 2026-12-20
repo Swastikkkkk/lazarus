@@ -548,7 +548,7 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
               concern: "smells",
               title,
               doneCondition,
-              promptNote: promptLines.join("\n"),
+              promptNote: [...promptLines, ...SONAR_FIX_RULES].join("\n"),
               sonarIssues: chunk.map((iss) => ({ file: iss.filePath, rule: iss.rule, line: iss.line })),
             });
           }
@@ -659,6 +659,19 @@ export const PLAN_CONCERNS_ENV = "LAZARUS_PLAN_CONCERNS";
 const VERSION_LOOKUP_BUDGET =
   "Look up versions at most three times with npm view, then pick the newest version in the current major that clears the advisory.";
 
+/**
+ * The behaviour-preservation rules for SonarQube fix work, shared by the smells
+ * and bugs concern guidance and the prompt notes of the per-file Sonar jobs.
+ * Two Sonar fixes changed the patient's behaviour in night-50546059890; these
+ * lines tell the Surgeon to keep the patient's behaviour exactly as it was.
+ */
+const SONAR_FIX_RULES: readonly string[] = [
+  "Fix the listed issues without changing what the code does for any input. Do not change any existing test, and never edit an expected value in a test to make it pass.",
+  "Never change a hash, cipher or signature algorithm, key size or encoding that a protocol or a published format requires (for example SHA-1 in OAuth 1.0 body hashes and HMAC-SHA1 signatures, or MD5 in HTTP Digest authentication). If the only fix for an issue is to change such an algorithm, leave the code as it is and write \"no safe fix: <rule> in <file> is required by <protocol>\" in your final answer.",
+  "When adding a compare function to Array.prototype.sort, keep the default order exactly: compare by UTF-16 code units, for example `(a, b) => (a < b ? -1 : a > b ? 1 : 0)`. Do not use localeCompare, which depends on the locale and changes the order of mixed-case keys.",
+  "Never add eslint-disable, NOSONAR or any other suppression comment.",
+];
+
 /** Per-concern how-to for the Surgeon's prompt, written for an npm library. */
 const CONCERN_GUIDANCE: Record<Concern, string> = {
   build: "Keep the change minimal and covered by the existing tests.",
@@ -667,8 +680,8 @@ const CONCERN_GUIDANCE: Record<Concern, string> = {
   security:
     "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test. If the package is not listed in package.json, upgrade its parent or add an npm overrides entry; never edit node_modules. Install at most twice. Run npm audit once at the end to confirm, not after every step. Do not reformat or edit source or test files to satisfy a newer linter or formatter; the night's test command does not run lint. Change only the dependency unless a test fails because of the new version.",
   deps: "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test. Install at most twice. Run npm audit once at the end to confirm, not after every step. Do not reformat or edit source or test files to satisfy a newer linter or formatter; the night's test command does not run lint. Change only the dependency unless a test fails because of the new version.",
-  smells: "Keep the change minimal and covered by the existing tests.",
-  bugs: "Keep the change minimal and covered by the existing tests.",
+  smells: SONAR_FIX_RULES.join(" "),
+  bugs: SONAR_FIX_RULES.join(" "),
 };
 
 /** Fills in the id, branch and tirionPrompt from the seed and its position. */

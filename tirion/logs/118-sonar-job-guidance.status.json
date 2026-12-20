@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/118-sonar-job-guidance.md",
+  "model": "nvidia/z-ai/glm-5.3-flash",
+  "started": "2026-12-20T02:03:40Z",
+  "finished": "2026-12-20T02:33:15Z",
+  "exit": 0,
+  "run_id": "50567447323"
+}

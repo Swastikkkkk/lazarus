@@ -78,6 +78,14 @@ const ISSUES: OpenIssue[] = [
   { number: 17, title: "Request hangs on redirects", summary: "After 10 redirects the agent hangs forever." },
 ];
 
+/** The SonarQube behaviour rules every Sonar fix prompt must carry (mirrors the private SONAR_FIX_RULES in planner.ts). */
+const SONAR_FIX_RULES: readonly string[] = [
+  "Fix the listed issues without changing what the code does for any input. Do not change any existing test, and never edit an expected value in a test to make it pass.",
+  "Never change a hash, cipher or signature algorithm, key size or encoding that a protocol or a published format requires (for example SHA-1 in OAuth 1.0 body hashes and HMAC-SHA1 signatures, or MD5 in HTTP Digest authentication). If the only fix for an issue is to change such an algorithm, leave the code as it is and write \"no safe fix: <rule> in <file> is required by <protocol>\" in your final answer.",
+  "When adding a compare function to Array.prototype.sort, keep the default order exactly: compare by UTF-16 code units, for example `(a, b) => (a < b ? -1 : a > b ? 1 : 0)`. Do not use localeCompare, which depends on the locale and changes the order of mixed-case keys.",
+  "Never add eslint-disable, NOSONAR or any other suppression comment.",
+];
+
 const FIXED_NOW = () => new Date("2026-12-19T21:04:11.532Z");
 
 /** Helper to create vitals with audit details for testing security seeds. */
@@ -402,6 +410,27 @@ describe("planJobs", () => {
     expect(deps.length).toBeGreaterThan(0);
     for (const job of [...security, ...deps]) {
       expect(job.tirionPrompt).toContain(installLine);
+    }
+  });
+
+  it("carries the SonarQube behaviour rules in the smells and bugs job prompts, and leaves security and deps guidance unchanged", () => {
+    const plan = planJobs(sickVitals(), ISSUES);
+    const smells = plan.jobs.filter((job) => job.concern === "smells");
+    const bugs = plan.jobs.filter((job) => job.concern === "bugs");
+    expect(smells.length).toBeGreaterThan(0);
+    expect(bugs.length).toBeGreaterThan(0);
+    for (const job of [...smells, ...bugs]) {
+      for (const rule of SONAR_FIX_RULES) {
+        expect(job.tirionPrompt).toContain(rule);
+      }
+    }
+    const unchanged = plan.jobs.filter((job) => job.concern === "security" || job.concern === "deps");
+    expect(unchanged.length).toBeGreaterThan(0);
+    for (const job of unchanged) {
+      expect(job.tirionPrompt).toContain("Install at most twice. Run npm audit once at the end to confirm, not after every step.");
+      for (const rule of SONAR_FIX_RULES) {
+        expect(job.tirionPrompt).not.toContain(rule);
+      }
     }
   });
 
@@ -789,6 +818,29 @@ describe("sonarIssues on planned jobs", () => {
     const perFile = plan.jobs.find((job) => job.concern === "smells");
     expect(perFile?.sonarIssues).toEqual([{ file: "src/a.ts", rule: "rule2", line: null }]);
     expect(perFile?.tirionPrompt).toContain("rule2 line ?: M2");
+  });
+
+  it("per-file Sonar job prompt notes carry the behaviour rules after the issue lines", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      sonar: {
+        status: "ok",
+        metrics: { bugs: 0, vulnerabilities: 0, codeSmells: 1, securityHotspots: 0, coverage: 12.5 },
+        issues: [
+          { type: "CODE_SMELL", rule: "typescript:S9999", severity: "MINOR", filePath: "src/bar.ts", line: 3, message: "M" },
+        ],
+      },
+    };
+    const plan = planJobs(vitals);
+    const perFile = plan.jobs.find((job) => job.doneCondition === "SonarQube reports none of these issues in src/bar.ts");
+    expect(perFile).toBeDefined();
+    expect(perFile!.tirionPrompt).toContain("typescript:S9999 line 3: M");
+    for (const rule of SONAR_FIX_RULES) {
+      expect(perFile!.tirionPrompt).toContain(rule);
+    }
+    // the rules ride in the prompt note, after the issue lines
+    const noteStart = perFile!.tirionPrompt.indexOf("typescript:S9999 line 3: M");
+    expect(perFile!.tirionPrompt.indexOf(SONAR_FIX_RULES[0])).toBeGreaterThan(noteStart);
   });
 });
 
