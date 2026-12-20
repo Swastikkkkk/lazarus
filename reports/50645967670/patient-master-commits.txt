@@ -1,0 +1,4 @@
+1cb448c merge job J01: Add an npm overrides entry in package.json that pins uuid to the lowest version that clears the advisories, then install (gate passed)
+5191d5b job J01: Add an npm overrides entry in package.json that pins uuid to the lowest version that clears the advisories, then install
+c3aa972 merge job J03: Fix 1 SonarQube code smell in lib/auth.js (gate passed)
+41f36d5 job J03: Fix 1 SonarQube code smell in lib/auth.js
