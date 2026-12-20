@@ -1,0 +1,29 @@
+Quiet night: 9 of 12 jobs merged, 2 need a human, 1 rejected after the surgeon made no change. Shift ran 1.4h with no restarts.
+Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request for 1.4 hours.
+
+What changed:
+share of code checked by tests: 90.6% to 90.5% (worse)
+bugs found by SonarQube: 2 to 0 (better)
+code quality warnings: 6 to 1 (better)
+known security warnings in its packages: 40 to 24 (better)
+packages behind their latest version: 3 to 1 (better)
+
+Fixed:
+9 fixes were merged after passing the tests and the SonarQube quality gate:
+- Add an npm overrides entry under browserify-istanbul that moves istanbul-lib-instrument to the newest major outside <=1.10.2 (for example "browserify-istanbul": { "istanbul-lib-instrument": "^2.0.0" }), which drops babel-traverse; check that browserify-istanbul still loads it, then install
+and 8 more
+
+What went wrong:
+- J11 (Fix 1 SonarQube vulnerability in lib/oauth.js): needs a human after 2 attempts: Surgeon ended with status no_change
+and 3 more
+
+Needs you:
+- J11 needs a human after 2 attempts: Surgeon ended with status no_change
+and 3 more
+
+No safe fix:
+- J09 (Fix 1 SonarQube vulnerability in lib/helpers.js): no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication (RFC 2617)
+
+Full report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50583692403
+Run log: https://github.com/Swastikkkkk/lazarus/actions/runs/50583692403
+Repo: https://github.com/Swastikkkkk/request.git

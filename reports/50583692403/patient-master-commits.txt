@@ -1,0 +1,18 @@
+c04bf19 merge job J14: Fix 2 SonarQube code smells in request.js (gate passed)
+d4ceefd job J14: Fix 2 SonarQube code smells in request.js
+15c4255 merge job J08: Fix 3 SonarQube code smells in lib/helpers.js (gate passed)
+d9ca120 job J08: Fix 3 SonarQube code smells in lib/helpers.js
+ba97447 merge job J10: Fix 1 SonarQube code smell in lib/multipart.js (gate passed)
+999305f job J10: Fix 1 SonarQube code smell in lib/multipart.js
+f5e17a6 merge job J13: Fix 1 SonarQube bug in lib/tunnel.js (gate passed)
+00d9306 job J13: Fix 1 SonarQube bug in lib/tunnel.js
+8b616a2 merge job J12: Fix 1 SonarQube bug in lib/oauth.js (gate passed)
+6592c66 job J12: Fix 1 SonarQube bug in lib/oauth.js
+0ae5d4a merge job J03: Upgrade standard to 17.1.2 in package.json, which clears shelljs (gate passed)
+b4d35ad job J03: Upgrade standard to 17.1.2 in package.json, which clears shelljs
+f185521 merge job J04: Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade (gate passed)
+7c63f8f job J04: Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade
+1e256a3 merge job J02: Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade (gate passed)
+bb8815a job J02: Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade
+b01de51 merge job J01: Add an npm overrides entry under browserify-istanbul that moves istanbul-lib-instrument to the newest major outside <=1.10.2 (for example "browserify-istanbul": { "istanbul-lib-instrument": "^2.0.0" }), which drops babel-traverse; check that browserify-istanbul still loads it, then install (gate passed)
+d7901ac job J01: Add an npm overrides entry under browserify-istanbul that moves istanbul-lib-instrument to the newest major outside <=1.10.2 (for example "browserify-istanbul": { "istanbul-lib-instrument": "^2.0.0" }), which drops babel-traverse; check that browserify-istanbul still loads it, then install
