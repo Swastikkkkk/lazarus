@@ -119,6 +119,9 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 113 | Tests for 110 and the package name-list fix | built (4e84468); 1078 tests at that point |
 | 114 | A passing per-file Sonar check is a note, not a failure | built (3a8174e); 1090 tests |
 | 115 | Override the intermediate package for chains whose leaves have no patched version; skip low findings with range "*" | built on the second NVIDIA key (68aea0f); 1093 tests, lines 97.4% |
+| 116 | Patched-version check for every advisory package, not only fixAvailable false | built (af301de); 1101 tests |
+| 117 | Sonar jobs may not change existing test lines; gate removes .scannerwork, policy ignores it | built on the second NVIDIA key (d79ba7a); 1115 tests |
+| 118 | Sonar job guidance: same behaviour, no protocol algorithm changes, code-unit sort order, no suppressions | built (a74b45f); 1117 tests, lines 97.45% |
 
 ## Standing rules
 
