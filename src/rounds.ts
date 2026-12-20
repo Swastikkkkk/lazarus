@@ -163,3 +163,116 @@ export async function runFixRounds(deps: FixRoundsDeps): Promise<FixRoundsResult
   }
   return { rounds };
 }
+
+/** One watch check: what the crew measures when it looks at the patient. */
+export interface WatchCheck {
+  auditTotal: number;
+  sonarIssues: number;
+  upstreamHead: string;
+}
+
+/**
+ * Every dependency runWatch needs: the room check, the wait, the measurement,
+ * the fix round, the log and the time left. Injected so the loop can be tested
+ * with fakes and the night loop can wire it to the real checks.
+ */
+export interface WatchDeps {
+  /** True while the night still has room for another watch. */
+  hasRoomForWatch(): boolean;
+  /** Minutes to wait between two checks. */
+  waitMinutes: number;
+  /** Sleeps for the given milliseconds. */
+  sleep(ms: number): Promise<void>;
+  /** Measures the patient once. */
+  check(): Promise<WatchCheck>;
+  /** Runs one fix round over the work a change revealed. */
+  fixRound(): Promise<{ newJobs: number }>;
+  /** Logs one event of the night; the night loop maps these to its logger. */
+  log(event: string, detail?: unknown): Promise<void>;
+  /** Minutes of night budget left, logged with every watch. */
+  minutesLeft(): number;
+}
+
+export interface WatchResult {
+  /** How many watches ran. */
+  watches: number;
+  /** How many watches found new work and ran a fix round. */
+  changes: number;
+}
+
+/** The default wait between two watches, in minutes. */
+export const DEFAULT_WATCH_MINUTES = 20;
+
+/** The watch wait: LAZARUS_WATCH_MINUTES must be a positive integer; unset means the default. */
+export function readWatchMinutes(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.LAZARUS_WATCH_MINUTES?.trim();
+  if (raw === undefined || raw === "") {
+    return DEFAULT_WATCH_MINUTES;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0 || !Number.isInteger(value)) {
+    throw new Error("LAZARUS_WATCH_MINUTES must be a positive integer");
+  }
+  return value;
+}
+
+/** True when a check can mean new work: a count went up or the head moved. */
+function revealsNewWork(before: WatchCheck, after: WatchCheck): boolean {
+  return (
+    after.auditTotal > before.auditTotal ||
+    after.sonarIssues > before.sonarIssues ||
+    after.upstreamHead !== before.upstreamHead
+  );
+}
+
+/** The reason of a failed check, for the night.watch.failed detail. */
+function watchFailureReason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Keeps watch after a fix round planned no new jobs: takes a first check as the
+ * baseline, then loops while the night has room, logging each check and sleeping
+ * the wait before the next one. A check that can mean new work (a count up or
+ * the head moved) logs night.watch.change and runs a fix round, then takes a
+ * fresh check as the new baseline. A check that throws logs night.watch.failed
+ * and goes on with the last good baseline; night.watch is never logged for a
+ * check that was not taken. Returns the watch and change counts.
+ */
+export async function runWatch(deps: WatchDeps): Promise<WatchResult> {
+  let baseline = await deps.check();
+  let watches = 0;
+  let changes = 0;
+  while (deps.hasRoomForWatch()) {
+    watches += 1;
+    await deps.log("night.watch", {
+      watch: watches,
+      minutesLeft: deps.minutesLeft(),
+      auditTotal: baseline.auditTotal,
+      sonarIssues: baseline.sonarIssues,
+      upstreamHead: baseline.upstreamHead,
+    });
+    await deps.sleep(deps.waitMinutes * 60 * 1000);
+    let next: WatchCheck;
+    try {
+      next = await deps.check();
+    } catch (error) {
+      await deps.log("night.watch.failed", { watch: watches, reason: watchFailureReason(error) });
+      continue;
+    }
+    if (!revealsNewWork(baseline, next)) {
+      baseline = next;
+      continue;
+    }
+    changes += 1;
+    await deps.log("night.watch.change", { watch: watches, before: baseline, after: next });
+    await deps.fixRound();
+    try {
+      baseline = await deps.check();
+    } catch (error) {
+      // The fresh baseline never arrived: go on with the last good one.
+      await deps.log("night.watch.failed", { watch: watches, reason: watchFailureReason(error) });
+    }
+  }
+  return { watches, changes };
+}

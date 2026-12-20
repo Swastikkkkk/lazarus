@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_WATCH_MINUTES,
   ROUNDS_JOB_ID,
   dropAlreadyTried,
   nextJobIds,
   normalizeDoneCondition,
+  readWatchMinutes,
   roundStepName,
   runFixRounds,
+  runWatch,
   type FixRoundsDeps,
   type RoundOutcome,
+  type WatchCheck,
+  type WatchDeps,
 } from "../src/rounds.js";
 import type { Job } from "../src/agents/planner.js";
 import type { PatientVitals } from "../src/agents/triage.js";
@@ -281,5 +286,229 @@ describe("runFixRounds", () => {
     await runFixRounds(deps);
 
     expect(mocks.loadRound).toHaveBeenCalledWith(3);
+  });
+});
+
+function checkFixture(overrides: Partial<WatchCheck> = {}): WatchCheck {
+  return { auditTotal: 0, sonarIssues: 0, upstreamHead: "abc1234", ...overrides };
+}
+
+function makeWatchDeps(overrides: Partial<WatchDeps> = {}): { deps: WatchDeps; mocks: WatchDepsMocks } {
+  const hasRoomForWatch = vi.fn((): boolean => true);
+  const sleep = vi.fn(async (_ms: number): Promise<void> => {});
+  const check = vi.fn(async (): Promise<WatchCheck> => checkFixture());
+  const fixRound = vi.fn(async (): Promise<{ newJobs: number }> => ({ newJobs: 0 }));
+  const log = vi.fn(async (_event: string, _detail?: unknown): Promise<void> => {});
+  const minutesLeft = vi.fn((): number => 120);
+  const mocks = { hasRoomForWatch, sleep, check, fixRound, log, minutesLeft };
+  return { deps: { ...mocks, waitMinutes: 20, ...overrides }, mocks };
+}
+
+type WatchDepsMocks = ReturnType<typeof makeWatchDeps>["mocks"];
+
+/** Lets the first <count> room checks say yes, then no, one call per loop turn. */
+function roomFor(count: number): () => boolean {
+  let calls = 0;
+  return (): boolean => {
+    calls += 1;
+    return calls <= count;
+  };
+}
+
+describe("runWatch", () => {
+  it("repeats quiet watches until there is no room and returns the count", async () => {
+    const { deps, mocks } = makeWatchDeps();
+    mocks.hasRoomForWatch.mockImplementation(roomFor(3));
+
+    const result = await runWatch(deps);
+
+    expect(result).toEqual({ watches: 3, changes: 0 });
+    // The baseline plus one check per watch, all quiet.
+    expect(mocks.check).toHaveBeenCalledTimes(4);
+    expect(mocks.sleep).toHaveBeenCalledTimes(3);
+    expect(mocks.sleep).toHaveBeenCalledWith(20 * 60 * 1000);
+    expect(mocks.fixRound).not.toHaveBeenCalled();
+    expect(mocks.log).toHaveBeenCalledWith("night.watch", {
+      watch: 1,
+      minutesLeft: 120,
+      auditTotal: 0,
+      sonarIssues: 0,
+      upstreamHead: "abc1234",
+    });
+    const watchLogs = mocks.log.mock.calls.filter(([event]) => event === "night.watch");
+    expect(watchLogs).toHaveLength(3);
+    expect(watchLogs.map(([, detail]) => (detail as { watch: number }).watch)).toEqual([1, 2, 3]);
+  });
+
+  it("runs a fix round once when the audit total goes up and re-baselines", async () => {
+    const { deps, mocks } = makeWatchDeps();
+    mocks.hasRoomForWatch.mockImplementation(roomFor(2));
+    mocks.check
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 0 }))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 5 }))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 5 }))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 5 }));
+
+    const result = await runWatch(deps);
+
+    expect(result).toEqual({ watches: 2, changes: 1 });
+    expect(mocks.fixRound).toHaveBeenCalledTimes(1);
+    expect(mocks.log).toHaveBeenCalledWith("night.watch.change", {
+      watch: 1,
+      before: checkFixture({ auditTotal: 0 }),
+      after: checkFixture({ auditTotal: 5 }),
+    });
+    // The re-baselined second watch reports the new audit total.
+    expect(mocks.log).toHaveBeenCalledWith("night.watch", {
+      watch: 2,
+      minutesLeft: 120,
+      auditTotal: 5,
+      sonarIssues: 0,
+      upstreamHead: "abc1234",
+    });
+    expect(mocks.check).toHaveBeenCalledTimes(4);
+  });
+
+  it("runs a fix round when the sonar issue count goes up", async () => {
+    const { deps, mocks } = makeWatchDeps({ waitMinutes: 5 });
+    mocks.hasRoomForWatch.mockImplementation(roomFor(1));
+    mocks.check
+      .mockResolvedValueOnce(checkFixture({ sonarIssues: 0 }))
+      .mockResolvedValueOnce(checkFixture({ sonarIssues: 2 }))
+      .mockResolvedValueOnce(checkFixture({ sonarIssues: 2 }));
+
+    const result = await runWatch(deps);
+
+    expect(result).toEqual({ watches: 1, changes: 1 });
+    expect(mocks.fixRound).toHaveBeenCalledTimes(1);
+    expect(mocks.sleep).toHaveBeenCalledWith(5 * 60 * 1000);
+  });
+
+  it("runs a fix round when the upstream head changes", async () => {
+    const { deps, mocks } = makeWatchDeps();
+    mocks.hasRoomForWatch.mockImplementation(roomFor(1));
+    mocks.check
+      .mockResolvedValueOnce(checkFixture({ upstreamHead: "aaa1111" }))
+      .mockResolvedValueOnce(checkFixture({ upstreamHead: "bbb2222" }))
+      .mockResolvedValueOnce(checkFixture({ upstreamHead: "bbb2222" }));
+
+    const result = await runWatch(deps);
+
+    expect(result).toEqual({ watches: 1, changes: 1 });
+    expect(mocks.fixRound).toHaveBeenCalledTimes(1);
+    expect(mocks.log).toHaveBeenCalledWith("night.watch.change", {
+      watch: 1,
+      before: checkFixture({ upstreamHead: "aaa1111" }),
+      after: checkFixture({ upstreamHead: "bbb2222" }),
+    });
+  });
+
+  it("does not run a fix round when the counts go down", async () => {
+    const { deps, mocks } = makeWatchDeps();
+    mocks.hasRoomForWatch.mockImplementation(roomFor(2));
+    mocks.check
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 5, sonarIssues: 3 }))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 2, sonarIssues: 1 }))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 2, sonarIssues: 1 }));
+
+    const result = await runWatch(deps);
+
+    expect(result).toEqual({ watches: 2, changes: 0 });
+    expect(mocks.fixRound).not.toHaveBeenCalled();
+    // The lower counts become the new baseline for the next watch.
+    expect(mocks.log).toHaveBeenCalledWith("night.watch", {
+      watch: 2,
+      minutesLeft: 120,
+      auditTotal: 2,
+      sonarIssues: 1,
+      upstreamHead: "abc1234",
+    });
+  });
+
+  it("logs night.watch.failed and continues with the last good baseline when a check throws", async () => {
+    const { deps, mocks } = makeWatchDeps();
+    mocks.hasRoomForWatch.mockImplementation(roomFor(3));
+    mocks.check
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 0 }))
+      .mockRejectedValueOnce(new Error("audit timed out"))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 0 }))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 0 }));
+
+    const result = await runWatch(deps);
+
+    expect(result).toEqual({ watches: 3, changes: 0 });
+    expect(mocks.log).toHaveBeenCalledWith("night.watch.failed", {
+      watch: 1,
+      reason: "audit timed out",
+    });
+    expect(mocks.fixRound).not.toHaveBeenCalled();
+    // The failed watch keeps the last good baseline for the watches after it.
+    const watchLogs = mocks.log.mock.calls.filter(([event]) => event === "night.watch");
+    expect(watchLogs).toHaveLength(3);
+    expect(watchLogs[2][1]).toMatchObject({ watch: 3, auditTotal: 0 });
+  });
+
+  it("logs the reason of a check that rejects without an Error", async () => {
+    const { deps, mocks } = makeWatchDeps();
+    mocks.hasRoomForWatch.mockImplementation(roomFor(1));
+    mocks.check.mockResolvedValueOnce(checkFixture()).mockRejectedValueOnce("audit exploded");
+
+    const result = await runWatch(deps);
+
+    expect(result).toEqual({ watches: 1, changes: 0 });
+    expect(mocks.log).toHaveBeenCalledWith("night.watch.failed", {
+      watch: 1,
+      reason: "audit exploded",
+    });
+  });
+
+  it("keeps the last good baseline when the re-check after a change throws", async () => {
+    const { deps, mocks } = makeWatchDeps();
+    mocks.hasRoomForWatch.mockImplementation(roomFor(2));
+    mocks.check
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 0 }))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 5 }))
+      .mockRejectedValueOnce(new Error("sonar unreachable"))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 5 }));
+
+    const result = await runWatch(deps);
+
+    // The change ran a fix round; the failed re-check keeps the pre-change
+    // baseline, so the second watch still sees the increase and retries.
+    expect(result).toEqual({ watches: 2, changes: 2 });
+    expect(mocks.fixRound).toHaveBeenCalledTimes(2);
+    expect(mocks.log).toHaveBeenCalledWith("night.watch.failed", {
+      watch: 1,
+      reason: "sonar unreachable",
+    });
+    expect(mocks.log).toHaveBeenCalledWith("night.watch", {
+      watch: 2,
+      minutesLeft: 120,
+      auditTotal: 0,
+      sonarIssues: 0,
+      upstreamHead: "abc1234",
+    });
+  });
+});
+
+describe("readWatchMinutes", () => {
+  it("defaults to 20 minutes when LAZARUS_WATCH_MINUTES is unset or blank", () => {
+    expect(DEFAULT_WATCH_MINUTES).toBe(20);
+    expect(readWatchMinutes({})).toBe(20);
+    expect(readWatchMinutes({ LAZARUS_WATCH_MINUTES: "" })).toBe(20);
+    expect(readWatchMinutes({ LAZARUS_WATCH_MINUTES: "   " })).toBe(20);
+  });
+
+  it("accepts a positive integer and trims whitespace", () => {
+    expect(readWatchMinutes({ LAZARUS_WATCH_MINUTES: "30" })).toBe(30);
+    expect(readWatchMinutes({ LAZARUS_WATCH_MINUTES: " 45 " })).toBe(45);
+  });
+
+  it("rejects values that are not a positive integer", () => {
+    for (const raw of ["0", "-5", "1.5", "abc", "20minutes", "Infinity"]) {
+      expect(() => readWatchMinutes({ LAZARUS_WATCH_MINUTES: raw })).toThrow(
+        /LAZARUS_WATCH_MINUTES must be a positive integer/,
+      );
+    }
   });
 });
