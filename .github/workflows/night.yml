@@ -256,6 +256,8 @@ jobs:
           # A night split into legs keeps one budget, counted from the night's first start.
           if [ -n "${{ inputs.night_hours }}" ]; then export NIGHT_MAX_HOURS="${{ inputs.night_hours }}"; fi
           export LAZARUS_VERIFY_MARGIN_MINUTES=8
+          # Every night command (npm, the patient tests, the Sonar scan with its 20-minute gate wait) stops after this.
+          export LAZARUS_COMMAND_TIMEOUT_MINUTES=25
           export NIGHT_MAX_JOBS="${{ inputs.max_jobs }}"
           export LAZARUS_SURGEON_TIMEOUT_MINUTES="${{ inputs.surgeon_minutes }}"
           export LAZARUS_PATIENT_TEST_COMMAND="${{ inputs.test_command }}"
