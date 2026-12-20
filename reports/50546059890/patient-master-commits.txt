@@ -1,0 +1,21 @@
+b6b77fd merge job J04: Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade (gate passed)
+9fa4342 job J04: Remove or replace the devDependency taper, which pulls in uglify-js that have no safe upgrade
+69aca59 merge job J02: Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade (gate passed)
+ea3b424 job J02: Remove or replace the devDependency coveralls, which pulls in form-data, qs, request, tough-cookie, uuid that have no safe upgrade
+d76357f merge job J03: Upgrade standard to 17.1.2 in package.json, which clears shelljs (gate passed)
+6f2ae26 job J03: Upgrade standard to 17.1.2 in package.json, which clears shelljs
+13f459a merge job J01: Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-traverse to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night's tests do not run uses it (gate passed)
+10cd229 job J01: Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-traverse to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night's tests do not run uses it
+b539d57 merge job J16: Fix 2 SonarQube code smells in request.js (gate passed)
+c058c51 job J16: Fix 2 SonarQube code smells in request.js
+a257f57 merge job J12: Fix 1 SonarQube code smell in lib/multipart.js (gate passed)
+55cea51 job J12: Fix 1 SonarQube code smell in lib/multipart.js
+dad9d92 merge job J10: Fix 3 SonarQube code smells in lib/helpers.js (gate passed)
+c4fd164 job J10: Fix 3 SonarQube code smells in lib/helpers.js
+bbd8da8 merge job J13: Fix 1 SonarQube vulnerability in lib/oauth.js (gate passed)
+fefe0f1 job J13: Fix 1 SonarQube vulnerability in lib/oauth.js
+550a751 job J13: Fix 1 SonarQube vulnerability in lib/oauth.js
+07f85d0 merge job J14: Fix 1 SonarQube bug in lib/oauth.js (gate passed)
+e1f2ff7 job J14: Fix 1 SonarQube bug in lib/oauth.js
+42fe802 merge job J15: Fix 1 SonarQube bug in lib/tunnel.js (gate passed)
+b707871 job J15: Fix 1 SonarQube bug in lib/tunnel.js

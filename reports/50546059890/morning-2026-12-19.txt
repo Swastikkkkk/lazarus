@@ -1,0 +1,30 @@
+Quiet shift: 10 of 14 jobs merged clean; 4 need a human after 2 failed attempts each.
+Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request for 3.7 hours.
+
+What changed:
+share of code checked by tests: 90.6% to 90.5% (worse)
+bugs found by SonarQube: 2 to 0 (better)
+security issues found by SonarQube: 2 to 1 (better)
+code quality warnings: 7 to 1 (better)
+known security warnings in its packages: 40 to 24 (better)
+packages behind their latest version: 3 to 1 (better)
+
+Fixed:
+10 fixes were merged after passing the tests and the SonarQube quality gate:
+- Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-traverse to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night's tests do not run uses it
+and 9 more
+
+What went wrong:
+- J11 (Fix 1 SonarQube vulnerability in lib/helpers.js): needs a human after 2 attempts: SonarQube quality gate failed
+and 4 more
+
+Needs you:
+- J11 needs a human after 2 attempts: SonarQube quality gate failed
+and 5 more
+
+No safe fix:
+Every critical and high advisory has a planned fix job.
+
+Full report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50546059890
+Run log: https://github.com/Swastikkkkk/lazarus/actions/runs/50546059890
+Repo: https://github.com/Swastikkkkk/request.git
