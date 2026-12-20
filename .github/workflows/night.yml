@@ -54,6 +54,18 @@ on:
       nvidia_key:
         description: "NVIDIA key to try first (1 or 2); the other one is the fallback"
         default: "1"
+      night_id:
+        description: "Continue this night (its id without the night- prefix); empty starts a new one"
+        default: ""
+      prev_run:
+        description: "Run id of the previous leg, whose saved state this leg restores"
+        default: ""
+      legs_left:
+        description: "How many more legs to start if this leg runs out of time before the night ends"
+        default: "0"
+      night_hours:
+        description: "Whole night's budget in hours across all legs; empty uses this leg's minutes"
+        default: ""
       surgeon_first:
         description: "Provider the Surgeon tries first: nvidia or groq (Groq free tier caps requests at 8000 tokens a minute, too small for most Tirion runs)"
         type: choice
@@ -62,6 +74,8 @@ on:
 
 permissions:
   contents: write
+  # actions: read restores the previous leg's state, actions: write starts the next leg.
+  actions: write
 
 concurrency:
   # One night per runner, so GitHub's runner and the laptop can each run one.
@@ -84,8 +98,8 @@ jobs:
       TIRION_PROVIDER_PROFILE: nvidia
       TIRION_BASE_MODEL: nvidia/nemotron-3-ultra-550b-a55b
       LAZARUS_WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      # One id per workflow run: a rerun resumes the same night, a new run never reuses an old night's work.
-      LAZARUS_RUN_ID: night-${{ github.run_id }}
+      # One id per night: a rerun or a later leg (night_id) resumes the same night, a new run starts a new one.
+      LAZARUS_RUN_ID: night-${{ inputs.night_id || github.run_id }}
       # The Omega Planner tries this model once when its first model stalls or fails.
       LAZARUS_AGENT_FALLBACK_MODEL: minimaxai/minimax-m3.1-flash
     steps:
@@ -122,6 +136,22 @@ jobs:
         run: |
           git config --global user.name "Lazarus night crew"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Restore the previous leg
+        if: inputs.prev_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: night-carry-${{ inputs.prev_run }}
+          run-id: ${{ inputs.prev_run }}
+          github-token: ${{ github.token }}
+          path: carry-in
+
+      - name: Unpack the previous leg
+        if: inputs.prev_run != ''
+        run: |
+          tar -xzf carry-in/carry.tgz
+          echo "restored the saved state and patient checkout of run ${{ inputs.prev_run }}"
+          ls runs/state
 
       - name: Start a fresh night
         if: inputs.fresh
@@ -194,6 +224,7 @@ jobs:
           echo "second=$(echo $ordered | awk '{print ($2==""?$1:$2)}')" >> "$GITHUB_OUTPUT"
 
       - name: Run the night
+        id: night
         # Only this step gets the time limit, so a long last surgery can't take the report down with it.
         timeout-minutes: ${{ fromJSON(inputs.minutes) }}
         env:
@@ -208,6 +239,8 @@ jobs:
           # night.ts reserves a full Surgeon try plus LAZARUS_VERIFY_MARGIN_MINUTES before it starts any try,
           # so the deadline only leaves room for the closing vitals and the step itself.
           export NIGHT_MAX_HOURS=$(awk -v m="${{ inputs.minutes }}" 'BEGIN { h = (m - 12) / 60; if (h < 0.1) h = 0.1; printf "%.2f", h }')
+          # A night split into legs keeps one budget, counted from the night's first start.
+          if [ -n "${{ inputs.night_hours }}" ]; then export NIGHT_MAX_HOURS="${{ inputs.night_hours }}"; fi
           export LAZARUS_VERIFY_MARGIN_MINUTES=8
           export NIGHT_MAX_JOBS="${{ inputs.max_jobs }}"
           export LAZARUS_SURGEON_TIMEOUT_MINUTES="${{ inputs.surgeon_minutes }}"
@@ -350,3 +383,37 @@ jobs:
             reports/
           include-hidden-files: true
           if-no-files-found: warn
+
+      # The state and the patient checkout, so the next leg on a fresh runner picks up where this one stopped.
+      - name: Save the state for the next leg
+        if: always() && steps.scan.outputs.clean == 'true'
+        run: |
+          mkdir -p carry-out runs/state
+          tar --exclude='node_modules' --exclude='.scannerwork' -czf carry-out/carry.tgz runs/state $( [ -d workspace ] && echo workspace )
+          ls -la carry-out
+
+      - name: Upload the state for the next leg
+        if: always() && steps.scan.outputs.clean == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-carry-${{ github.run_id }}
+          path: carry-out/carry.tgz
+          retention-days: 3
+
+      - name: Start the next leg
+        if: always() && steps.scan.outputs.clean == 'true' && steps.night.outcome != 'success' && inputs.legs_left != '0' && inputs.legs_left != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          left=$(( ${{ inputs.legs_left }} - 1 ))
+          gh workflow run night.yml --repo "${{ github.repository }}" --ref main \
+            -f target_repo_url="${{ inputs.target_repo_url }}" -f target_branch="${{ inputs.target_branch }}" \
+            -f sonar_project_key="${{ inputs.sonar_project_key }}" -f push_patient="${{ inputs.push_patient }}" \
+            -f runner="${{ inputs.runner }}" -f minutes="${{ inputs.minutes }}" -f max_jobs="${{ inputs.max_jobs }}" \
+            -f surgeon_minutes="${{ inputs.surgeon_minutes }}" -f test_command="${{ inputs.test_command }}" -f fresh=false \
+            -f plan_concerns="${{ inputs.plan_concerns }}" -f install_command="${{ inputs.install_command }}" \
+            -f sonar_sources="${{ inputs.sonar_sources }}" -f sonar_tests="${{ inputs.sonar_tests }}" \
+            -f nvidia_key="${{ inputs.nvidia_key }}" -f surgeon_first="${{ inputs.surgeon_first }}" \
+            -f night_id="${{ inputs.night_id || github.run_id }}" -f prev_run="${{ github.run_id }}" \
+            -f legs_left="$left" -f night_hours="${{ inputs.night_hours }}"
+          echo "started the next leg of night ${{ inputs.night_id || github.run_id }} ($left more after it)"
