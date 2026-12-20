@@ -1,0 +1,165 @@
+import type { Job } from "./agents/planner.js";
+import type { PatientVitals } from "./agents/triage.js";
+
+/**
+ * Fix rounds: the loop that keeps treating the patient after the first plan.
+ *
+ * Each round reuses its saved jobs when there are any (a resumed night), or
+ * triages, plans, drops the jobs whose done condition an earlier round
+ * already satisfied and renumbers the rest past every id the night has used.
+ * Then every job runs, a second pass takes over the round's jobs, and the
+ * round is logged as finished. A round's plan is checkpointed under the jobId
+ * "rounds" with the step "round-<n>" and the jobs as data, so a resumed
+ * night reuses the same jobs instead of planning again.
+ *
+ * This module is pure orchestration: every dependency is injected, so it
+ * never imports the night loop, the checkpoint store or the logger.
+ */
+
+/** The checkpoint jobId a round's plan is saved under. */
+export const ROUNDS_JOB_ID = "rounds";
+
+/** The checkpoint step name of round <n>: "round-<n>". */
+export function roundStepName(round: number): string {
+  return `round-${round}`;
+}
+
+/** A done condition compared case-insensitively and trimmed. */
+export function normalizeDoneCondition(text: string): string {
+  return text.trim().toLowerCase();
+}
+
+/**
+ * Removes the jobs whose done condition a previous round already tried, so a
+ * resumed night does not redo them. Both sides are compared after
+ * normalizeDoneCondition, so the set may carry raw or normalized conditions.
+ * The input array is not modified.
+ */
+export function dropAlreadyTried(jobs: readonly Job[], triedDoneConditions: ReadonlySet<string>): Job[] {
+  const tried = new Set<string>();
+  for (const condition of triedDoneConditions) {
+    tried.add(normalizeDoneCondition(condition));
+  }
+  return jobs.filter((job) => !tried.has(normalizeDoneCondition(job.doneCondition)));
+}
+
+/**
+ * Continues the J-numbering past the highest existing id: from J09 comes
+ * J10, from J14 comes J15, J16. Ids are zero-padded to two digits like the
+ * planner's, and an id already used is never handed out again. Ids that are
+ * not J-numbers are ignored.
+ */
+export function nextJobIds(existingIds: readonly string[], count: number): string[] {
+  let highest = 0;
+  for (const id of existingIds) {
+    const match = /^J(\d+)$/.exec(id.trim());
+    if (match !== null) {
+      highest = Math.max(highest, Number(match[1]));
+    }
+  }
+  const ids: string[] = [];
+  for (let index = 1; index <= count; index += 1) {
+    ids.push(`J${String(highest + index).padStart(2, "0")}`);
+  }
+  return ids;
+}
+
+/** What a round's jobs ended up as, counted for the round's finished event. */
+export interface RoundOutcome {
+  merged: number;
+  needsHuman: number;
+  noSafeFix: number;
+}
+
+/**
+ * Every dependency runFixRounds needs: budgets, planning, persistence and
+ * the per-job work itself. Injected so the loop can be tested with fakes and
+ * the night loop can wire it to the real checkpoint store, logger and surgeon.
+ */
+export interface FixRoundsDeps {
+  /** True while the night still has room (time and attempts) for another job. */
+  hasRoomForTry(): boolean;
+  /** True while the night is under its job cap. */
+  underJobCap(): boolean;
+  /** Re-assesses the patient; only called when a round has no saved plan. */
+  triage(): Promise<PatientVitals>;
+  /** Plans jobs from fresh vitals. */
+  plan(vitals: PatientVitals): Promise<{ jobs: Job[] }>;
+  /** Done conditions an earlier round already satisfied, normalized or raw. */
+  triedDoneConditions(): Set<string>;
+  /** Every job id the night has used so far, so new ids never reuse one. */
+  existingIds(): string[];
+  /** The jobs saved for a round, or undefined when the round has no saved plan. */
+  loadRound(round: number): Promise<Job[] | undefined>;
+  /** Saves a round's jobs under the "rounds" checkpoint (step "round-<n>"). */
+  saveRound(round: number, jobs: Job[]): Promise<void>;
+  /** Runs one job through the surgeon, verifier, gate and merge. */
+  runJob(job: Job): Promise<void>;
+  /** The second pass over a finished round's jobs. */
+  secondPass(jobs: Job[]): Promise<void>;
+  /** Counts what a round's jobs ended up as. */
+  outcome(jobs: Job[]): RoundOutcome;
+  /** Logs one event of the night; the night loop maps these to its logger. */
+  log(event: string, detail?: unknown): Promise<void>;
+  /** The round number to start at (the first unfinished round of a resumed night). */
+  startRound: number;
+}
+
+export interface FixRoundsResult {
+  /** How many rounds ran jobs. */
+  rounds: number;
+}
+
+/** Gives each job the id at its position, keeping every other field. */
+function assignJobIds(jobs: readonly Job[], ids: readonly string[]): Job[] {
+  return jobs.map((job, index) => ({ ...job, id: ids[index] }));
+}
+
+/**
+ * Runs fix rounds until the night says stop: no room for another try, over
+ * the job cap, or a round left with no jobs. Each round either reuses its
+ * saved jobs or triages, plans, drops the already-tried done conditions and
+ * renumbers; then every job runs (stopping when the budgets bite mid-round),
+ * the second pass takes over the round's jobs, and the round is logged as
+ * finished. Returns the number of rounds that ran jobs.
+ */
+export async function runFixRounds(deps: FixRoundsDeps): Promise<FixRoundsResult> {
+  let rounds = 0;
+  for (let round = deps.startRound; ; round += 1) {
+    if (!deps.hasRoomForTry() || !deps.underJobCap()) {
+      break;
+    }
+    let jobs = await deps.loadRound(round);
+    if (jobs === undefined) {
+      const vitals = await deps.triage();
+      const planned = await deps.plan(vitals);
+      const fresh = dropAlreadyTried(planned.jobs, deps.triedDoneConditions());
+      jobs = assignJobIds(fresh, nextJobIds(deps.existingIds(), fresh.length));
+      await deps.saveRound(round, jobs);
+    }
+    if (jobs.length === 0) {
+      await deps.log("night.round.none", { round });
+      break;
+    }
+    await deps.log("night.round.started", { round, jobs: jobs.map((job) => job.id) });
+    let ranAny = false;
+    let interrupted = false;
+    for (const job of jobs) {
+      if (!deps.hasRoomForTry() || !deps.underJobCap()) {
+        interrupted = true;
+        break;
+      }
+      await deps.runJob(job);
+      ranAny = true;
+    }
+    if (ranAny) {
+      rounds += 1;
+    }
+    if (interrupted) {
+      break;
+    }
+    await deps.secondPass(jobs);
+    await deps.log("night.round.finished", { round, ...deps.outcome(jobs) });
+  }
+  return { rounds };
+}
