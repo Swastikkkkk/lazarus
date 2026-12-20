@@ -17,7 +17,9 @@ let tmpDir: string;
 let oldOmegaHome: string | undefined;
 const NOW = "2026-12-19T21:04:11.532Z";
 const fixedNow = () => new Date(NOW);
-const env = { TARGET_REPO_URL: "https://example.test/patient.git", TARGET_BRANCH: "main" };
+// A huge watch wait leaves no room for a watch, so a night without its own
+// LAZARUS_WATCH_MINUTES never watches; the watch tests set their own value.
+const env = { TARGET_REPO_URL: "https://example.test/patient.git", TARGET_BRANCH: "main", LAZARUS_WATCH_MINUTES: "100000" };
 
 beforeEach(async () => {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-night-"));
@@ -139,6 +141,7 @@ async function execute(steps: Partial<NightSteps>, extra: Partial<NightOptions> 
     logger,
     checkpoints,
     gitRunner: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+    sleep: async () => {},
     steps,
     ...extra,
   });
@@ -335,7 +338,7 @@ describe("CLI", () => {
       stdout: { write: (text: string) => { output += text; } },
       run: async ({ logger }) => {
         await logger?.log({ agent: "night", event: "night.finished" });
-        return { reason: "plan_complete", jobsAttempted: 0, jobsMerged: 0, jobsNeedsHuman: 0, jobsSkipped: 0, jobsNoSafeFix: 0, rounds: 0, runStamp: "test" };
+        return { reason: "plan_complete", jobsAttempted: 0, jobsMerged: 0, jobsNeedsHuman: 0, jobsSkipped: 0, jobsNoSafeFix: 0, rounds: 0, watches: 0, changes: 0, runStamp: "test" };
       },
     });
     expect(code).toBe(0);
@@ -796,6 +799,124 @@ describe("fix rounds", () => {
     expect(result).toMatchObject({ reason: "plan_complete", rounds: 1, jobsAttempted: 2, jobsMerged: 2 });
     const logged = await events(logger);
     expect(logged.find((event) => event.event === "night.round.started")?.detail).toMatchObject({ round: 1, jobs: ["J02"] });
+  });
+});
+
+describe("watch", () => {
+  const watchEnv = { ...env, LAZARUS_WATCH_MINUTES: "1", NIGHT_MAX_HOURS: "1", LAZARUS_SURGEON_TIMEOUT_MINUTES: "1", LAZARUS_VERIFY_MARGIN_MINUTES: "0" };
+
+  it("a night with an empty fix round and room left logs night.watch entries, finishes with reason deadline and counts watches", async () => {
+    let current = Date.parse(NOW);
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      return plannerCalls === 1 ? plan(1) : { jobs: [], totalFindings: 0, droppedCount: 0 };
+    });
+    const { result, logger } = await execute(steps, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+      },
+    });
+    expect(result.reason).toBe("deadline");
+    expect(result.watches).toBeGreaterThan(0);
+    expect(result.changes).toBe(0);
+    const logged = await events(logger);
+    const watchEvents = logged.filter((event) => event.event === "night.watch");
+    expect(watchEvents).toHaveLength(result.watches);
+    expect(watchEvents[0]?.detail).toMatchObject({ watch: 1, minutesLeft: 60, auditTotal: 0, sonarIssues: 0, upstreamHead: "" });
+    expect(logged.find((event) => event.event === "night.round.none")?.detail).toMatchObject({ round: 1 });
+    expect(logged.at(-1)?.event).toBe("night.finished");
+  });
+
+  it("a watch that sees a new advisory starts a fix round that merges a job", async () => {
+    let current = Date.parse(NOW);
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      if (plannerCalls === 1) {
+        return plan(1);
+      }
+      if (plannerCalls === 2) {
+        return { jobs: [], totalFindings: 0, droppedCount: 0 };
+      }
+      return { jobs: [{ ...jobs(1)[0], id: "J02", doneCondition: "npm test exits 0" }], totalFindings: 1, droppedCount: 0 };
+    });
+    let advisories = 0;
+    steps.triage = vi.fn(async (): Promise<PatientVitals> => ({
+      ...vitals(),
+      audit: { counts: { info: 0, low: 0, moderate: 0, high: advisories, critical: 0 }, packages: [] },
+    }));
+    const { result, logger } = await execute(steps, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+        advisories = 1;
+      },
+    });
+    expect(steps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01", "J02"]);
+    expect(result).toMatchObject({ reason: "deadline", jobsAttempted: 2, jobsMerged: 2, rounds: 1, changes: 1 });
+    expect(result.watches).toBeGreaterThan(0);
+    const logged = await events(logger);
+    expect(logged.find((event) => event.event === "night.watch.change")?.detail)
+      .toMatchObject({ before: { auditTotal: 0 }, after: { auditTotal: 1 } });
+    expect(logged.find((event) => event.event === "night.round.started")?.detail).toMatchObject({ round: 2, jobs: ["J02"] });
+    expect(logged.at(-1)?.event).toBe("night.finished");
+  });
+
+  it("rejects an invalid LAZARUS_WATCH_MINUTES before any job starts", async () => {
+    const steps = fakeSteps(plan(1));
+    for (const raw of ["abc", "0", "1.5", "-2"]) {
+      await expect(
+        execute(steps, { env: { ...env, LAZARUS_WATCH_MINUTES: raw } }),
+      ).rejects.toThrow("LAZARUS_WATCH_MINUTES must be a positive integer");
+    }
+    expect(steps.triage).not.toHaveBeenCalled();
+    expect(steps.surgeon).not.toHaveBeenCalled();
+  });
+
+  it("a night resumed during a watch goes straight back to watching and never plans a saved round twice", async () => {
+    let current = Date.parse(NOW);
+    const first = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    first.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      return plannerCalls === 1 ? plan(1) : { jobs: [], totalFindings: 0, droppedCount: 0 };
+    });
+    const firstNight = await execute(first, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+      },
+    });
+    expect(firstNight.result.reason).toBe("deadline");
+    expect(firstNight.result.watches).toBeGreaterThan(0);
+
+    // The watch left the empty round-1 plan in the checkpoints; the resumed night
+    // reuses it, watches again and never calls the planner or the surgeon.
+    const resumed = fakeSteps(plan(1));
+    resumed.planner = vi.fn(async (): Promise<Plan> => {
+      throw new Error("planner must be skipped for a saved round");
+    });
+    const { result, logger } = await execute(resumed, {
+      env: { ...watchEnv, NIGHT_MAX_HOURS: "2" },
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+      },
+    });
+    expect(resumed.planner).not.toHaveBeenCalled();
+    expect(resumed.surgeon).not.toHaveBeenCalled();
+    expect(result.reason).toBe("deadline");
+    expect(result.watches).toBeGreaterThan(0);
+    const logged = await events(logger);
+    expect(logged.find((event) => event.event === "night.round.none")?.detail).toMatchObject({ round: 1 });
+    expect(logged.some((event) => event.event === "night.round.failed")).toBe(false);
   });
 });
 

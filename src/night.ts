@@ -50,8 +50,12 @@ import {
 import {
   normalizeDoneCondition,
   ROUNDS_JOB_ID,
+  readWatchMinutes,
   roundStepName,
   runFixRounds,
+  runWatch,
+  type FixRoundsDeps,
+  type WatchCheck,
 } from "./rounds.js";
 
 export const NIGHT_AGENT = "night";
@@ -82,6 +86,10 @@ export interface NightSummary {
   jobsNoSafeFix: number;
   /** Fix rounds that ran jobs after the first plan. */
   rounds: number;
+  /** Watches that ran after the fix rounds, counting every logged check. */
+  watches: number;
+  /** Watches that found new work and ran a fix round. */
+  changes: number;
   runStamp: string;
 }
 
@@ -101,7 +109,16 @@ export interface NightOptions {
   triageRunner?: (env: NodeJS.ProcessEnv, options?: { fetch?: typeof fetch }) => Promise<import("./agents/planner-agent.js").OmegaAgentRunner>;
   /** Injected command runner for pre-checks; defaults to runCommand. */
   commandRunner?: CommandRunner;
+  /** Sleeps between two watches in milliseconds; defaults to a setTimeout promise so tests never wait. */
+  sleep?: (ms: number) => Promise<void>;
   steps?: Partial<NightSteps>;
+}
+
+/** The real wait between two watches: a setTimeout promise. */
+function sleepMilliseconds(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 type StoredJobStatus =
@@ -181,6 +198,8 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   readSurgeonTimeoutMinutes(env);
   // After-vitals budget: must be a positive integer; invalid stops the night before the first job.
   readAfterVitalsMinutes(env);
+  // Watch budget: must be a positive integer; invalid stops the night before the first job.
+  const watchMinutes = readWatchMinutes(env);
   const config = loadConfig(env);
   const now = options.now ?? (() => new Date());
   const firstNow = now();
@@ -366,8 +385,8 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
       }
     }
   };
-  try {
-    const { rounds } = await runFixRounds({
+  /** The fix-round dependencies for one pass over the rounds, starting at round <start>. */
+  const buildRoundDeps = (start: number): FixRoundsDeps => ({
       hasRoomForTry: () => {
         const nowMs = context.now().getTime();
         if (nowMs >= deadlineMs || (deadlineMs - nowMs) / 60000 < needMinutes) {
@@ -507,15 +526,76 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
           }
         }
       },
-      startRound,
-    });
-    roundsRun = rounds;
+      startRound: start,
+  });
+  try {
+    const { rounds } = await runFixRounds(buildRoundDeps(startRound));
+    roundsRun += rounds;
   } catch (error) {
     if (!(error instanceof RoundPlanCrash)) {
       throw error;
     }
   }
   if (reason === "plan_complete" && deadlineStoppedRound) {
+    reason = "deadline";
+  }
+
+  // Watch: after the fix rounds planned no new jobs, keep an eye on the patient
+  // until the deadline leaves no more room. The room check reserves the watch
+  // wait, the after-vitals budget and one job's need. A night that stopped at
+  // the job cap never watches; a watch that runs ends near the deadline.
+  let watches = 0;
+  let watchChanges = 0;
+  const hasRoomForWatch = (): boolean => {
+    const minutesLeft = (deadlineMs - context.now().getTime()) / 60000;
+    return minutesLeft > watchMinutes + afterVitalsMinutes + needMinutes;
+  };
+  if (reason !== "NIGHT_MAX_JOBS" && hasRoomForWatch()) {
+    const watchResult = await runWatch({
+      hasRoomForWatch,
+      waitMinutes: watchMinutes,
+      sleep: options.sleep ?? sleepMilliseconds,
+      check: async (): Promise<WatchCheck> => {
+        const fresh = await context.steps.triage({
+          repoPath: context.patientPath,
+          config: context.config,
+          env: context.env,
+          logger: context.logger,
+          checkpoints: undefined,
+          now: context.now,
+        });
+        const auditCounts = fresh.audit.counts;
+        const auditTotal = auditCounts.info + auditCounts.low + auditCounts.moderate + auditCounts.high + auditCounts.critical;
+        const sonarIssues = fresh.sonar.status === "ok" ? fresh.sonar.issues.length : 0;
+        const remote = await context.gitRunner(["ls-remote", "origin", context.config.targetBranch], context.patientPath);
+        if (remote.exitCode !== 0) {
+          throw new Error(`git ls-remote failed${remote.exitCode === null ? "" : ` with code ${remote.exitCode}`}: ${remote.stderr.trim()}`);
+        }
+        const firstLine = remote.stdout.split("\n")[0] ?? "";
+        const upstreamHead = firstLine.trim().split(/\s+/)[0] ?? "";
+        return { auditTotal, sonarIssues, upstreamHead };
+      },
+      fixRound: async () => {
+        const knownIds = new Set(nightJobs.map((job) => job.id));
+        const start = lastPlannedRound(await context.checkpoints.load()) + 1;
+        try {
+          const { rounds: extraRounds } = await runFixRounds(buildRoundDeps(start));
+          roundsRun += extraRounds;
+        } catch (error) {
+          if (!(error instanceof RoundPlanCrash)) {
+            throw error;
+          }
+        }
+        const newJobs = nightJobs.filter((job) => !knownIds.has(job.id)).length;
+        return { newJobs };
+      },
+      log: async (event, detail) => {
+        await context.logger.log({ agent: NIGHT_AGENT, event, detail });
+      },
+      minutesLeft: () => Math.floor((deadlineMs - context.now().getTime()) / 60000),
+    });
+    watches = watchResult.watches;
+    watchChanges = watchResult.changes;
     reason = "deadline";
   }
 
@@ -559,7 +639,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     }
   }
 
-  const summary: NightSummary = { reason, ...counts, rounds: roundsRun, runStamp: logger.runStamp };
+  const summary: NightSummary = { reason, ...counts, rounds: roundsRun, watches, changes: watchChanges, runStamp: logger.runStamp };
   await checkpoints.markStep(NIGHT_AGENT, "finished", "done", undefined, summary);
   await logger.log({ agent: NIGHT_AGENT, event: "night.finished", detail: summary });
   await logger.flush();
@@ -1075,7 +1155,7 @@ function attemptedJobs(records: CheckpointRecord[], jobs: readonly Job[]): numbe
   }).length;
 }
 
-function countJobs(records: CheckpointRecord[], jobs: readonly Job[]): Omit<NightSummary, "reason" | "runStamp" | "rounds"> {
+function countJobs(records: CheckpointRecord[], jobs: readonly Job[]): Omit<NightSummary, "reason" | "runStamp" | "rounds" | "watches" | "changes"> {
   let jobsMerged = 0;
   let jobsNeedsHuman = 0;
   let jobsSkipped = 0;
@@ -1164,6 +1244,20 @@ function lastFinishedRound(records: CheckpointRecord[]): number {
   for (const record of records) {
     if (record.jobId === ROUNDS_JOB_ID && record.status === "done") {
       const match = /^round-(\d+)-finished$/.exec(record.step);
+      if (match !== null) {
+        highest = Math.max(highest, Number(match[1]));
+      }
+    }
+  }
+  return highest;
+}
+
+/** The highest round whose plan was saved under "round-<n>", 0 when none. */
+function lastPlannedRound(records: CheckpointRecord[]): number {
+  let highest = 0;
+  for (const record of records) {
+    if (record.jobId === ROUNDS_JOB_ID && record.status === "done") {
+      const match = ROUND_PLAN_STEP.exec(record.step);
       if (match !== null) {
         highest = Math.max(highest, Number(match[1]));
       }
