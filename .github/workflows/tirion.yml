@@ -111,6 +111,10 @@ jobs:
           if [ -n "$pairs" ]; then echo "models=$pairs" >> "$GITHUB_OUTPUT"; echo "using:$pairs"; exit 0; fi
           echo "no model answered"; exit 1
 
+      - name: Install the repo's dependencies
+        # Tirion builds and tests the repo; without node_modules it spends its time budget installing.
+        run: npm ci --no-audit --no-fund
+
       - name: Install Tirion
         run: |
           curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh -s -- --no-app --no-shell-update
