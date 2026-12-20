@@ -595,6 +595,39 @@ export async function checkPatchedVersionExists(
   }
 }
 
+/**
+ * Fills patchedVersionExists for every audit detail (every package with its
+ * own advisory), whatever fixAvailable says: a downgrade fix or a true fix
+ * does not prove a published version exists outside the advisory range. One
+ * `npm view` per package name per triage — the cache also answers repeated
+ * names without a second registry call. A "*" range means every version is
+ * vulnerable: false without a registry call. A failing registry call keeps
+ * "unknown".
+ */
+export async function fillPatchedVersionExists(
+  entries: Iterable<readonly [string, AuditDetail]>,
+  runner: CommandRunner,
+  repoPath: string,
+): Promise<void> {
+  const cache = new Map<string, true | false | "unknown">();
+  for (const [name, detail] of entries) {
+    if (detail.vulnerableRange === "*") {
+      // Range "*" means every version is vulnerable: no patched version exists, no registry lookup
+      detail.patchedVersionExists = false;
+      continue;
+    }
+    if (!detail.vulnerableRange) {
+      continue;
+    }
+    let patched = cache.get(name);
+    if (patched === undefined) {
+      patched = await checkPatchedVersionExists(runner, repoPath, name, detail.vulnerableRange);
+      cache.set(name, patched);
+    }
+    detail.patchedVersionExists = patched;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // npm outdated
 // ---------------------------------------------------------------------------
@@ -1168,19 +1201,12 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
         detail.directParentsAreDev = allDev;
       }
     }
-    // Check for patched versions for packages with fixAvailable: false
+    // Check for a patched version for every package with its own advisory,
+    // whatever fixAvailable says: a downgrade fix or a true fix does not prove
+    // a published version exists outside the advisory range. One npm view per
+    // package name per triage; "*" needs no registry call.
     if (withDowngrades.details) {
-      for (const [name, detail] of Object.entries(withDowngrades.details)) {
-        const fix = detail.fixAvailable;
-        if (fix === false) {
-          if (detail.vulnerableRange === "*") {
-            // Range "*" means every version is vulnerable: no patched version exists, no registry lookup
-            detail.patchedVersionExists = false;
-          } else if (detail.vulnerableRange) {
-            detail.patchedVersionExists = await checkPatchedVersionExists(runner, repoPath, name, detail.vulnerableRange);
-          }
-        }
-      }
+      await fillPatchedVersionExists(Object.entries(withDowngrades.details), runner, repoPath);
     }
     return withDowngrades;
   });

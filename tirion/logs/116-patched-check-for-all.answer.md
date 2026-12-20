@@ -1,0 +1,10 @@
+Done. Summary:
+
+**What changed** (only `src/agents/triage.ts` and `test/agents/triage.test.ts`):
+
+- **`src/agents/triage.ts`** — new exported `fillPatchedVersionExists(entries, runner, repoPath)`: runs the patched-version check for **every** audit detail (every package with its own advisory), whatever `fixAvailable` says. `"*"` → `false` with no registry call; empty range → left `"unknown"`; answers are cached in a `Map` keyed by package name, so `npm view` runs once per package per triage; a failing call keeps `"unknown"`. The `buildVitals` audit step now calls it for all details, replacing the loop that only checked `fixAvailable === false` — so babel-traverse (downgrade object, `<7.23.2`) and elliptic (`fixAvailable: true`, `<=6.6.1`) get checked and come out `false` (all published versions, prereleases included, sit inside the range), instead of staying `"unknown"` and getting planned anyway.
+- **`test/agents/triage.test.ts`** — 8 new tests, all with mocked runners: babel-traverse/elliptic shapes as `checkPatchedVersionExists` units; a `fillPatchedVersionExists` block (downgrade fix and `true` fix both checked, `npm view` once per package even with repeated names, `"*"` → no call, empty range untouched, failing lookup → `"unknown"`); and a `buildVitals` end-to-end test asserting all six outcomes plus the exact `npm view` call list. The existing `"*"` test now also asserts no `npm view` call is made.
+
+**Verification**: changed tests first (131 passed, 0 skipped), then `npx tsc --noEmit` (clean), `npm run build` (exit 0), and the full suite with coverage: **1101 tests passed across 27 files, 0 skipped**.
+
+**Coverage of the touched file**: `src/agents/triage.ts` — 98.47% lines, 98.35% stmts, 89.03% branches, 100% funcs; every line of the new code is covered (remaining uncovered lines are pre-existing). Overall line coverage 97.42%, well above the 80% bar. No commit/push, per the standing rules. Note: `tirion/logs/available-models.txt` was already modified in the worktree before this task; I left it untouched.

@@ -24,8 +24,10 @@ import {
   compareVersions,
   versionSatisfiesRange,
   checkPatchedVersionExists,
+  fillPatchedVersionExists,
   type CommandOutcome,
   type CommandRunner,
+  type AuditDetail,
   type AuditResult,
 } from "../../src/agents/triage.js";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
@@ -830,6 +832,106 @@ describe("checkPatchedVersionExists", () => {
     // checkPatchedVersionExists looks for versions that DON'T satisfy the vulnerable range
     // Since 1.0.0 satisfies >=1.0.0, there's no patched version, so it returns false
     expect(result).toBe(false);
+  });
+
+  it("counts prerelease versions as published versions", async () => {
+    const runner = vi.fn(async () => ({
+      exitCode: 0,
+      stdout: JSON.stringify(["6.18.2", "7.0.0-beta.2", "7.0.0-beta.3"]),
+      stderr: "",
+    }));
+    // babel-traverse shape: every published version, prereleases included,
+    // sits below 7.23.2, so no patched version exists.
+    const result = await checkPatchedVersionExists(runner, "/tmp/repo", "babel-traverse", "<7.23.2");
+    expect(result).toBe(false);
+  });
+
+  it("returns false when the newest published version sits at the <= bound", async () => {
+    const runner = vi.fn(async () => ({
+      exitCode: 0,
+      stdout: JSON.stringify(["6.5.4", "6.6.1"]),
+      stderr: "",
+    }));
+    // elliptic shape: the newest version 6.6.1 is inside "<=6.6.1".
+    const result = await checkPatchedVersionExists(runner, "/tmp/repo", "elliptic", "<=6.6.1");
+    expect(result).toBe(false);
+  });
+});
+
+// -- fillPatchedVersionExists -------------------------------------------------
+
+describe("fillPatchedVersionExists", () => {
+  /** A minimal audit detail: the fields the patched-version check reads. */
+  function auditDetail(vulnerableRange: string, fixAvailable: AuditDetail["fixAvailable"] = false): AuditDetail {
+    return {
+      isDirect: false,
+      via: [],
+      fixAvailable,
+      directParents: [],
+      directParentsAreDev: false,
+      severity: "high",
+      vulnerableRange,
+      patchedVersionExists: "unknown",
+    };
+  }
+
+  it("checks a downgrade fix and a fixAvailable true, not only fixAvailable false", async () => {
+    const calls: string[] = [];
+    const runner = fakeRunner(
+      {
+        "npm view downgraded versions --json": { exitCode: 0, stdout: JSON.stringify(["1.0.0", "2.0.0"]), stderr: "" },
+        "npm view true-fix versions --json": { exitCode: 0, stdout: JSON.stringify(["1.0.0", "2.0.0"]), stderr: "" },
+      },
+      calls,
+    );
+    const downgrade = auditDetail("<2.0.0", { name: "downgraded", version: "1.0.0", isSemVerMajor: false, isDowngrade: true });
+    const trueFix = auditDetail("<2.0.0", true);
+    await fillPatchedVersionExists([["downgraded", downgrade], ["true-fix", trueFix]], runner, "/tmp/repo");
+    expect(downgrade.patchedVersionExists).toBe(true);
+    expect(trueFix.patchedVersionExists).toBe(true);
+    expect(calls).toEqual([
+      "npm view downgraded versions --json",
+      "npm view true-fix versions --json",
+    ]);
+  });
+
+  it("runs npm view once per package even when several details need it", async () => {
+    const calls: string[] = [];
+    const runner = fakeRunner(
+      { "npm view dup-pkg versions --json": { exitCode: 0, stdout: JSON.stringify(["1.0.0", "2.0.0"]), stderr: "" } },
+      calls,
+    );
+    const first = auditDetail("<2.0.0");
+    const second = auditDetail("<2.0.0");
+    await fillPatchedVersionExists([["dup-pkg", first], ["dup-pkg", second]], runner, "/tmp/repo");
+    expect(calls).toEqual(["npm view dup-pkg versions --json"]);
+    expect(first.patchedVersionExists).toBe(true);
+    expect(second.patchedVersionExists).toBe(true);
+  });
+
+  it("sets false without a registry call when the range is *", async () => {
+    const calls: string[] = [];
+    const runner = fakeRunner({}, calls);
+    const wide = auditDetail("*", true);
+    await fillPatchedVersionExists([["wide", wide]], runner, "/tmp/repo");
+    expect(wide.patchedVersionExists).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves the detail untouched when there is no vulnerable range", async () => {
+    const calls: string[] = [];
+    const runner = fakeRunner({}, calls);
+    const noRange = auditDetail("");
+    await fillPatchedVersionExists([["no-range", noRange]], runner, "/tmp/repo");
+    expect(noRange.patchedVersionExists).toBe("unknown");
+    expect(calls).toEqual([]);
+  });
+
+  it("keeps unknown when the registry call fails", async () => {
+    const runner = vi.fn(async () => ({ exitCode: 1, stdout: "", stderr: "npm error" }));
+    const offline = auditDetail("<2.0.0", true);
+    await fillPatchedVersionExists([["offline", offline]], runner, "/tmp/repo");
+    expect(offline.patchedVersionExists).toBe("unknown");
   });
 });
 
@@ -1734,13 +1836,14 @@ describe("buildVitals", () => {
     }), "utf8");
     await fs.writeFile(path.join(repoPath, "package-lock.json"), "{}", "utf8");
 
+    const calls: string[] = [];
     const runner = fakeRunner({
       "npm ci": { exitCode: 0, stdout: "", stderr: "" },
       "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
       "npm test -- --coverage": { exitCode: 0, stdout: "Tests  3 passed (3)\n", stderr: "" },
       "npm audit --json": { exitCode: 0, stdout: auditJson, stderr: "" },
       "npm outdated --json": { exitCode: 1, stdout: "{}", stderr: "" },
-    });
+    }, calls);
     const vitals = await buildVitals({
       repoPath,
       env: NIGHT_ENV,
@@ -1750,6 +1853,111 @@ describe("buildVitals", () => {
     // vulnerableRange is "*", so patchedVersionExists should be false without registry lookup
     expect(vitals.audit.details?.['test-pkg'].patchedVersionExists).toBe(false);
     expect(vitals.audit.details?.['parent'].patchedVersionExists).toBe(false);
+    // "*" makes no registry call, whatever fixAvailable says
+    expect(calls.filter((call) => call.startsWith("npm view "))).toEqual([]);
+  });
+
+  it("checks the patched version for every advisory package, whatever fixAvailable says", async () => {
+    const auditJson = JSON.stringify({
+      vulnerabilities: {
+        // A downgrade fix: npm audit offers an older major than the patient
+        // declares. The check must still run for it (babel-traverse shape).
+        "babel-traverse": {
+          severity: "moderate",
+          isDirect: true,
+          via: [{ source: 1, title: "Babel traverse ReDoS", severity: "moderate", range: "<7.23.2" }],
+          fixAvailable: { name: "babel-traverse", version: "6.26.0", isSemVerMajor: true },
+        },
+        // fixAvailable true: the check must still run (elliptic shape).
+        "elliptic": {
+          severity: "critical",
+          isDirect: false,
+          nodes: ["browserify", "elliptic"],
+          via: [{ source: 2, title: "ECDSA signature malleability", severity: "critical", range: "<=6.6.1" }, "browserify"],
+          fixAvailable: true,
+        },
+        // Every published version sits inside the range: false.
+        "stale-pkg": {
+          severity: "high",
+          isDirect: true,
+          via: [{ source: 3, title: "Old advisory", severity: "high", range: "<2.0.0" }],
+          fixAvailable: { name: "stale-pkg", version: "1.9.0", isSemVerMajor: false },
+        },
+        // A newer published version sits outside the range: true.
+        "fresh-pkg": {
+          severity: "high",
+          isDirect: true,
+          via: [{ source: 4, title: "New advisory", severity: "high", range: "<2.0.0" }],
+          fixAvailable: false,
+        },
+        // The registry call fails: unknown, like every failed lookup.
+        "offline-pkg": {
+          severity: "low",
+          isDirect: true,
+          via: [{ source: 5, title: "Offline advisory", severity: "low", range: "<1.0.0" }],
+          fixAvailable: true,
+        },
+        // No range in the advisory: "*" stays false with no registry call.
+        "wide-pkg": {
+          severity: "low",
+          isDirect: true,
+          via: [{ source: 6, title: "Everything advisory", severity: "low" }],
+          fixAvailable: true,
+        },
+      },
+      metadata: { vulnerabilities: { info: 0, low: 2, moderate: 1, high: 2, critical: 1, total: 6 } },
+    });
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    // babel-traverse is declared with major 7 while the fix offers 6: a downgrade.
+    await fs.writeFile(path.join(repoPath, "package.json"), JSON.stringify({
+      name: "patient",
+      scripts: { build: "true", test: "true" },
+      dependencies: { "babel-traverse": "^7.0.0" },
+    }), "utf8");
+    await fs.writeFile(path.join(repoPath, "package-lock.json"), "{}", "utf8");
+
+    const calls: string[] = [];
+    const runner = fakeRunner({
+      "npm ci": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 0, stdout: "Tests  3 passed (3)\n", stderr: "" },
+      "npm audit --json": { exitCode: 0, stdout: auditJson, stderr: "" },
+      "npm outdated --json": { exitCode: 1, stdout: "{}", stderr: "" },
+      // babel-traverse: every published version, the 7.0.0-beta prereleases
+      // included, sits below 7.23.2.
+      "npm view babel-traverse versions --json": { exitCode: 0, stdout: JSON.stringify(["6.18.2", "7.0.0-beta.2", "7.0.0-beta.3"]), stderr: "" },
+      // elliptic: the newest published version is 6.6.1, inside "<=6.6.1".
+      "npm view elliptic versions --json": { exitCode: 0, stdout: JSON.stringify(["6.5.4", "6.6.1"]), stderr: "" },
+      "npm view stale-pkg versions --json": { exitCode: 0, stdout: JSON.stringify(["1.0.0", "1.5.0", "1.9.0"]), stderr: "" },
+      "npm view fresh-pkg versions --json": { exitCode: 0, stdout: JSON.stringify(["1.0.0", "2.0.0"]), stderr: "" },
+      "npm view offline-pkg versions --json": { exitCode: 1, stdout: "", stderr: "npm error code E404" },
+    }, calls);
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+
+    // The downgrade fix and the fixAvailable true are both checked.
+    expect(vitals.audit.details?.['babel-traverse'].fixAvailable).toMatchObject({ isDowngrade: true });
+    expect(vitals.audit.details?.['babel-traverse'].patchedVersionExists).toBe(false);
+    expect(vitals.audit.details?.['elliptic'].patchedVersionExists).toBe(false);
+    // All published versions inside the range: false; one outside: true.
+    expect(vitals.audit.details?.['stale-pkg'].patchedVersionExists).toBe(false);
+    expect(vitals.audit.details?.['fresh-pkg'].patchedVersionExists).toBe(true);
+    // A failing npm view keeps unknown; "*" makes no call at all.
+    expect(vitals.audit.details?.['offline-pkg'].patchedVersionExists).toBe("unknown");
+    expect(vitals.audit.details?.['wide-pkg'].patchedVersionExists).toBe(false);
+    // One npm view per package, none for the "*" range.
+    expect(calls.filter((call) => call.startsWith("npm view "))).toEqual([
+      "npm view babel-traverse versions --json",
+      "npm view elliptic versions --json",
+      "npm view stale-pkg versions --json",
+      "npm view fresh-pkg versions --json",
+      "npm view offline-pkg versions --json",
+    ]);
   });
 });
 
