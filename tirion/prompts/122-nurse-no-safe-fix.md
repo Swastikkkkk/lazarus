@@ -1,0 +1,8 @@
+The model-written Nurse's note in night-50583692403 said "J09 was rejected at the surgeon stage", but J09 ended as no_safe_fix (a job.no_safe_fix event: MD5 is required by HTTP Digest authentication). The structured report sections already list it under "No safe fix"; only the facts the Nurse agent gives its model, and its fallback headline, don't know that state. Change src/nurse/nurse-agent.ts and its tests only.
+
+1. Add "no_safe_fix" to the job status the Nurse agent builds from the night's events (NightJobFact status and the jobStatus maps). A job.no_safe_fix event sets it, with the event's reason as the job's reason. It is final: a later rejected or needs_human event for the same job does not replace it, and it never counts as rejected or needs a human.
+2. Count it as noSafeFix next to merged, rejected and needsHuman in the facts, and include it in the fallback headline only when it is above 0 (for example "9 merged, 1 rejected, 1 need a human, 1 no safe fix").
+3. In the instructions the Nurse agent sends its model, say that a no_safe_fix job was correctly left unchanged because the protocol requires that code, and that the note must describe it that way and never as rejected or failed.
+4. Tests with mocks: events with job.no_safe_fix for J09 and needs_human for J11 give J09 status no_safe_fix with its reason and J11 needs_human; the counts are right; a later rejected event does not overwrite no_safe_fix; the fallback headline shows "1 no safe fix" only when there is one; the model instructions mention no_safe_fix.
+
+Run the changed tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests.
