@@ -17,6 +17,12 @@ on:
       test_command:
         description: "Command that writes coverage/lcov.info (left empty to skip coverage)"
         default: "npm run test-cov"
+      sonar_sources:
+        description: "Comma list of patient source paths for Sonar (empty keeps the scanner default)"
+        default: "index.js,request.js,lib"
+      sonar_tests:
+        description: "Comma list of patient test paths for Sonar, counted as test code"
+        default: "tests"
 
 permissions:
   contents: read
@@ -49,6 +55,8 @@ jobs:
         run: |
           a="-Dsonar.projectKey=${{ inputs.sonar_project_key }} -Dsonar.organization=swastikkkkk -Dsonar.branch.name=${{ inputs.patient_branch }} -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=1200"
           [ -f coverage/lcov.info ] && a="$a -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info"
+          [ -n "${{ inputs.sonar_sources }}" ] && a="$a -Dsonar.sources=${{ inputs.sonar_sources }}"
+          [ -n "${{ inputs.sonar_tests }}" ] && a="$a -Dsonar.tests=${{ inputs.sonar_tests }}"
           echo "args=$a" >> "$GITHUB_OUTPUT"
 
       - name: SonarQube Cloud scan and quality gate
