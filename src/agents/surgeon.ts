@@ -228,6 +228,82 @@ function isWhitespace(character: string | undefined): boolean {
   return character !== undefined && /\s/.test(character);
 }
 
+/** How much recent scannable text the streaming prompt scan keeps. */
+const PROMPT_SCAN_WINDOW = 4000;
+
+/**
+ * The jsonl event types whose text the model itself streamed: its reasoning and its
+ * answer. Tirion runs headless with stdin closed, so the model's own words are never
+ * an interactive prompt and must not reach the prompt scan.
+ */
+const MODEL_TEXT_EVENT_TYPES: ReadonlySet<string> = new Set(["reasoning_delta", "text_delta"]);
+
+/** True when a stdout line is a jsonl event carrying the model's own streamed text. */
+export function isModelTextEventLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("{")) {
+    return false;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (typeof parsed !== "object" || parsed === null) {
+      return false;
+    }
+    const type = (parsed as Record<string, unknown>).type;
+    return typeof type === "string" && MODEL_TEXT_EVENT_TYPES.has(type);
+  } catch {
+    return false;
+  }
+}
+
+export interface StdoutPromptScanChunk {
+  /** The complete lines of this chunk that are not model text events, newlines kept. */
+  scannable: string;
+  /** The unfinished line to prepend to the next chunk. */
+  tail: string;
+}
+
+/**
+ * Splits Tirion's stdout stream into complete lines and drops the model's own text
+ * events, so the prompt scan only sees plain lines and the other jsonl events (tool
+ * output, permission requests). Chunks can split lines: only complete lines are
+ * classified and the unfinished tail is kept for the next chunk. A tail that cannot
+ * open a jsonl object line can never be a model text event, so it is safe to scan
+ * right away; an interactive prompt without a trailing newline is caught that way.
+ */
+export function splitStdoutForPromptScan(tail: string, chunk: string): StdoutPromptScanChunk {
+  const combined = `${tail}${chunk}`;
+  const lastNewline = combined.lastIndexOf("\n");
+  if (lastNewline >= 0) {
+    const scannable = combined
+      .slice(0, lastNewline + 1)
+      .split("\n")
+      .filter((line) => !isModelTextEventLine(line))
+      .join("\n");
+    return { scannable, tail: combined.slice(lastNewline + 1) };
+  }
+  if (combined.trimStart().startsWith("{")) {
+    return { scannable: "", tail: combined };
+  }
+  return { scannable: combined, tail: "" };
+}
+
+/**
+ * The text the finished-outcome prompt scan sees: stdout with the model's own text
+ * events removed, then stderr. The streaming scan drops the same events, so a
+ * re-check of the finished output cannot flag the model's reasoning again.
+ */
+export function promptScanText(stdout: string, stderr: string): string {
+  return `${stripModelTextEvents(stdout)}\n${stderr}`;
+}
+
+function stripModelTextEvents(stdout: string): string {
+  return stdout
+    .split("\n")
+    .filter((line) => !isModelTextEventLine(line))
+    .join("\n");
+}
+
 /** Runs Tirion with an allowlisted environment, closed stdin, streaming output and a hard timeout. */
 export function runTirionCommand(
   file: string,
@@ -238,6 +314,7 @@ export function runTirionCommand(
   return new Promise((resolve, reject) => {
     let prompted = false;
     let promptScan = "";
+    let stdoutTail = "";
     let writes: Promise<void> = Promise.resolve();
     const execOptions: ExecFileOptions & { inheritEnv: false } = {
       cwd: options.cwd,
@@ -276,23 +353,30 @@ export function runTirionCommand(
     // EOF on stdin makes an interactive prompt fail instead of waiting for a human.
     child.stdin?.end();
 
-    const inspect = (chunk: string) => {
-      promptScan = `${promptScan}${chunk}`.slice(-4000);
+    const scan = (text: string) => {
+      promptScan = `${promptScan}${text}`.slice(-PROMPT_SCAN_WINDOW);
       if (!prompted && looksLikeInputPrompt(promptScan)) {
         prompted = true;
         child.kill();
       }
     };
+    // Stdout is jsonl: the model's own text events are dropped and the unfinished
+    // line waits for its newline. Stderr is scanned whole, as today.
+    const inspectStdout = (chunk: string) => {
+      const { scannable, tail } = splitStdoutForPromptScan(stdoutTail, chunk);
+      stdoutTail = tail;
+      scan(scannable);
+    };
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
-      inspect(chunk);
+      inspectStdout(chunk);
       if (options.onStdoutChunk !== undefined) {
         writes = writes.then(() => options.onStdoutChunk!(chunk));
       }
     });
     child.stderr?.on("data", (chunk: string) => {
-      inspect(chunk);
+      scan(chunk);
       if (options.onStderrChunk !== undefined) {
         writes = writes.then(() => options.onStderrChunk!(chunk));
       }
@@ -594,7 +678,7 @@ class ExecFileSandbox extends LocalSandbox {
       ...(command.onStderrChunk !== undefined ? { onStderrChunk: command.onStderrChunk } : {}),
     });
     const promptedForInput =
-      outcome.promptedForInput === true || looksLikeInputPrompt(`${outcome.stdout}\n${outcome.stderr}`);
+      outcome.promptedForInput === true || looksLikeInputPrompt(promptScanText(outcome.stdout, outcome.stderr));
     this.lastOutcome = { ...outcome, promptedForInput };
     return {
       exitCode: promptedForInput ? 1 : (outcome.exitCode ?? 1),
@@ -1236,7 +1320,7 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
     const stalled = sandbox.lastOutcome?.stalled === true;
     const promptedForInput =
       sandbox.lastOutcome?.promptedForInput === true ||
-      looksLikeInputPrompt(`${result?.stdout ?? ""}\n${result?.stderr ?? ""}`);
+      looksLikeInputPrompt(promptScanText(result?.stdout ?? "", result?.stderr ?? ""));
     const ok =
       !stalled &&
       finished.status === "succeeded" &&
@@ -1603,10 +1687,44 @@ export type AnswerFileReader = (answerPath: string) => Promise<string>;
 
 const NO_SAFE_FIX_PREFIX = "no safe fix:";
 
+/** Leading markdown wrappers: a list marker ("- ", "* ", "1. ") or a block quote ("> "). */
+const NO_SAFE_FIX_MARKER = /^(?:[-*]\s+|\d+\.\s+|>\s?)/;
+
+/** Surrounding emphasis or code wrappers, longest first so "**" is not read as "*". */
+const NO_SAFE_FIX_WRAPPERS = ["**", "__", "*", "`"] as const;
+
 /**
- * Reads the Surgeon's answer file and returns the first line that starts with
- * "no safe fix:" (case-insensitive, leading spaces allowed), trimmed. Returns null
- * when no line matches or the file cannot be read.
+ * Removes the markdown wrappers a "no safe fix:" line may carry: leading list markers,
+ * a leading "> ", and surrounding **, __, * or ` pairs, in any order, then trims.
+ */
+function stripNoSafeFixWrappers(line: string): string {
+  let text = line.trim();
+  let stripped = true;
+  while (stripped) {
+    stripped = false;
+    const marker = NO_SAFE_FIX_MARKER.exec(text);
+    if (marker !== null) {
+      text = text.slice(marker[0].length).trim();
+      stripped = true;
+    }
+    const wrapper = NO_SAFE_FIX_WRAPPERS.find(
+      (pair) => text.length >= pair.length * 2 && text.startsWith(pair) && text.endsWith(pair),
+    );
+    if (wrapper !== undefined) {
+      text = text.slice(wrapper.length, -wrapper.length).trim();
+      stripped = true;
+    }
+  }
+  return text;
+}
+
+/**
+ * Reads the Surgeon's answer file and returns the first line whose text starts with
+ * "no safe fix:" (case-insensitive), trimmed. The line may be wrapped in markdown:
+ * leading list markers ("- ", "* ", "1. "), a leading "> ", and surrounding **, __,
+ * * or ` pairs are removed before the check, so a wrapped refusal counts while a
+ * mid-sentence mention does not. Returns null when no line matches or the file
+ * cannot be read.
  */
 export async function readNoSafeFixLine(
   answerPath: string,
@@ -1619,9 +1737,9 @@ export async function readNoSafeFixLine(
     return null;
   }
   for (const line of content.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.toLowerCase().startsWith(NO_SAFE_FIX_PREFIX)) {
-      return trimmed;
+    const candidate = stripNoSafeFixWrappers(line);
+    if (candidate.toLowerCase().startsWith(NO_SAFE_FIX_PREFIX)) {
+      return candidate;
     }
   }
   return null;

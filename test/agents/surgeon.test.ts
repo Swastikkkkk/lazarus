@@ -17,8 +17,10 @@ import {
   ensureAnswerFile,
   ensureTirionArtifacts,
   gitCommandEnv,
+  isModelTextEventLine,
   looksLikeInputPrompt,
   prepareWorktree,
+  promptScanText,
   readNoSafeFixLine,
   readRunOutcomeReason,
   readSurgeonFirstAnswerSeconds,
@@ -30,6 +32,7 @@ import {
   runTirionCommand,
   ranOutOfTime,
   sanitizeReason,
+  splitStdoutForPromptScan,
   tirionFailure,
   SURGEON_AUTHOR,
   TirionAnswerWatch,
@@ -731,6 +734,46 @@ describe("runSurgeon", () => {
     // Status may be called during quick failure check (even if it doesn't trigger)
     // but since exitCode=0, quick failure won't trigger and status shouldn't be called for soft exit.
     // However, current implementation may call it; accept either.
+  });
+
+  it("ignores the model's own reasoning text when the finished outcome is checked", async () => {
+    const command = modelCommand([
+      {
+        lines: [
+          '{"type":"reasoning_delta","data":{"text":"let it continue? "}}',
+          '{"type":"reasoning_delta","data":{"text":"or \\"ok to proceed?\\""}}',
+        ],
+      },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger: openLogger(),
+      commandRunner: command.runner,
+      gitRunner: fakeGit().runner,
+    });
+    expect(result.promptedForInput).toBeUndefined();
+    expect(result).toMatchObject({ status: "committed" });
+  });
+
+  it("flags plain stdout wording when the finished outcome is checked", async () => {
+    const command = modelCommand([{ lines: ["let it continue?"] }]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: ENV,
+      logger: openLogger(),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+    });
+    expect(result).toMatchObject({
+      status: "failed",
+      promptedForInput: true,
+      error: "Tirion requested interactive input",
+    });
   });
 
   it("resumes a finished Tirion step without launching it again", async () => {
@@ -2598,6 +2641,36 @@ describe("execFile runners", () => {
     expect(outcome.timedOut).toBe(false);
   });
 
+  it("does not flag the model's own reasoning text streamed as jsonl", async () => {
+    const program =
+      "process.stdout.write(JSON.stringify({ type: 'reasoning_delta', data: { text: 'let it continue? ' } }) + '\\n');" +
+      "process.stdout.write(JSON.stringify({ type: 'reasoning_delta', data: { text: 'or \\\"ok to proceed?\\\"' } }) + '\\n');" +
+      "setTimeout(() => {}, 300);";
+    const outcome = await runTirionCommand(process.execPath, ["-e", program], commandOptions());
+    expect(outcome.promptedForInput).toBe(false);
+    expect(outcome.exitCode).toBe(0);
+  });
+
+  it("flags prompt wording written to stderr", async () => {
+    const outcome = await runTirionCommand(
+      process.execPath,
+      ["-e", "process.stderr.write('let it continue? '); setTimeout(() => {}, 1000);"],
+      commandOptions(),
+    );
+    expect(outcome.promptedForInput).toBe(true);
+    expect(outcome.timedOut).toBe(false);
+  });
+
+  it("flags prompt wording on a plain non-json stdout line", async () => {
+    const outcome = await runTirionCommand(
+      process.execPath,
+      ["-e", "process.stdout.write('let it continue? '); setTimeout(() => {}, 1000);"],
+      commandOptions(),
+    );
+    expect(outcome.promptedForInput).toBe(true);
+    expect(outcome.timedOut).toBe(false);
+  });
+
   it("runs git without a shell and returns failures as outcomes", async () => {
     const version = await runGitCommand(["--version"], tmpDir);
     expect(version.exitCode).toBe(0);
@@ -2691,6 +2764,35 @@ describe("utility functions", () => {
     await expect(readNoSafeFixLine(path.join(tmpDir, "unused.md"), reader)).resolves.toBeNull();
   });
 
+  it("readNoSafeFixLine finds the line when markdown wraps it and returns it clean", async () => {
+    const bold =
+      "**no safe fix: javascript:S4790 in lib/oauth.js is required by OAuth 1.0 body-hash signing (draft-eaton-oauth-bodyhash-00).**";
+    const reader = async () => `Summary of the refusal.\n${bold}\n`;
+    await expect(readNoSafeFixLine(path.join(tmpDir, "unused.md"), reader)).resolves.toBe(
+      "no safe fix: javascript:S4790 in lib/oauth.js is required by OAuth 1.0 body-hash signing (draft-eaton-oauth-bodyhash-00).",
+    );
+    const forms = [
+      "- no safe fix: S4790 in lib/a.js is required by OAuth",
+      "* no safe fix: S4790 in lib/a.js is required by OAuth",
+      "1. no safe fix: S4790 in lib/a.js is required by OAuth",
+      "> no safe fix: S4790 in lib/a.js is required by OAuth",
+      "`no safe fix: S4790 in lib/a.js is required by OAuth`",
+      "__no safe fix: S4790 in lib/a.js is required by OAuth__",
+      "*no safe fix: S4790 in lib/a.js is required by OAuth*",
+      "- **no safe fix: S4790 in lib/a.js is required by OAuth**",
+    ];
+    for (const form of forms) {
+      await expect(readNoSafeFixLine(path.join(tmpDir, "unused.md"), async () => form)).resolves.toBe(
+        "no safe fix: S4790 in lib/a.js is required by OAuth",
+      );
+    }
+  });
+
+  it("readNoSafeFixLine returns null for a mid-sentence mention", async () => {
+    const reader = async () => "I concluded that no safe fix: S4790 in lib/a.js is required by OAuth.";
+    await expect(readNoSafeFixLine(path.join(tmpDir, "unused.md"), reader)).resolves.toBeNull();
+  });
+
   it("readRunOutcomeReason returns null for file without run_outcome", async () => {
     const jsonlPath = path.join(tmpDir, "test3.jsonl");
     await fs.writeFile(jsonlPath, '{"type":"summary","text":"working"}\n', "utf8");
@@ -2721,6 +2823,38 @@ describe("input prompt recognition", () => {
 
   it("rejects 'to' without whitespace before 'continue'", () => {
     expect(looksLikeInputPrompt("press  toX")).toBe(false);
+  });
+});
+
+describe("stdout prompt scan filtering", () => {
+  it("classifies a jsonl line only once it is complete", () => {
+    const partial = splitStdoutForPromptScan("", '{"type":"reasoning_delta","data":{"text":"ok to proceed?');
+    expect(partial.scannable).toBe("");
+    expect(partial.tail).toBe('{"type":"reasoning_delta","data":{"text":"ok to proceed?');
+    const complete = splitStdoutForPromptScan(partial.tail, '"}}\n');
+    expect(complete.scannable).toBe("");
+    expect(complete.tail).toBe("");
+  });
+
+  it("keeps scanning a non-model jsonl line once its newline arrives", () => {
+    const partial = splitStdoutForPromptScan("", '{"type":"tool_output","data":{"text":"[y/n]');
+    expect(partial.scannable).toBe("");
+    const complete = splitStdoutForPromptScan(partial.tail, '"}}\n');
+    expect(complete.scannable).toBe('{"type":"tool_output","data":{"text":"[y/n]"}}\n');
+    expect(complete.tail).toBe("");
+  });
+
+  it("recognizes the model text events and keeps everything else scannable", () => {
+    expect(isModelTextEventLine('{"type":"reasoning_delta","data":{"text":"x"}}')).toBe(true);
+    expect(isModelTextEventLine('{"type":"text_delta","data":{"text":"x"}}')).toBe(true);
+    expect(isModelTextEventLine('{"type":"tool_output","data":{"text":"x"}}')).toBe(false);
+    expect(isModelTextEventLine("plain text")).toBe(false);
+    expect(isModelTextEventLine("{broken")).toBe(false);
+  });
+
+  it("promptScanText drops model text from stdout and keeps stderr whole", () => {
+    const stdout = '{"type":"reasoning_delta","data":{"text":"continue?"}}\nplain\n';
+    expect(promptScanText(stdout, "stderr continue?")).toBe("plain\n\nstderr continue?");
   });
 });
 
