@@ -19,6 +19,7 @@ import {
   gitCommandEnv,
   looksLikeInputPrompt,
   prepareWorktree,
+  readNoSafeFixLine,
   readRunOutcomeReason,
   readSurgeonFirstAnswerSeconds,
   readSurgeonModels,
@@ -2654,6 +2655,40 @@ describe("utility functions", () => {
     const jsonlPath = path.join(tmpDir, "nonexistent.jsonl");
     const reason = await readRunOutcomeReason(jsonlPath);
     expect(reason).toBeNull();
+  });
+
+  it("readNoSafeFixLine returns the first matching line, case-insensitive with leading spaces", async () => {
+    const content = [
+      "I reviewed the rule.",
+      "  No Safe Fix: MD5 in lib/helpers.js is required by HTTP Digest authentication.",
+      "no safe fix: a second line that must lose",
+    ].join("\n");
+    const reader = async () => content;
+    await expect(
+      readNoSafeFixLine(path.join(tmpDir, "unused.md"), reader),
+    ).resolves.toBe("No Safe Fix: MD5 in lib/helpers.js is required by HTTP Digest authentication.");
+  });
+
+  it("readNoSafeFixLine reads the answer file from disk by default", async () => {
+    const answerPath = path.join(tmpDir, "tirion-J01.answer.md");
+    await fs.writeFile(answerPath, "fixed it\n\t NO SAFE FIX: S2068 in src/a.ts is required by OAuth\n", "utf8");
+    await expect(readNoSafeFixLine(answerPath)).resolves.toBe("NO SAFE FIX: S2068 in src/a.ts is required by OAuth");
+  });
+
+  it("readNoSafeFixLine returns null when no line matches", async () => {
+    const reader = async () => "all good\nnothing to report";
+    await expect(readNoSafeFixLine(path.join(tmpDir, "unused.md"), reader)).resolves.toBeNull();
+  });
+
+  it("readNoSafeFixLine returns null when the file is missing", async () => {
+    await expect(readNoSafeFixLine(path.join(tmpDir, "missing-answer.md"))).resolves.toBeNull();
+  });
+
+  it("readNoSafeFixLine returns null when the reader fails", async () => {
+    const reader = async () => {
+      throw new Error("EACCES");
+    };
+    await expect(readNoSafeFixLine(path.join(tmpDir, "unused.md"), reader)).resolves.toBeNull();
   });
 
   it("readRunOutcomeReason returns null for file without run_outcome", async () => {

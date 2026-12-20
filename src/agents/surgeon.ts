@@ -1597,3 +1597,32 @@ function runOutcomeReason(parsed: unknown): string | null | undefined {
     typeof outcome === "object" && outcome !== null ? (outcome as Record<string, unknown>).reason : undefined;
   return typeof reason === "string" ? reason : null;
 }
+
+/** Reads the Surgeon's answer file; tests inject a fake reader instead of touching disk. */
+export type AnswerFileReader = (answerPath: string) => Promise<string>;
+
+const NO_SAFE_FIX_PREFIX = "no safe fix:";
+
+/**
+ * Reads the Surgeon's answer file and returns the first line that starts with
+ * "no safe fix:" (case-insensitive, leading spaces allowed), trimmed. Returns null
+ * when no line matches or the file cannot be read.
+ */
+export async function readNoSafeFixLine(
+  answerPath: string,
+  reader: AnswerFileReader = (answerPathToRead) => fs.readFile(answerPathToRead, "utf8"),
+): Promise<string | null> {
+  let content: string;
+  try {
+    content = await reader(answerPath);
+  } catch {
+    return null;
+  }
+  for (const line of content.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.toLowerCase().startsWith(NO_SAFE_FIX_PREFIX)) {
+      return trimmed;
+    }
+  }
+  return null;
+}

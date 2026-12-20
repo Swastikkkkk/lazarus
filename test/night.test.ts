@@ -334,7 +334,7 @@ describe("CLI", () => {
       stdout: { write: (text: string) => { output += text; } },
       run: async ({ logger }) => {
         await logger?.log({ agent: "night", event: "night.finished" });
-        return { reason: "plan_complete", jobsAttempted: 0, jobsMerged: 0, jobsNeedsHuman: 0, jobsSkipped: 0, runStamp: "test" };
+        return { reason: "plan_complete", jobsAttempted: 0, jobsMerged: 0, jobsNeedsHuman: 0, jobsSkipped: 0, jobsNoSafeFix: 0, runStamp: "test" };
       },
     });
     expect(code).toBe(0);
@@ -727,6 +727,69 @@ describe("second pass", () => {
     const secondPassIndex = logged.findIndex((e) => e.event === "night.second_pass.finished");
     const afterVitalsIndex = logged.findIndex((e) => e.event === "triage.vitals" && e.detail?.phase === "after");
     expect(afterVitalsIndex).toBeGreaterThan(secondPassIndex);
+  });
+});
+
+describe("no safe fix", () => {
+  const NO_SAFE_FIX_LINE = "No Safe Fix: MD5 in lib/helpers.js is required by HTTP Digest authentication.";
+
+  it("ends a no_change job as no_safe_fix after one attempt when the answer carries the line", async () => {
+    const steps = fakeSteps(plan(1));
+    const answerPath = path.join(tmpDir, "tirion-J01.answer.md");
+    await fs.writeFile(answerPath, `  ${NO_SAFE_FIX_LINE}\n`, "utf8");
+    steps.surgeon = vi.fn(async ({ job }: { job: Job }) => ({
+      jobId: job.id, branch: job.branch, commitSha: null, exitCode: 0, duration: 1, answerPath, status: "no_change",
+    }));
+    const { result, logger, checkpoints } = await execute(steps);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ jobsAttempted: 1, jobsMerged: 0, jobsNeedsHuman: 0, jobsNoSafeFix: 1 });
+    const record = (await checkpoints.load()).find((r) => r.jobId === "night" && r.step === "J01");
+    expect(record?.detail).toMatchObject({ status: "no_safe_fix", attempt: 1, reasons: [NO_SAFE_FIX_LINE] });
+    const logged = await events(logger);
+    const noSafeFixEvent = logged.find((e) => e.event === "job.no_safe_fix");
+    expect(noSafeFixEvent).toMatchObject({ job: "J01", detail: { jobId: "J01", reason: NO_SAFE_FIX_LINE } });
+    expect(logged.find((e) => e.event === "night.finished")?.detail).toMatchObject({ jobsNoSafeFix: 1 });
+    expect(logged.some((e) => e.event === "job.needs_human")).toBe(false);
+    expect(logged.some((e) => e.event === "night.second_pass.started")).toBe(false);
+  });
+
+  it("leaves a no_safe_fix job out of the second pass while a needs_human job is retried", async () => {
+    const jobPlan = plan(2);
+    const answerPath = path.join(tmpDir, "tirion-J01.answer.md");
+    await fs.writeFile(answerPath, NO_SAFE_FIX_LINE, "utf8");
+    const callsByJob: Record<string, number> = { J01: 0, J02: 0 };
+    const steps = fakeSteps(jobPlan);
+    steps.surgeon = vi.fn(async ({ job }: { job: Job }) => {
+      callsByJob[job.id]++;
+      if (job.id === "J01") {
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 0, duration: 1, answerPath, status: "no_change" };
+      }
+      return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+    });
+    const { result, logger } = await execute(steps);
+    expect(callsByJob.J01).toBe(1);
+    expect(callsByJob.J02).toBe(3); // two attempts in the main loop plus the second-pass retry
+    expect(result).toMatchObject({ jobsMerged: 0, jobsNeedsHuman: 1, jobsNoSafeFix: 1 });
+    const logged = await events(logger);
+    const secondPassStarted = logged.find((e) => e.event === "night.second_pass.started");
+    expect(secondPassStarted?.detail?.jobs).toEqual(["J02"]);
+  });
+
+  it("retries a no_change job as today when the answer has no no safe fix line", async () => {
+    const steps = fakeSteps(plan(1));
+    const answerPath = path.join(tmpDir, "tirion-J01.answer.md");
+    await fs.writeFile(answerPath, "The build is fine, nothing to change.\n", "utf8");
+    steps.surgeon = vi.fn(async ({ job }: { job: Job }) => ({
+      jobId: job.id, branch: job.branch, commitSha: null, exitCode: 0, duration: 1, answerPath, status: "no_change",
+    }));
+    const { result, logger } = await execute(steps);
+    // Today's behaviour: the retry after attempt 1, then the second-pass retry of the
+    // needs_human surgeon failure.
+    expect(steps.surgeon).toHaveBeenCalledTimes(3);
+    expect(steps.surgeon.mock.calls[1][0].attempt).toBe(2);
+    expect(result).toMatchObject({ jobsMerged: 0, jobsNeedsHuman: 1, jobsNoSafeFix: 0 });
+    const logged = await events(logger);
+    expect(logged.some((e) => e.event === "job.no_safe_fix")).toBe(false);
   });
 });
 

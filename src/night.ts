@@ -26,6 +26,7 @@ import {
 } from "./agents/planner.js";
 import { planJobsWithMode } from "./agents/planner-agent.js";
 import {
+  readNoSafeFixLine,
   readSurgeonTimeoutMinutes,
   runGitCommand,
   runSurgeon,
@@ -71,6 +72,8 @@ export interface NightSummary {
   jobsNeedsHuman: number;
   jobsSkipped: number;
   jobsAlreadyDone: number;
+  /** Jobs the Surgeon refused as unsafe: its answer opened a line with "no safe fix:". */
+  jobsNoSafeFix: number;
   runStamp: string;
 }
 
@@ -93,7 +96,14 @@ export interface NightOptions {
   steps?: Partial<NightSteps>;
 }
 
-type StoredJobStatus = "running" | "retry" | "merged" | "needs_human" | "skipped" | "already_done";
+type StoredJobStatus =
+  | "running"
+  | "retry"
+  | "merged"
+  | "needs_human"
+  | "skipped"
+  | "already_done"
+  | "no_safe_fix";
 
 interface StoredJobState {
   status: StoredJobStatus;
@@ -527,6 +537,18 @@ async function runPlannedJob(
     const promptJob = attempt === 1 ? job : withFailureReasons(job, reasons);
     const outcome = await runAttempt(promptJob, attempt, context);
     lastFailureStage = outcome.failure?.stage;
+    if (outcome.noSafeFix !== undefined) {
+      // The Surgeon declared the fix unsafe: terminal, no retry and no second pass.
+      const noSafeFix: StoredJobState = { status: "no_safe_fix", attempt, reasons: [outcome.noSafeFix] };
+      await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, noSafeFix);
+      await context.logger.log({
+        agent: NIGHT_AGENT,
+        event: "job.no_safe_fix",
+        job: job.id,
+        detail: { jobId: job.id, reason: outcome.noSafeFix },
+      });
+      return;
+    }
     if (outcome.failure === undefined) {
       const merged: StoredJobState = {
         status: "merged",
@@ -614,8 +636,9 @@ async function runPlannedJob(
 }
 
 type AttemptOutcome =
-  | { merge: MergeResult; failure?: undefined }
-  | { merge?: undefined; failure: { stage: string; reasons: string[] } };
+  | { merge: MergeResult; failure?: undefined; noSafeFix?: undefined }
+  | { merge?: undefined; failure?: undefined; noSafeFix: string }
+  | { merge?: undefined; failure: { stage: string; reasons: string[] }; noSafeFix?: undefined };
 
 async function runAttempt(job: Job, attempt: number, context: NightContext): Promise<AttemptOutcome> {
   let surgeon: SurgeonResult;
@@ -635,6 +658,14 @@ async function runAttempt(job: Job, attempt: number, context: NightContext): Pro
     });
   } catch (error) {
     return rejectAttempt(context, job, "surgeon", [describe(error)]);
+  }
+  // A no_change whose answer file carries a "no safe fix: ..." line is the Surgeon's
+  // declared refusal of an unsafe fix: it ends the job, it is not a failure to retry.
+  if (surgeon.status === "no_change") {
+    const noSafeFix = await readNoSafeFixLine(surgeon.answerPath);
+    if (noSafeFix !== null) {
+      return { noSafeFix };
+    }
   }
   // No-change after a rejected first try: if attempt 2+ and branch has commits beyond base,
   // the work from the earlier try is still there - send it to verification instead of rejecting.
@@ -820,7 +851,15 @@ function storedJobState(records: CheckpointRecord[], jobId: string): StoredJobSt
     return undefined;
   }
   const state = detail as Partial<StoredJobState>;
-  const statuses: StoredJobStatus[] = ["running", "retry", "merged", "needs_human", "skipped", "already_done"];
+  const statuses: StoredJobStatus[] = [
+    "running",
+    "retry",
+    "merged",
+    "needs_human",
+    "skipped",
+    "already_done",
+    "no_safe_fix",
+  ];
   return statuses.includes(state.status as StoredJobStatus) && typeof state.attempt === "number"
     ? (state as StoredJobState)
     : undefined;
@@ -828,7 +867,12 @@ function storedJobState(records: CheckpointRecord[], jobId: string): StoredJobSt
 
 function isTerminal(records: CheckpointRecord[], jobId: string): boolean {
   const state = storedJobState(records, jobId);
-  if (state?.status === "merged" || state?.status === "needs_human" || state?.status === "skipped") {
+  if (
+    state?.status === "merged" ||
+    state?.status === "needs_human" ||
+    state?.status === "skipped" ||
+    state?.status === "no_safe_fix"
+  ) {
     return true;
   }
   return records.some(
@@ -851,10 +895,13 @@ function countJobs(records: CheckpointRecord[], plan: Plan): Omit<NightSummary, 
   let jobsNeedsHuman = 0;
   let jobsSkipped = 0;
   let jobsAlreadyDone = 0;
+  let jobsNoSafeFix = 0;
   for (const job of plan.jobs) {
     const state = storedJobState(records, job.id);
     if (state?.status === "needs_human") {
       jobsNeedsHuman += 1;
+    } else if (state?.status === "no_safe_fix") {
+      jobsNoSafeFix += 1;
     } else if (state?.status === "skipped") {
       jobsSkipped += 1;
     } else if (state?.status === "already_done") {
@@ -869,6 +916,7 @@ function countJobs(records: CheckpointRecord[], plan: Plan): Omit<NightSummary, 
     jobsNeedsHuman,
     jobsSkipped,
     jobsAlreadyDone,
+    jobsNoSafeFix,
   };
 }
 
