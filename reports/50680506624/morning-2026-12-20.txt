@@ -1,0 +1,22 @@
+One job on shift, J01 correctly held back because it added a secret key line.
+Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request.
+
+What changed:
+Not re-measured this night.
+
+Fixed:
+No fixes were merged.
+
+What went wrong:
+- the log ends without night.finished: the night never closed cleanly
+- J01 (Fix the 34 failing tests): rejected at policy: policy:no-secrets: Added line contains secret pattern "-----BEGIN": -----BEGIN ENCRYPTED PRIVATE KEY-----; policy:diff-budget: Diff has 552 changed lines, exceeding budget of 400
+
+Needs you:
+Nothing needs you.
+
+No safe fix:
+Every critical and high advisory has a planned fix job.
+
+Full report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50680506624
+Run log: https://github.com/Swastikkkkk/lazarus/actions/runs/50680506624
+Repo: https://github.com/Swastikkkkk/request.git
