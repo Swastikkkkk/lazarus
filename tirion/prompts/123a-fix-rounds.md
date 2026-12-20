@@ -1,0 +1,9 @@
+Part 1 of 2 (watch rounds come in 123b). The night stops as soon as its first plan is done: night-50583692403 closed after 1.4 hours with 5 hours of budget left. Add fix rounds. Put the round logic in a new module src/rounds.ts with its own test file, and change src/night.ts only to call it. Keep each change small.
+
+1. After the main job loop and the second pass, while the deadline leaves room for another Surgeon try (the same needMinutes check the main loop uses) and the night is under NIGHT_MAX_JOBS, start a round: run triage on the patient as it is now, plan again from those vitals, and drop every planned job whose done condition (trimmed, case-insensitive) matches a job already planned this night, whatever its status.
+2. Give the remaining jobs new ids that continue the night's numbering (if the night's last id is J14, the next is J15), never reusing an id. Save the round number and the round's jobs in the checkpoints so a resumed night continues the same round and does not plan it again.
+3. Run them with the same function the first plan's jobs use (pre-check, attempts, no_safe_fix, then a second pass for that round's jobs). Log night.round.started { round, jobs } and night.round.finished { round, merged, needsHuman, noSafeFix }.
+4. When a round plans no new jobs, stop rounds and finish as today. Jobs from rounds count in countJobs, the NightSummary and night.finished. Add rounds (a count) to the NightSummary.
+5. Tests with mocks: the first plan finishes early and a round plans 2 new jobs while dropping one whose done condition was already tried; new ids continue from the last id; a round with no new jobs ends the night; the deadline check stops rounds; a night resumed mid-round continues that round without planning again; summary counts include round jobs and rounds.
+
+Run the changed tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests.
