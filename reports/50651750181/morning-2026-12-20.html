@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazarus chart: request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", Poppins, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-20T16:44:06.792Z</dd></div><div class="fact"><dt>Discharged</dt><dd>2026-12-20T16:53:30.120Z</dd></div><div class="fact"><dt>Hours on shift</dt><dd><a href="../../runs/2026-12-20T16-44-06Z.jsonl">0.2</a></dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="../../runs/2026-12-20T16-44-06Z.jsonl">1</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace none, path unknown</dd></div><div class="fact"><dt>Chart source</dt><dd><a href="../../runs/2026-12-20T16-44-06Z.jsonl">2026-12-20T16-44-06Z.jsonl</a></dd></div></dl>
+</header>
+<section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
+<p class="attribution">(written by the model)</p>
+<p><strong>Headline:</strong> Quiet shift: one job, J02, needs a human after 2 attempts on failing transport_method tests.</p>
+<strong>Notes:</strong>
+<ul>
+<li>J02 reached the surgeon stage and needs a human after 2 attempts.</li>
+<li>J02 cause: npm run test-cov has 40 new failing tests not in baseline, covering body transport_method and form option with url params.</li>
+<li>The failures cluster around deeply equivalent checks for transport_method handling.</li>
+<li>Totals for the night: 0 merged, 0 rejected, 1 needs human, 0 no safe fix, 0 skipped.</li>
+<li>Hours on shift: 0.2, with 1 restart.</li>
+</ul>
+<strong>Next night:</strong>
+<ul>
+<li>Have a human review J02&#39;s transport_method changes against the failing test cases.</li>
+<li>Rebaseline or fix the 40 failing tests before rerunning J02.</li>
+<li>Watch for restarts so one job does not consume the whole shift.</li>
+</ul></section>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="../../runs/2026-12-20T16-44-06Z.jsonl">unknown</a></td><td><a href="../../runs/2026-12-20T16-44-06Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="../../runs/2026-12-20T16-44-06Z.jsonl">unknown</a></td><td><a href="../../runs/2026-12-20T16-44-06Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="../../runs/2026-12-20T16-44-06Z.jsonl">unknown</a></td><td><a href="../../runs/2026-12-20T16-44-06Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="../../runs/2026-12-20T16-44-06Z.jsonl">unknown</a></td><td><a href="../../runs/2026-12-20T16-44-06Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">16:44:06 night    night.started night opened for master
+16:44:06 night    night.resumed RESUMED: resumed at job 2 of 5, 16 steps skipped
+16:44:06 surgeon  surgeon.started [J02] worktree on branch lazarus/job-J02
+16:53:18 surgeon  tirion.finished [J02] Tirion finished in 552s
+16:53:18 surgeon  surgeon.committed [J02] {&quot;commitSha&quot;:&quot;f8fe4883a8c23b910ac4c8d22f147da6d7c3e750&quot;}
+16:53:24 verifier verifier.tests.retry [J02] {&quot;firstRunFailed&quot;:40,&quot;newFailures&quot;:40}
+16:53:29 verifier verifier.tests.retry [J02] {&quot;secondRunFailed&quot;:40,&quot;newFailures&quot;:40}
+16:53:29 verifier verifier.flaky_tests [J02] {&quot;names&quot;:[&quot;body transport_method + form option + url params &gt; should be deeply equivalent&quot;,&quot;body transport_method &gt; s...
+16:53:30 verifier tests.result [J02] tests FAILED: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+16:53:30 verifier job.rejected [J02] REJECTED at verification: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+16:53:30 night    night.time_left [J02] {&quot;minutesLeft&quot;:17,&quot;needMinutes&quot;:23,&quot;jobId&quot;:&quot;J02&quot;,&quot;attempt&quot;:2}
+16:53:30 night    job.needs_human [J02] NEEDS HUMAN after 2 attempts: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...; no time left for a retry
+16:53:30 night    night.finished night closed: NIGHT_MAX_HOURS, 0 merged, 2 needs-human</pre></section>
+<section class="block"><h2>Treatment log</h2><li>No jobs merged tonight.</li></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">rejected fix</span> J02 was rejected at verification: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...</li>
+<li><span class="kind">needs a human</span> J02 needs a human after 2 attempts: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...; no time left for a retry</li>
+<li><span class="kind">skipped</span> J02: not enough time left in the night</li></ul></section>
+<section class="block"><h2>No safe fix</h2><p>None. Every critical and high advisory has a planned fix job.</p></section>
+
+</main>
+</body>
+</html>

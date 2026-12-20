@@ -1,0 +1,24 @@
+Quiet shift: one job, J02, needs a human after 2 attempts on failing transport_method tests.
+Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request for 0.2 hours.
+
+What changed:
+Not re-measured this night.
+
+Fixed:
+No fixes were merged.
+
+What went wrong:
+- J02: needs a human after 2 attempts: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params > should be deeply equivalent, body transport_method > should be deeply equivalent, http over https, tunnel=default > should be deeply equivalent, http over https, tunnel=false > should be deeply equivalent, http over https, tunnel=true > should be deeply equivalent ...; no time left for a retry
+
+Not started for lack of time:
+- Not started for lack of time: J02
+
+Needs you:
+- J02 needs a human after 2 attempts: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params > should be deeply equivalent, body transport_method > should be deeply equivalent, http over https, tunnel=default > should be deeply equivalent, http over https, tunnel=false > should be deeply equivalent, http over https, tunnel=true > should be deeply equivalent ...; no time left for a retry
+
+No safe fix:
+Every critical and high advisory has a planned fix job.
+
+Full report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50651750181
+Run log: https://github.com/Swastikkkkk/lazarus/actions/runs/50651750181
+Repo: https://github.com/Swastikkkkk/request.git
