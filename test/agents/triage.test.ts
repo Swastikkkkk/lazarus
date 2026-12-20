@@ -15,8 +15,11 @@ import {
   patientCheckoutPath,
   patientInstallCommand,
   patientTestCommand,
+  readCommandTimeoutMinutes,
   repoNameFromUrl,
   runCommand,
+  COMMAND_TIMEOUT_KILL_GRACE_MS,
+  DEFAULT_COMMAND_TIMEOUT_MINUTES,
   TRIAGE_STEPS,
   markAuditDowngrades,
   findDirectParentsByEffects,
@@ -32,6 +35,28 @@ import {
 } from "../../src/agents/triage.js";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
 import { JsonlLogger } from "../../src/log/jsonl-logger.js";
+
+// The real setTimeout, captured before any test installs fake timers: the
+// command time limit tests fake the clock but still wait real milliseconds
+// for child processes to start and to die.
+const realSetTimeout = globalThis.setTimeout;
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    realSetTimeout(resolve, ms);
+  });
+
+// Waits real milliseconds for a file a child process writes when it is up.
+const waitForFile = async (file: string, attempts = 200): Promise<boolean> => {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      await fs.stat(file);
+      return true;
+    } catch {
+      await sleep(20);
+    }
+  }
+  return false;
+};
 
 let tmpDir: string;
 let previousOmegaHome: string | undefined;
@@ -1123,6 +1148,167 @@ describe("runCommand", () => {
     );
     expect(outcome.stdout).toBe("a;b `pwd` $HOME");
   });
+
+  it("reports a command killed by a signal as exitCode null", async () => {
+    const outcome = await runCommand("node", ["-e", "process.kill(process.pid, 'SIGTERM')"], tmpDir);
+    expect(outcome.exitCode).toBeNull();
+    expect(outcome.stderr).toContain("Command failed");
+  });
+
+  it("caps the output it keeps, like the old execFile maxBuffer", async () => {
+    const outcome = await runCommand(
+      "node",
+      ["-e", "process.stdout.write('x'.repeat(33 * 1024 * 1024))"],
+      tmpDir,
+    );
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout.length).toBe(32 * 1024 * 1024);
+  });
+});
+
+// -- runCommand time limit (real subprocess, faked clock) ----------------------
+
+describe("readCommandTimeoutMinutes", () => {
+  it("defaults to 15 minutes when the variable is unset, empty or blank", () => {
+    expect(DEFAULT_COMMAND_TIMEOUT_MINUTES).toBe(15);
+    expect(readCommandTimeoutMinutes({})).toBe(DEFAULT_COMMAND_TIMEOUT_MINUTES);
+    expect(readCommandTimeoutMinutes({ LAZARUS_COMMAND_TIMEOUT_MINUTES: "" })).toBe(DEFAULT_COMMAND_TIMEOUT_MINUTES);
+    expect(readCommandTimeoutMinutes({ LAZARUS_COMMAND_TIMEOUT_MINUTES: "   " })).toBe(DEFAULT_COMMAND_TIMEOUT_MINUTES);
+  });
+
+  it("reads a positive integer", () => {
+    expect(readCommandTimeoutMinutes({ LAZARUS_COMMAND_TIMEOUT_MINUTES: "1" })).toBe(1);
+    expect(readCommandTimeoutMinutes({ LAZARUS_COMMAND_TIMEOUT_MINUTES: "30" })).toBe(30);
+    expect(readCommandTimeoutMinutes({ LAZARUS_COMMAND_TIMEOUT_MINUTES: " 20 " })).toBe(20);
+  });
+
+  it("throws with a clear message on any value that is not a positive integer", () => {
+    for (const raw of ["0", "-3", "2.5", "abc", "1e999", "1.0.0"]) {
+      expect(() => readCommandTimeoutMinutes({ LAZARUS_COMMAND_TIMEOUT_MINUTES: raw })).toThrow(
+        "LAZARUS_COMMAND_TIMEOUT_MINUTES must be a positive integer",
+      );
+    }
+  });
+});
+
+describe("runCommand time limit", () => {
+  it("leaves a command that finishes within the limit unchanged", async () => {
+    const outcome = await runCommand("node", ["-e", "process.stdout.write('hi')"], tmpDir, {
+      LAZARUS_COMMAND_TIMEOUT_MINUTES: "5",
+    });
+    expect(outcome).toEqual({ exitCode: 0, stdout: "hi", stderr: "" });
+  });
+
+  it("kills a command that runs past the limit and reports the output so far", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const readyFile = path.join(tmpDir, "ready-run.txt");
+      const script =
+        "process.stdout.write('partial\\n'); process.stderr.write('warn\\n'); " +
+        `require('node:fs').writeFileSync('${readyFile}', '1'); setTimeout(() => {}, 600000)`;
+      const promise = runCommand("node", ["-e", script], tmpDir, {
+        LAZARUS_COMMAND_TIMEOUT_MINUTES: "1",
+      });
+      // Real milliseconds for the child to start and write: the faked clock
+      // must not fire the limit before the command is running.
+      expect(await waitForFile(readyFile)).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const outcome = await promise;
+      expect(outcome.exitCode).toBeNull();
+      expect(outcome.timedOut).toBe(true);
+      expect(outcome.stdout).toContain("partial");
+      expect(outcome.stderr).toBe("warn\ntimed out after 1 minutes\n");
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 15_000);
+
+  it("SIGKILLs the group ten seconds later when the command ignores SIGTERM", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const readyFile = path.join(tmpDir, "ready-kill.txt");
+      // The SIGTERM handler is registered before the ready file appears: when
+      // the file exists, the command is up and already ignores SIGTERM.
+      const script =
+        "process.on('SIGTERM', () => {}); " +
+        `require('node:fs').writeFileSync('${readyFile}', '1'); setTimeout(() => {}, 600000)`;
+      const promise = runCommand("node", ["-e", script], tmpDir, {
+        LAZARUS_COMMAND_TIMEOUT_MINUTES: "1",
+      });
+      expect(await waitForFile(readyFile)).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      let settled = false;
+      void promise.then(() => {
+        settled = true;
+      });
+      // Real milliseconds, not faked ones: let the ignored SIGTERM land and any
+      // close event arrive. SIGTERM alone did not finish the command.
+      await sleep(100);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(COMMAND_TIMEOUT_KILL_GRACE_MS);
+      const outcome = await promise;
+      expect(outcome.exitCode).toBeNull();
+      expect(outcome.timedOut).toBe(true);
+      expect(outcome.stderr).toContain("timed out after 1 minutes");
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 15_000);
+
+  it("kills the whole process group, so spawned children die too", async () => {
+    const beatFile = path.join(tmpDir, "beat.txt");
+    const childPidFile = path.join(tmpDir, "child-pid.txt");
+    const grandchildScript =
+      `require('node:fs').writeFileSync('${childPidFile}', String(process.pid)); ` +
+      `let n = 0; setInterval(() => require('node:fs').writeFileSync('${beatFile}', String(++n)), 20);`;
+    const parentScript =
+      "const { spawn } = require('node:child_process');\n" +
+      `spawn(process.execPath, ['-e', ${JSON.stringify(grandchildScript)}], { stdio: 'inherit' });\n` +
+      "setInterval(() => {}, 1000);";
+    const exists = async (file: string): Promise<boolean> => {
+      try {
+        await fs.stat(file);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const promise = runCommand("node", ["-e", parentScript], tmpDir, {
+        LAZARUS_COMMAND_TIMEOUT_MINUTES: "1",
+      });
+      // Real milliseconds for the grandchild to start and beat; the faked clock
+      // does not advance on its own, so the command's limit stays pending.
+      for (let i = 0; i < 100; i++) {
+        if ((await exists(beatFile)) && (await exists(childPidFile))) {
+          break;
+        }
+        await sleep(20);
+      }
+      expect(await exists(childPidFile)).toBe(true);
+      expect(await exists(beatFile)).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const outcome = await promise;
+      expect(outcome.timedOut).toBe(true);
+      // The grandchild's heartbeat stopped: the group kill reached processes
+      // that are not direct children of the night.
+      const beatAtKill = await fs.readFile(beatFile, "utf8");
+      await sleep(100);
+      expect(await fs.readFile(beatFile, "utf8")).toBe(beatAtKill);
+    } finally {
+      vi.useRealTimers();
+      // Never leave the grandchild behind, even if an assertion failed first.
+      try {
+        const pid = Number(await fs.readFile(childPidFile, "utf8"));
+        if (Number.isInteger(pid) && pid > 0) {
+          process.kill(pid, "SIGKILL");
+        }
+      } catch {
+        // The grandchild never started or is already gone.
+      }
+    }
+  }, 20_000);
 });
 
 // -- SonarQube Cloud ----------------------------------------------------------

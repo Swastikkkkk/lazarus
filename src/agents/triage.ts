@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { loadConfig, type LazarusConfig } from "../config.js";
@@ -33,10 +33,18 @@ export interface CommandOutcome {
   exitCode: number | null;
   stdout: string;
   stderr: string;
+  /** True when the time limit cut the command short; absent or false otherwise. */
+  timedOut?: boolean;
 }
 
 /** Injected command runner: how buildVitals runs every command. */
 export type CommandRunner = (file: string, args: readonly string[], cwd: string) => Promise<CommandOutcome>;
+
+/** The command time limit used when LAZARUS_COMMAND_TIMEOUT_MINUTES is unset. */
+export const DEFAULT_COMMAND_TIMEOUT_MINUTES = 15;
+
+/** Grace between SIGTERM and SIGKILL when a timed-out group refuses to die. */
+export const COMMAND_TIMEOUT_KILL_GRACE_MS = 10_000;
 
 /** The patient test command used when LAZARUS_PATIENT_TEST_COMMAND is unset. */
 export const DEFAULT_PATIENT_TEST_COMMAND = "npm test -- --coverage";
@@ -96,31 +104,150 @@ export function patientInstallCommand(
   return { command: parts.join(" "), file: file ?? "npm", args };
 }
 
+/** How much output one command's stream keeps, like the old execFile maxBuffer. */
+const MAX_COMMAND_STREAM_CHARS = 32 * 1024 * 1024;
+
 /**
- * Runs one command with node:child_process execFile, no shell. A non-zero
- * exit is a result, not an exception: the vitals must record it.
+ * The time limit for one command: LAZARUS_COMMAND_TIMEOUT_MINUTES must be a
+ * positive integer; unset or empty means the default. A hanging test suite or
+ * a stalled server would otherwise block the whole night.
  */
-export function runCommand(file: string, args: readonly string[], cwd: string): Promise<CommandOutcome> {
+export function readCommandTimeoutMinutes(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.LAZARUS_COMMAND_TIMEOUT_MINUTES?.trim();
+  if (raw === undefined || raw === "") {
+    return DEFAULT_COMMAND_TIMEOUT_MINUTES;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0 || !Number.isInteger(value)) {
+    throw new Error("LAZARUS_COMMAND_TIMEOUT_MINUTES must be a positive integer");
+  }
+  return value;
+}
+
+/**
+ * Runs one command with node:child_process spawn, no shell, in its own
+ * process group. A non-zero exit is a result, not an exception: the vitals
+ * must record it. The command is bound by a time limit
+ * (readCommandTimeoutMinutes, default 15 minutes): when the limit passes, the
+ * whole process group is SIGTERMed and, ten seconds later if anything is
+ * still alive, SIGKILLed, so test servers and child processes die with it. A
+ * timed-out command resolves with exitCode null, the output collected so far,
+ * stderr ending in a "timed out after N minutes" line and timedOut: true.
+ */
+export function runCommand(
+  file: string,
+  args: readonly string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<CommandOutcome> {
+  const timeoutMinutes = readCommandTimeoutMinutes(env);
+  const timeoutMs = timeoutMinutes * 60 * 1000;
   return new Promise((resolve) => {
-    execFile(
-      file,
-      [...args],
-      { cwd, shell: false, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        if (error === undefined || error === null) {
-          resolve({ exitCode: 0, stdout, stderr });
-          return;
+    const child = spawn(file, [...args], {
+      cwd,
+      shell: false,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let stdoutBudget = MAX_COMMAND_STREAM_CHARS;
+    let stderrBudget = MAX_COMMAND_STREAM_CHARS;
+    let settled = false;
+    let timedOut = false;
+    let timeoutTimer: NodeJS.Timeout | undefined;
+    let killTimer: NodeJS.Timeout | undefined;
+
+    // Signal the whole group: the detached child leads it. Platforms without
+    // process groups fall back to the child alone.
+    const stopGroup = (signal: NodeJS.Signals): void => {
+      if (child.pid === undefined) {
+        return;
+      }
+      try {
+        process.kill(-child.pid, signal);
+      } catch {
+        try {
+          child.kill(signal);
+        } catch {
+          // The process is already gone; nothing left to signal.
         }
-        const code = (error as NodeJS.ErrnoException & { code?: unknown }).code;
-        const ran = typeof code === "number";
+      }
+    };
+
+    const clearTimers = (): void => {
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+      }
+      if (killTimer !== undefined) {
+        clearTimeout(killTimer);
+        killTimer = undefined;
+      }
+    };
+
+    timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      stopGroup("SIGTERM");
+      // SIGTERM ignored or a child holds the output pipes: after the grace the
+      // command is still alive, so kill the rest of the group.
+      killTimer = setTimeout(() => {
+        if (!settled) {
+          stopGroup("SIGKILL");
+        }
+      }, COMMAND_TIMEOUT_KILL_GRACE_MS);
+    }, timeoutMs);
+
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      const take = chunk.slice(0, stdoutBudget);
+      stdout += take;
+      stdoutBudget -= take.length;
+    });
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      const take = chunk.slice(0, stderrBudget);
+      stderr += take;
+      stderrBudget -= take.length;
+    });
+
+    child.on("error", (error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimers();
+      // null: the process never ran (ENOENT, EACCES, ...); its message is the only evidence.
+      resolve({ exitCode: null, stdout, stderr: `${error.message}\n` });
+    });
+
+    child.on("close", (code) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimers();
+      if (timedOut) {
+        const line = `timed out after ${timeoutMinutes} minutes`;
         resolve({
-          // null: the process never ran (ENOENT, EACCES, ...); its message is the only evidence.
-          exitCode: ran ? code : null,
-          stdout: typeof stdout === "string" ? stdout : "",
-          stderr: ran ? (typeof stderr === "string" ? stderr : "") : `${error.message}\n`,
+          exitCode: null,
+          stdout,
+          stderr: stderr === "" || stderr.endsWith("\n") ? `${stderr}${line}\n` : `${stderr}\n${line}\n`,
+          timedOut: true,
         });
-      },
-    );
+        return;
+      }
+      if (code !== null) {
+        resolve({ exitCode: code, stdout, stderr });
+        return;
+      }
+      // Killed by a signal without the time limit (an external kill, OOM...):
+      // like the old execFile path, exitCode null with the message as evidence.
+      resolve({
+        exitCode: null,
+        stdout,
+        stderr: `Command failed: ${[file, ...args].join(" ")}\n${stderr}\n`,
+      });
+    });
   });
 }
 
@@ -1147,7 +1274,7 @@ export interface BuildVitalsOptions {
   config?: LazarusConfig;
   logger?: JsonlLogger;
   checkpoints?: CheckpointStore;
-  /** Injected command runner; defaults to runCommand (execFile, no shell). */
+  /** Injected command runner; defaults to runCommand (spawn, no shell). */
   runner?: CommandRunner;
   /** Environment for the config and the SonarQube variables. Defaults to process.env. */
   env?: NodeJS.ProcessEnv;

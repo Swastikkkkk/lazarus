@@ -13,6 +13,7 @@ import {
   parseFailedTestNames,
   patientInstallCommand,
   patientTestCommand,
+  readCommandTimeoutMinutes,
   runCommand,
   TRIAGE_JOB,
   type CommandOutcome,
@@ -138,8 +139,9 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   const { job, commitSha, logger, checkpoints } = options;
   const workspaceDir = options.workspaceDir ?? "workspace";
   const worktreePath = path.resolve(options.worktreePath ?? path.join(workspaceDir, "worktrees", job.id));
-  const runner = options.runner ?? runCommand;
   const env = options.env ?? process.env;
+  // The default runner carries this env's command time limit into every run.
+  const runner = options.runner ?? ((file, args, cwd) => runCommand(file, args, cwd, env));
 
   const checkpointStep = options.attempt === undefined ? job.id : `${job.id}:attempt:${options.attempt}`;
   const previous = await findCheckpoint(checkpoints, VERIFIER_AGENT, checkpointStep);
@@ -211,6 +213,24 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   const baselineFailedNames = await readBaselineFailedNames(checkpoints);
   
   let testOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
+  if (testOutcome.timedOut === true) {
+    // The run never finished: its partial counts are not compared with the
+    // baseline and a timeout is never a pass. Reject the attempt so the next
+    // try or the second pass can deal with it and the night goes on.
+    return await testRunTimedOutResult(
+      job,
+      commitSha,
+      install,
+      build,
+      testCommand.command,
+      readCommandTimeoutMinutes(env),
+      policyResults,
+      logger,
+      checkpoints,
+      checkpointStep,
+      false,
+    );
+  }
   let counts = parseTestOutput(`${testOutcome.stdout}\n${testOutcome.stderr}`);
   let failedNames = parseFailedTestNames(`${testOutcome.stdout}\n${testOutcome.stderr}`);
   const coverage = await readLcovCoverage(path.join(worktreePath, "coverage", "lcov.info"));
@@ -246,6 +266,22 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
       });
       
       const retryOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
+      if (retryOutcome.timedOut === true) {
+        // The retry hit the time limit too: reject the attempt, like the first run.
+        return await testRunTimedOutResult(
+          job,
+          commitSha,
+          install,
+          build,
+          testCommand.command,
+          readCommandTimeoutMinutes(env),
+          policyResults,
+          logger,
+          checkpoints,
+          checkpointStep,
+          true,
+        );
+      }
       const retryCounts = parseTestOutput(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
       const retryFailedNames = parseFailedTestNames(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
       const retryCountsMap = countNames(retryFailedNames);
@@ -521,6 +557,56 @@ async function installFailedResult(
     event: "job.rejected",
     job: job.id,
     detail: { stage: "install", reasons: [reason] },
+  });
+  await checkpoints?.markStep(VERIFIER_AGENT, checkpointStep, "failed", commitSha, result);
+  return result;
+}
+
+/**
+ * Rejects a job whose patient test run (or its retry) hit the command time
+ * limit: the run never finished, so its partial counts are not compared with
+ * the baseline and a timeout is never a pass. The Surgeon's next try or the
+ * second pass can deal with it and the night goes on. The result is logged and
+ * checkpointed like any failed verification.
+ */
+async function testRunTimedOutResult(
+  job: Job,
+  commitSha: string,
+  install: InstallResult,
+  build: VerificationBuildResult,
+  testCommand: string,
+  timeoutMinutes: number,
+  policyResults: PolicyResult,
+  logger: JsonlLogger | undefined,
+  checkpoints: CheckpointStore | undefined,
+  checkpointStep: string,
+  retried: boolean,
+): Promise<VerificationResult> {
+  const reason = `${testCommand} did not finish in ${timeoutMinutes} minutes`;
+  const result: VerificationResult = {
+    jobId: job.id,
+    commitSha,
+    status: "failed",
+    passed: false,
+    build,
+    install,
+    tests: { command: testCommand, exitCode: null, passed: null, failed: null, coverage: null },
+    coverage: null,
+    baselineFailed: null,
+    baselineFailedNames: null,
+    failedNames: null,
+    newFailures: null,
+    retried,
+    doneCondition: { passed: false, reasons: [reason] },
+    reasons: [reason],
+    policy: policyResults,
+  };
+  await logger?.log({ agent: VERIFIER_AGENT, event: "tests.result", job: job.id, detail: result });
+  await logger?.log({
+    agent: VERIFIER_AGENT,
+    event: "job.rejected",
+    job: job.id,
+    detail: { stage: "tests", reasons: [reason] },
   });
   await checkpoints?.markStep(VERIFIER_AGENT, checkpointStep, "failed", commitSha, result);
   return result;

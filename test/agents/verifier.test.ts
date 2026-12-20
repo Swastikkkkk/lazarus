@@ -1595,6 +1595,172 @@ describe("verifyJob baseline and patient test command", () => {
   });
 });
 
+// -- command time limit ---------------------------------------------------------
+
+describe("verifyJob command time limit", () => {
+  const TIMEOUT_ENV = { ...NIGHT_ENV, LAZARUS_COMMAND_TIMEOUT_MINUTES: "5" };
+
+  it("rejects a timed-out patient test run and does not merge", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const calls: string[] = [];
+    const runner = fakeRunner(
+      {
+        "npm install": { exitCode: 0, stdout: "", stderr: "" },
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm test -- --coverage": {
+          exitCode: null,
+          stdout: "Tests  2 passed (5)\n",
+          stderr: "warn\ntimed out after 5 minutes\n",
+          timedOut: true,
+        },
+      },
+      calls,
+    );
+    const logger = openLogger();
+    const checkpoints = await openCheckpoints();
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner: fakeGitRunner(),
+      logger,
+      checkpoints,
+      env: TIMEOUT_ENV,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.passed).toBe(false);
+    expect(result.reasons).toEqual(["npm test -- --coverage did not finish in 5 minutes"]);
+    // The partial counts are not recorded and not compared with any baseline.
+    expect(result.tests).toEqual({
+      command: "npm test -- --coverage",
+      exitCode: null,
+      passed: null,
+      failed: null,
+      coverage: null,
+    });
+    expect(result.coverage).toBeNull();
+    expect(result.failedNames).toBeNull();
+    expect(result.newFailures).toBeNull();
+    expect(result.retried).toBe(false);
+    // No retry and no done-condition command after a timeout.
+    expect(calls).toEqual(["npm install", "npm run build", "npm test -- --coverage"]);
+    // The attempt stays failed in the checkpoint: the night never merges it and
+    // the next attempt re-verifies instead of resuming a pass.
+    const records = await checkpoints.load();
+    expect(records.find((record) => record.jobId === VERIFIER_AGENT && record.step === "J01")?.status).toBe("failed");
+    await logger.flush();
+    const jsonl = await fs.readFile(path.join(tmpDir, "runs", `${logger.runStamp}.jsonl`), "utf8");
+    const events = jsonl
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { event: string; detail?: { stage?: string; reasons?: string[] } });
+    expect(
+      events.some(
+        (e) =>
+          e.event === "tests.result" &&
+          e.detail?.reasons?.includes("npm test -- --coverage did not finish in 5 minutes") === true,
+      ),
+    ).toBe(true);
+    expect(events.some((e) => e.event === "job.rejected" && e.detail?.stage === "tests")).toBe(true);
+  });
+
+  it("does not compare a timed-out run with the baseline", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 3,
+      failed: 2,
+      parsed: true,
+      failedNames: ["should work", "another fail"],
+    });
+    const calls: string[] = [];
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(
+        {
+          "npm install": { exitCode: 0, stdout: "", stderr: "" },
+          "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+          "npm test -- --coverage": {
+            exitCode: null,
+            stdout: "not ok 1 should work\nnot ok 2 brand new failure\n",
+            stderr: "timed out after 5 minutes\n",
+            timedOut: true,
+          },
+        },
+        calls,
+      ),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: TIMEOUT_ENV,
+    });
+    expect(result.status).toBe("failed");
+    expect(result.reasons).toEqual(["npm test -- --coverage did not finish in 5 minutes"]);
+    expect(result.newFailures).toBeNull();
+    expect(result.failedNames).toBeNull();
+    // One test run only: no retry and no flaky base check after a timeout.
+    expect(calls.filter((call) => call === "npm test -- --coverage")).toHaveLength(1);
+  });
+
+  it("rejects when the retry of the test run times out", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 3,
+      failed: 2,
+      parsed: true,
+      failedNames: ["should work", "another fail"],
+    });
+    const calls: string[] = [];
+    let testRuns = 0;
+    const base = fakeRunner({
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+    });
+    const runner: CommandRunner = async (file, args) => {
+      const key = [file, ...args].join(" ");
+      calls.push(key);
+      if (key === "npm test -- --coverage") {
+        testRuns += 1;
+        if (testRuns === 1) {
+          return {
+            exitCode: 1,
+            stdout: "not ok 1 should work\nnot ok 2 another fail\nnot ok 3 brand new failure\nok 4 passes\n",
+            stderr: "",
+          };
+        }
+        return { exitCode: null, stdout: "", stderr: "timed out after 5 minutes\n", timedOut: true };
+      }
+      return base(file, args);
+    };
+
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: TIMEOUT_ENV,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.reasons).toEqual(["npm test -- --coverage did not finish in 5 minutes"]);
+    expect(result.retried).toBe(true);
+    expect(calls.filter((call) => call === "npm test -- --coverage")).toHaveLength(2);
+  });
+});
+
 // -- name-based baseline comparison and retry ---------------------------------
 
 describe("verifyJob name-based baseline comparison", () => {
