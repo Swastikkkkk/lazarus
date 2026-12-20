@@ -4,6 +4,8 @@
  * Each rule returns a named result so the morning report can show it as proof.
  */
 
+import type { Concern } from "../agents/planner.js";
+
 export interface ChangedFile {
   path: string;
   status: "added" | "modified" | "deleted";
@@ -19,6 +21,8 @@ export interface CodegenPolicyInput {
   env?: NodeJS.ProcessEnv;
   testCountsBefore: { passed: number | null; failed: number | null };
   testCountsAfter: { passed: number | null; failed: number | null };
+  /** The concern of the job under check; only smells and bugs jobs are held to the test-expectation rule. */
+  jobConcern?: Concern;
 }
 
 export interface PolicyRuleResult {
@@ -100,6 +104,12 @@ const ATTRIBUTION_PATTERNS = [
 
 const MAX_DIFF_LINES = 400;
 
+/** The scanner's scratch folder; its leftovers are not the Surgeon's doing. */
+const SCANNER_WORK_PREFIX = ".scannerwork/";
+
+/** File-name endings that mark a test file. */
+const TEST_FILE_SUFFIXES = [".test.js", ".spec.js"];
+
 /** The directory part of a path with its trailing slash, or "" for a root file. */
 function directoryOf(filePath: string): string {
   const slash = filePath.lastIndexOf("/");
@@ -108,6 +118,11 @@ function directoryOf(filePath: string): string {
 
 /** Why the file is rejected, or null when it is allowed. */
 function allowedPathDenial(file: ChangedFile, baseTrackedFiles: string[], prefixes: string[] | null): string | null {
+  if (file.path.startsWith(SCANNER_WORK_PREFIX)) {
+    // SonarQube scanner leftovers (night-50546059890 J09): untracked files the
+    // gate's own scan left behind must not reject the job.
+    return null;
+  }
   for (const prefix of ALWAYS_DENIED_PREFIXES) {
     if (file.path.startsWith(prefix)) {
       return `${prefix} is always off-limits`;
@@ -344,6 +359,85 @@ function checkNoSkippedTests(diff: string, testCountsBefore: CodegenPolicyInput[
   return { rule: "no-skipped-tests", ok: true, detail: "No skipped tests, test count did not decrease, and no test files deleted" };
 }
 
+/** The patient's test paths from LAZARUS_SONAR_TESTS (comma-separated), or none. */
+function sonarTestPaths(env: NodeJS.ProcessEnv | undefined): string[] {
+  const raw = env?.LAZARUS_SONAR_TESTS;
+  if (raw === undefined) {
+    return [];
+  }
+  return raw.split(",").map((path) => path.trim()).filter((path) => path !== "");
+}
+
+/**
+ * True when the path is a test file: under a LAZARUS_SONAR_TESTS path when
+ * one is set, under a test/ or tests/ directory, or a *.test.js / *.spec.js
+ * name (night-50546059890 J13).
+ */
+function isTestFilePath(filePath: string, testPaths: string[]): boolean {
+  for (const testPath of testPaths) {
+    const directory = testPath.endsWith("/") ? testPath : `${testPath}/`;
+    if (filePath.startsWith(directory)) {
+      return true;
+    }
+  }
+  if (filePath.startsWith("test/") || filePath.startsWith("tests/")) {
+    return true;
+  }
+  if (filePath.includes("/test/") || filePath.includes("/tests/")) {
+    return true;
+  }
+  return TEST_FILE_SUFFIXES.some((suffix) => filePath.endsWith(suffix));
+}
+
+/**
+ * Counts the lines a unified diff removes from each file. Lines removed from
+ * a file the diff deletes count against the old path (`--- a/`).
+ */
+function removedLinesByFile(diff: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  let oldPath = "";
+  let currentFile = "";
+  for (const rawLine of diff.split("\n")) {
+    if (rawLine.startsWith("--- a/")) {
+      oldPath = rawLine.slice(6);
+      currentFile = "";
+      continue;
+    }
+    if (rawLine.startsWith("+++ b/")) {
+      currentFile = rawLine.slice(6);
+      continue;
+    }
+    if (rawLine.startsWith("+++ /dev/null")) {
+      // A file the diff deletes: its removed lines belong to the old path.
+      currentFile = oldPath;
+      continue;
+    }
+    if (currentFile !== "" && rawLine.startsWith("-")) {
+      counts.set(currentFile, (counts.get(currentFile) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/**
+ * Smells and bugs jobs must not rewrite the patient's tests to match their
+ * new behaviour (night-50546059890 J13): a diff that removes or changes an
+ * existing line in a test file is rejected. Adding new test lines stays
+ * allowed. Security, deps, build and tests jobs keep today's behaviour.
+ */
+function checkTestExpectationChanged(input: CodegenPolicyInput): PolicyRuleResult {
+  if (input.jobConcern !== "smells" && input.jobConcern !== "bugs") {
+    return { rule: "test-expectation-changed", ok: true, detail: "Only smells and bugs jobs are checked for changed test expectations" };
+  }
+  const testPaths = sonarTestPaths(input.env);
+  for (const [file, removed] of removedLinesByFile(input.diff)) {
+    if (removed > 0 && isTestFilePath(file, testPaths)) {
+      return { rule: "test-expectation-changed", ok: false, detail: file };
+    }
+  }
+  return { rule: "test-expectation-changed", ok: true, detail: "No existing test file lines were removed or changed" };
+}
+
 function checkNoSecrets(diff: string): PolicyRuleResult {
   const addedLines = diff
     .split("\n")
@@ -395,6 +489,7 @@ export function checkCodegenPolicy(input: CodegenPolicyInput): PolicyResult {
     checkNoSuppression(input.diff),
     checkNoExclusion(input.changedFiles, input.diff),
     checkNoSkippedTests(input.diff, input.testCountsBefore, input.testCountsAfter, input.changedFiles),
+    checkTestExpectationChanged(input),
     checkNoSecrets(input.diff),
     checkNoAttribution(input.commitMessage),
     checkDiffBudget(input.diff),

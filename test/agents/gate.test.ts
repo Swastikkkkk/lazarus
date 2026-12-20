@@ -629,6 +629,46 @@ describe("runGate", () => {
     expect(calls).toHaveLength(0);
   });
 
+  // Night-50546059890 J09: the scanner left .scannerwork in the job worktree
+  // and the next attempt committed it. The gate removes it after every scan.
+  it("removes the scanner's .scannerwork folder from the worktree after a passing scan", async () => {
+    const worktree = await writeWorktree();
+    await fs.mkdir(path.join(worktree, ".scannerwork"), { recursive: true });
+    await fs.writeFile(path.join(worktree, ".scannerwork", ".sonar_lock"), "", "utf8");
+    const scanner = fakeScanner();
+    const { fetchImpl } = fakeFetch(() => gateResponse("OK", OK_CONDITIONS));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.passed).toBe(true);
+    await expect(fs.access(path.join(worktree, ".scannerwork"))).rejects.toThrow();
+  });
+
+  it("removes the scanner's .scannerwork folder from the worktree after a failing scan", async () => {
+    const worktree = await writeWorktree();
+    await fs.mkdir(path.join(worktree, ".scannerwork"), { recursive: true });
+    const scanner = fakeScanner({ exitCode: 1, stderr: "scanner died" });
+    const { fetchImpl, calls } = fakeFetch(() => gateResponse("OK"));
+
+    const result = await runGate({
+      job: SAMPLE_JOB,
+      workspaceDir: workspaceDir(),
+      env: { ...NIGHT_ENV },
+      runner: scanner.runner,
+      fetchImpl,
+    });
+
+    expect(result.status).toBe("SCANNER_ERROR");
+    expect(calls).toHaveLength(0);
+    await expect(fs.access(path.join(worktree, ".scannerwork"))).rejects.toThrow();
+  });
+
   it("forwards the patient's own coverage exclusions to the scanner", async () => {
     const worktree = await writeWorktree();
     await fs.writeFile(

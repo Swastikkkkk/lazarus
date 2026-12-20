@@ -317,6 +317,27 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   } catch (error) {
     scanner = { exitCode: null, stdout: "", stderr: describe(error) };
   }
+
+  // Read ceTaskId from report-task.txt while the scanner's folder is still
+  // there, then remove it so a retry never commits the leftovers
+  // (night-50546059890 J09).
+  let ceTaskId: string | null = null;
+  if (scanner.exitCode === 0) {
+    try {
+      const reportTaskPath = path.join(worktreePath, ".scannerwork", "report-task.txt");
+      const reportTaskContent = await fs.readFile(reportTaskPath, "utf8");
+      for (const line of reportTaskContent.split(/\r?\n/)) {
+        if (line.startsWith("ceTaskId=")) {
+          ceTaskId = line.slice("ceTaskId=".length).trim();
+          break;
+        }
+      }
+    } catch {
+      // report-task.txt not found or unreadable; proceed with branch-based polling
+    }
+  }
+  await removeScannerWork(worktreePath);
+
   if (scanner.exitCode !== 0) {
     return finishGate({
       options,
@@ -337,21 +358,6 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   }
 
   const analysisUrl = extractAnalysisUrl(scanner.stdout, projectKey!, branch, options.baseUrl);
-
-  // Read ceTaskId from report-task.txt
-  let ceTaskId: string | null = null;
-  try {
-    const reportTaskPath = path.join(worktreePath, ".scannerwork", "report-task.txt");
-    const reportTaskContent = await fs.readFile(reportTaskPath, "utf8");
-    for (const line of reportTaskContent.split(/\r?\n/)) {
-      if (line.startsWith("ceTaskId=")) {
-        ceTaskId = line.slice("ceTaskId=".length).trim();
-        break;
-      }
-    }
-  } catch {
-    // report-task.txt not found or unreadable; proceed with branch-based polling
-  }
 
   let pollResult: QualityGatePollResult;
   let analysisId: string | null = null;
@@ -521,6 +527,18 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   }
 
   return gateResult;
+}
+
+/**
+ * Removes the scanner's leftover .scannerwork folder from a checkout so the
+ * next attempt never commits it. A missing folder is not an error.
+ */
+async function removeScannerWork(cwd: string): Promise<void> {
+  try {
+    await fs.rm(path.join(cwd, ".scannerwork"), { recursive: true, force: true });
+  } catch {
+    // Never fail the gate over scanner leftovers.
+  }
 }
 
 interface RestoreScanOptions {

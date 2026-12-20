@@ -161,6 +161,28 @@ describe("checkCodegenPolicy", () => {
       expect(rule.ok).toBe(false);
       expect(rule.detail).toContain("runs/state/night.json");
     });
+
+    it("ignores .scannerwork leftovers the gate's scan left behind", () => {
+      const input = {
+        ...baseInput,
+        changedFiles: [
+          { path: "lib/oauth.js", status: "modified" },
+          { path: ".scannerwork/.sonar_lock", status: "added" },
+        ],
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("ignores .scannerwork leftovers even when LAZARUS_ALLOWED_PATHS is set", () => {
+      const input = {
+        ...baseInput,
+        env: { LAZARUS_ALLOWED_PATHS: "lib/" },
+        changedFiles: [{ path: ".scannerwork/report-task.txt", status: "added" }],
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "allowed-paths")!;
+      expect(rule.ok).toBe(true);
+    });
   });
 
   describe("no-suppression", () => {
@@ -674,6 +696,176 @@ describe("checkCodegenPolicy", () => {
     });
   });
 
+  describe("test-expectation-changed", () => {
+    // The night-50546059890 J13 shape: a cleanup job swapped SHA-1 for
+    // SHA-256 and rewrote the expected hashes so the suite still passed.
+    const J13_DIFF = `diff --git a/tests/test-oauth.js b/tests/test-oauth.js
+--- a/tests/test-oauth.js
++++ b/tests/test-oauth.js
+@@ -14,7 +14,7 @@
+     it("signs the request body", () => {
+       const body = "payload";
+-      const digest = createHash("sha1").update(body).digest("hex");
++      const digest = createHash("sha256").update(body).digest("hex");
+       expect(digest).toBe("a94a8fe5ccb19ba61c4c0873d391e987982fbbd3");
+     });
+   });
+`;
+
+    const j13Input: CodegenPolicyInput = {
+      ...baseInput,
+      changedFiles: [
+        { path: "lib/oauth.js", status: "modified" },
+        { path: "tests/test-oauth.js", status: "modified" },
+      ],
+      diff: J13_DIFF,
+      commitMessage: "tirion: fix 1 SonarQube vulnerability in lib/oauth.js",
+      jobConcern: "smells",
+    };
+
+    it("rejects a smells job that changes an expected value in a test file", () => {
+      const rule = checkCodegenPolicy(j13Input).find((r) => r.rule === "test-expectation-changed")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toBe("tests/test-oauth.js");
+      expect(`policy:${rule.rule}: ${rule.detail}`).toBe("policy:test-expectation-changed: tests/test-oauth.js");
+    });
+
+    it("rejects a bugs job that changes an expected value in a test file", () => {
+      const input = { ...j13Input, jobConcern: "bugs" as const };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "test-expectation-changed")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toBe("tests/test-oauth.js");
+    });
+
+    it("passes the same job when it only adds new test lines", () => {
+      const diff = `--- a/lib/oauth.js
++++ b/lib/oauth.js
+@@ -14,6 +14,7 @@
+ function sign(body) {
+   const body2 = body;
++  const marker = "sha256";
+   return createHash("sha256").update(body).digest("hex");
+`;
+      const input: CodegenPolicyInput = {
+        ...baseInput,
+        changedFiles: [
+          { path: "lib/oauth.js", status: "modified" },
+          { path: "tests/test-oauth.js", status: "modified" },
+        ],
+        diff,
+        commitMessage: "tirion: add a sha256 signing test",
+        jobConcern: "smells",
+      };
+      const result = checkCodegenPolicy(input);
+      expect(result.find((r) => r.rule === "test-expectation-changed")!.ok).toBe(true);
+      expect(result.every((r) => r.ok)).toBe(true);
+    });
+
+    it("keeps today's result for a security job that changes a test line", () => {
+      const input = { ...j13Input, jobConcern: "security" as const };
+      const result = checkCodegenPolicy(input);
+      expect(result.find((r) => r.rule === "test-expectation-changed")!.ok).toBe(true);
+      expect(result.every((r) => r.ok)).toBe(true);
+    });
+
+    it("passes when the job concern is not given", () => {
+      const input = { ...j13Input, jobConcern: undefined };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "test-expectation-changed")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("passes a smells job that only removes lines outside test files", () => {
+      const diff = `--- a/lib/oauth.js
++++ b/lib/oauth.js
+@@ -14,7 +14,6 @@
+ function sign(body) {
+-  const legacy = true;
+   return createHash("sha256").update(body).digest("hex");
+`;
+      const input: CodegenPolicyInput = {
+        ...baseInput,
+        changedFiles: [{ path: "lib/oauth.js", status: "modified" }],
+        diff,
+        jobConcern: "smells",
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "test-expectation-changed")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("rejects a smells job that changes a *.spec.js test file", () => {
+      const diff = `--- a/src/oauth.spec.js
++++ b/src/oauth.spec.js
+@@ -3,7 +3,7 @@
+-    expect(digest).toBe("old");
++    expect(digest).toBe("new");
+`;
+      const input: CodegenPolicyInput = {
+        ...baseInput,
+        changedFiles: [{ path: "src/oauth.spec.js", status: "modified" }],
+        diff,
+        jobConcern: "smells",
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "test-expectation-changed")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toBe("src/oauth.spec.js");
+    });
+
+    it("rejects a smells job that changes a test under LAZARUS_SONAR_TESTS", () => {
+      const diff = `--- a/it/test-oauth.js
++++ b/it/test-oauth.js
+@@ -3,7 +3,7 @@
+-    expect(digest).toBe("old");
++    expect(digest).toBe("new");
+`;
+      const input: CodegenPolicyInput = {
+        ...baseInput,
+        env: { LAZARUS_SONAR_TESTS: "it" },
+        changedFiles: [{ path: "it/test-oauth.js", status: "modified" }],
+        diff,
+        jobConcern: "smells",
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "test-expectation-changed")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toBe("it/test-oauth.js");
+    });
+
+    it("rejects a smells job that changes a test file nested under another directory", () => {
+      const diff = `--- a/packages/api/tests/test-oauth.js
++++ b/packages/api/tests/test-oauth.js
+@@ -3,7 +3,7 @@
+-    expect(digest).toBe("old");
++    expect(digest).toBe("new");
+`;
+      const input: CodegenPolicyInput = {
+        ...baseInput,
+        changedFiles: [{ path: "packages/api/tests/test-oauth.js", status: "modified" }],
+        diff,
+        jobConcern: "smells",
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "test-expectation-changed")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toBe("packages/api/tests/test-oauth.js");
+    });
+
+    it("rejects a smells job that deletes a test file", () => {
+      const diff = `--- a/tests/test-oauth.js
++++ /dev/null
+@@ -1,5 +0,0 @@
+-const crypto = require("crypto");
+-it("signs the request body", () => {});
+`;
+      const input: CodegenPolicyInput = {
+        ...baseInput,
+        changedFiles: [{ path: "tests/test-oauth.js", status: "deleted" }],
+        diff,
+        jobConcern: "smells",
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "test-expectation-changed")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toBe("tests/test-oauth.js");
+    });
+  });
+
   describe("no-secrets", () => {
     it("passes when no secret patterns", () => {
       const input = { ...baseInput };
@@ -810,9 +1002,9 @@ describe("checkCodegenPolicy", () => {
   });
 
   describe("all rules together", () => {
-    it("returns all 7 rules", () => {
+    it("returns all 8 rules", () => {
       const result = checkCodegenPolicy(baseInput);
-      expect(result).toHaveLength(7);
+      expect(result).toHaveLength(8);
       const rules = result.map((r) => r.rule).sort();
       expect(rules).toEqual([
         "allowed-paths",
@@ -822,6 +1014,7 @@ describe("checkCodegenPolicy", () => {
         "no-secrets",
         "no-skipped-tests",
         "no-suppression",
+        "test-expectation-changed",
       ]);
     });
 
