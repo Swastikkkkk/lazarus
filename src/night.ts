@@ -47,6 +47,12 @@ import {
   type MergeOptions,
   type MergeResult,
 } from "./agents/gate.js";
+import {
+  normalizeDoneCondition,
+  ROUNDS_JOB_ID,
+  roundStepName,
+  runFixRounds,
+} from "./rounds.js";
 
 export const NIGHT_AGENT = "night";
 export const DEFAULT_NIGHT_MAX_HOURS = 6;
@@ -63,7 +69,7 @@ export interface NightSteps {
   merge(options: MergeOptions): Promise<MergeResult>;
 }
 
-export type NightFinishReason = "plan_complete" | "NIGHT_MAX_HOURS" | "NIGHT_MAX_JOBS";
+export type NightFinishReason = "plan_complete" | "NIGHT_MAX_HOURS" | "NIGHT_MAX_JOBS" | "deadline";
 
 export interface NightSummary {
   reason: NightFinishReason;
@@ -74,6 +80,8 @@ export interface NightSummary {
   jobsAlreadyDone: number;
   /** Jobs the Surgeon refused as unsafe: its answer opened a line with "no safe fix:". */
   jobsNoSafeFix: number;
+  /** Fix rounds that ran jobs after the first plan. */
+  rounds: number;
   runStamp: string;
 }
 
@@ -260,7 +268,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
         reason = "NIGHT_MAX_HOURS";
         break;
       }
-      if (attemptedJobs(records, plan) >= maxJobs) {
+      if (attemptedJobs(records, plan.jobs) >= maxJobs) {
         reason = "NIGHT_MAX_JOBS";
         break;
       }
@@ -334,8 +342,185 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     });
   }
 
+  // Fix rounds: keep treating the patient after the first plan and the second
+  // pass are done, while the deadline leaves room for another try and the night
+  // is under its job cap. A round's plan crash stops the rounds, not the night.
+  const roundRecords = await checkpoints.load();
+  const nightJobs: Job[] = [...plan.jobs, ...allSavedRoundJobs(roundRecords)];
+  const attemptedIds = new Set<string>();
+  for (const job of nightJobs) {
+    if (storedJobState(roundRecords, job.id) !== undefined || isTerminal(roundRecords, job.id)) {
+      attemptedIds.add(job.id);
+    }
+  }
+  const startRound = lastFinishedRound(roundRecords) + 1;
+  let activeRound = startRound;
+  let roundsRun = 0;
+  let roundRanJob = false;
+  let deadlineStoppedRound = false;
+  let latestRecords: CheckpointRecord[] = roundRecords;
+  const addNightJobs = (jobs: readonly Job[]): void => {
+    for (const job of jobs) {
+      if (!nightJobs.some((known) => known.id === job.id)) {
+        nightJobs.push(job);
+      }
+    }
+  };
+  try {
+    const { rounds } = await runFixRounds({
+      hasRoomForTry: () => {
+        const nowMs = context.now().getTime();
+        if (nowMs >= deadlineMs || (deadlineMs - nowMs) / 60000 < needMinutes) {
+          if (roundRanJob) {
+            deadlineStoppedRound = true;
+          }
+          return false;
+        }
+        return true;
+      },
+      underJobCap: () => attemptedIds.size < maxJobs,
+      triage: async () => {
+        try {
+          return await context.steps.triage({
+            repoPath: context.patientPath,
+            config: context.config,
+            env: context.env,
+            logger: context.logger,
+            checkpoints: undefined,
+            now: context.now,
+          });
+        } catch (error) {
+          await context.logger.log({
+            agent: NIGHT_AGENT,
+            event: "night.round.failed",
+            detail: { round: activeRound, reason: describe(error) },
+          });
+          throw new RoundPlanCrash();
+        }
+      },
+      plan: async (vitals) => {
+        try {
+          return await context.steps.planner({
+            vitals,
+            logger: context.logger,
+            checkpoints: undefined,
+            env: context.env,
+            plannerRunner: context.plannerRunner,
+          });
+        } catch (error) {
+          await context.logger.log({
+            agent: NIGHT_AGENT,
+            event: "night.round.failed",
+            detail: { round: activeRound, reason: describe(error) },
+          });
+          throw new RoundPlanCrash();
+        }
+      },
+      triedDoneConditions: () => {
+        const tried = new Set<string>();
+        for (const job of nightJobs) {
+          tried.add(normalizeDoneCondition(job.doneCondition));
+        }
+        return tried;
+      },
+      existingIds: () => nightJobs.map((job) => job.id),
+      loadRound: async (round) => {
+        activeRound = round;
+        const records = await context.checkpoints.load();
+        const jobs = roundJobsFromRecords(records, round);
+        if (jobs !== undefined) {
+          addNightJobs(jobs);
+        }
+        return jobs;
+      },
+      saveRound: async (round, jobs) => {
+        activeRound = round;
+        addNightJobs(jobs);
+        await context.checkpoints.markStep(ROUNDS_JOB_ID, roundStepName(round), "done", undefined, jobs);
+      },
+      runJob: async (job) => {
+        roundRanJob = true;
+        const records = await context.checkpoints.load();
+        if (isTerminal(records, job.id)) {
+          return;
+        }
+        await runPlannedJob(job, storedJobState(records, job.id), context, deadlineMs, needMinutes);
+        attemptedIds.add(job.id);
+        latestRecords = await context.checkpoints.load();
+      },
+      secondPass: async (jobs) => {
+        const records = await context.checkpoints.load();
+        for (const job of jobs) {
+          const state = storedJobState(records, job.id);
+          if (state?.status !== "needs_human") {
+            continue;
+          }
+          if (state.lastRejectionStage !== "surgeon" && state.lastRejectionStage !== "policy") {
+            continue;
+          }
+          const nowMs = context.now().getTime();
+          if (nowMs >= deadlineMs) {
+            continue;
+          }
+          const minutesLeft = (deadlineMs - nowMs) / 60000;
+          if (minutesLeft < needMinutes) {
+            await context.logger.log({
+              agent: NIGHT_AGENT,
+              event: "night.time_left",
+              job: job.id,
+              detail: { minutesLeft: Math.round(minutesLeft), needMinutes, jobId: job.id, attempt: 3 },
+            });
+            continue;
+          }
+          await runPlannedJob(job, state, context, deadlineMs, needMinutes);
+        }
+        latestRecords = await context.checkpoints.load();
+      },
+      outcome: (jobs) => {
+        let merged = 0;
+        let needsHuman = 0;
+        let noSafeFix = 0;
+        for (const job of jobs) {
+          const state = storedJobState(latestRecords, job.id);
+          if (state?.status === "merged") {
+            merged += 1;
+          } else if (state?.status === "needs_human") {
+            needsHuman += 1;
+          } else if (state?.status === "no_safe_fix") {
+            noSafeFix += 1;
+          }
+        }
+        return { merged, needsHuman, noSafeFix };
+      },
+      log: async (event, detail) => {
+        await context.logger.log({ agent: NIGHT_AGENT, event, detail });
+        if (event === "night.round.finished" && typeof detail === "object" && detail !== null) {
+          const round = (detail as { round?: unknown }).round;
+          if (typeof round === "number") {
+            await context.checkpoints.markStep(
+              ROUNDS_JOB_ID,
+              `${roundStepName(round)}-finished`,
+              "done",
+              undefined,
+              detail,
+            );
+          }
+        }
+      },
+      startRound,
+    });
+    roundsRun = rounds;
+  } catch (error) {
+    if (!(error instanceof RoundPlanCrash)) {
+      throw error;
+    }
+  }
+  if (reason === "plan_complete" && deadlineStoppedRound) {
+    reason = "deadline";
+  }
+
   const finalRecords = await checkpoints.load();
-  const counts = countJobs(finalRecords, plan);
+  const counts = countJobs(finalRecords, [...plan.jobs, ...allSavedRoundJobs(finalRecords)]);
 
   // Re-measure vitals after merges ("after" vitals)
   // Whenever at least one job merged, regardless of finish reason.
@@ -374,7 +559,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     }
   }
 
-  const summary: NightSummary = { reason, ...counts, runStamp: logger.runStamp };
+  const summary: NightSummary = { reason, ...counts, rounds: roundsRun, runStamp: logger.runStamp };
   await checkpoints.markStep(NIGHT_AGENT, "finished", "done", undefined, summary);
   await logger.log({ agent: NIGHT_AGENT, event: "night.finished", detail: summary });
   await logger.flush();
@@ -883,20 +1068,20 @@ function isTerminal(records: CheckpointRecord[], jobId: string): boolean {
   );
 }
 
-function attemptedJobs(records: CheckpointRecord[], plan: Plan): number {
-  return plan.jobs.filter((job) => {
+function attemptedJobs(records: CheckpointRecord[], jobs: readonly Job[]): number {
+  return jobs.filter((job) => {
     const state = storedJobState(records, job.id);
     return state !== undefined || isTerminal(records, job.id);
   }).length;
 }
 
-function countJobs(records: CheckpointRecord[], plan: Plan): Omit<NightSummary, "reason" | "runStamp"> {
+function countJobs(records: CheckpointRecord[], jobs: readonly Job[]): Omit<NightSummary, "reason" | "runStamp" | "rounds"> {
   let jobsMerged = 0;
   let jobsNeedsHuman = 0;
   let jobsSkipped = 0;
   let jobsAlreadyDone = 0;
   let jobsNoSafeFix = 0;
-  for (const job of plan.jobs) {
+  for (const job of jobs) {
     const state = storedJobState(records, job.id);
     if (state?.status === "needs_human") {
       jobsNeedsHuman += 1;
@@ -911,13 +1096,80 @@ function countJobs(records: CheckpointRecord[], plan: Plan): Omit<NightSummary, 
     }
   }
   return {
-    jobsAttempted: attemptedJobs(records, plan),
+    jobsAttempted: attemptedJobs(records, jobs),
     jobsMerged,
     jobsNeedsHuman,
     jobsSkipped,
     jobsAlreadyDone,
     jobsNoSafeFix,
   };
+}
+
+/** Matches a saved round's plan step, "round-<n>". */
+const ROUND_PLAN_STEP = /^round-(\d+)$/;
+
+/** Signals that a fix round's plan crashed: runNight stops the rounds, not the night. */
+class RoundPlanCrash extends Error {}
+
+/** Reads a round's saved jobs from a checkpoint detail, or undefined when it is not a job list. */
+function asJobs(value: unknown): Job[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const jobs: Job[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) {
+      return undefined;
+    }
+    const job = entry as Partial<Job>;
+    if (
+      typeof job.id !== "string" ||
+      typeof job.title !== "string" ||
+      typeof job.doneCondition !== "string" ||
+      typeof job.branch !== "string" ||
+      typeof job.tirionPrompt !== "string"
+    ) {
+      return undefined;
+    }
+    jobs.push(entry as Job);
+  }
+  return jobs;
+}
+
+/** The jobs saved for one round, or undefined when the round has no saved plan. */
+function roundJobsFromRecords(records: CheckpointRecord[], round: number): Job[] | undefined {
+  const record = records.find(
+    (entry) => entry.jobId === ROUNDS_JOB_ID && entry.step === roundStepName(round) && entry.status === "done",
+  );
+  return asJobs(record?.detail);
+}
+
+/** Every job saved for every round, oldest round first. */
+function allSavedRoundJobs(records: CheckpointRecord[]): Job[] {
+  const jobs: Job[] = [];
+  for (const record of records) {
+    if (record.jobId === ROUNDS_JOB_ID && record.status === "done" && ROUND_PLAN_STEP.test(record.step)) {
+      const parsed = asJobs(record.detail);
+      if (parsed !== undefined) {
+        jobs.push(...parsed);
+      }
+    }
+  }
+  return jobs;
+}
+
+/** The highest round whose night.round.finished was checkpointed, 0 when none. */
+function lastFinishedRound(records: CheckpointRecord[]): number {
+  let highest = 0;
+  for (const record of records) {
+    if (record.jobId === ROUNDS_JOB_ID && record.status === "done") {
+      const match = /^round-(\d+)-finished$/.exec(record.step);
+      if (match !== null) {
+        highest = Math.max(highest, Number(match[1]));
+      }
+    }
+  }
+  return highest;
 }
 
 function resumeDetail(records: CheckpointRecord[]): Record<string, unknown> {

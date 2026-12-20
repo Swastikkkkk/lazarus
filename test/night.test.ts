@@ -10,6 +10,7 @@ import type { VerificationResult } from "../src/agents/verifier.js";
 import type { SurgeonResult } from "../src/agents/surgeon.js";
 import { JsonlLogger } from "../src/log/jsonl-logger.js";
 import { CheckpointStore } from "../src/state/checkpoint-store.js";
+import { ROUNDS_JOB_ID, roundStepName } from "../src/rounds.js";
 import { runCli } from "../src/cli.js";
 
 let tmpDir: string;
@@ -198,7 +199,7 @@ describe("planner mode", () => {
       plannerRunner,
       triageRunner: async () => fakeTriageRunner(),
     });
-    expect(plannerRunner).toHaveBeenCalledOnce();
+    expect(plannerRunner).toHaveBeenCalledTimes(2); // the first plan and the fix-round plan
     expect(await plannerPathEvent(logger)).toMatchObject({ mode: "agent", path: "agent", reason: "model plan accepted" });
     expect(result).toMatchObject({ reason: "plan_complete", jobsMerged: 1 });
   });
@@ -334,7 +335,7 @@ describe("CLI", () => {
       stdout: { write: (text: string) => { output += text; } },
       run: async ({ logger }) => {
         await logger?.log({ agent: "night", event: "night.finished" });
-        return { reason: "plan_complete", jobsAttempted: 0, jobsMerged: 0, jobsNeedsHuman: 0, jobsSkipped: 0, jobsNoSafeFix: 0, runStamp: "test" };
+        return { reason: "plan_complete", jobsAttempted: 0, jobsMerged: 0, jobsNeedsHuman: 0, jobsSkipped: 0, jobsNoSafeFix: 0, rounds: 0, runStamp: "test" };
       },
     });
     expect(code).toBe(0);
@@ -730,6 +731,74 @@ describe("second pass", () => {
   });
 });
 
+describe("fix rounds", () => {
+  it("a night whose first plan finishes early runs a round with one new job, merges it and counts it", async () => {
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      if (plannerCalls === 1) {
+        return plan(1);
+      }
+      return {
+        jobs: [{ ...jobs(1)[0], id: "J02", doneCondition: "npm test exits 0" }],
+        totalFindings: 1,
+        droppedCount: 0,
+      };
+    });
+    const { result, logger } = await execute(steps);
+    expect(result).toMatchObject({ reason: "plan_complete", rounds: 1, jobsAttempted: 2, jobsMerged: 2 });
+    expect(steps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01", "J02"]);
+    const logged = await events(logger);
+    expect(logged.find((event) => event.event === "night.round.started")?.detail).toMatchObject({ round: 1, jobs: ["J02"] });
+    expect(logged.find((event) => event.event === "night.round.finished")?.detail)
+      .toMatchObject({ round: 1, merged: 1, needsHuman: 0, noSafeFix: 0 });
+    expect(logged.at(-1)?.event).toBe("night.finished");
+  });
+
+  it("a round whose triage throws logs night.round.failed and the night finishes", async () => {
+    const steps = fakeSteps(plan(0));
+    let triageCalls = 0;
+    steps.triage = vi.fn(async (): Promise<PatientVitals> => {
+      triageCalls += 1;
+      if (triageCalls === 1) return vitals();
+      throw new Error("triage exploded");
+    });
+    const { result, logger } = await execute(steps);
+    const logged = await events(logger);
+    expect(logged.find((event) => event.event === "night.round.failed")?.detail)
+      .toMatchObject({ round: 1, reason: "triage exploded" });
+    expect(logged.at(-1)?.event).toBe("night.finished");
+    expect(result).toMatchObject({ reason: "plan_complete", rounds: 0, jobsAttempted: 0, jobsMerged: 0 });
+  });
+
+  it("a resumed night with a saved round-1 plan runs those jobs without calling the planner again", async () => {
+    const first = fakeSteps(plan(1));
+    await execute(first, { env: { ...env, NIGHT_MAX_JOBS: "1" } });
+    const savedStore = await CheckpointStore.open({
+      statePath: path.join(tmpDir, "runs", "state", "night.json"),
+      runId: "night-2026-12-19",
+      now: fixedNow,
+      onRecoveryIssue: () => {},
+    });
+    await savedStore.markStep(ROUNDS_JOB_ID, roundStepName(1), "done", undefined, [
+      { ...jobs(1)[0], id: "J02", doneCondition: "npm test exits 0" },
+    ]);
+    const resumed = fakeSteps(plan(1));
+    resumed.triage = vi.fn(async (): Promise<PatientVitals> => vitals());
+    resumed.planner = vi.fn(async (): Promise<Plan> => {
+      throw new Error("planner must be skipped");
+    });
+    const { result, logger } = await execute(resumed, { env: { ...env, NIGHT_MAX_JOBS: "2" } });
+    expect(resumed.planner).not.toHaveBeenCalled();
+    expect(resumed.triage).toHaveBeenCalledTimes(1); // only the after-vitals re-measure
+    expect(resumed.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J02"]);
+    expect(result).toMatchObject({ reason: "plan_complete", rounds: 1, jobsAttempted: 2, jobsMerged: 2 });
+    const logged = await events(logger);
+    expect(logged.find((event) => event.event === "night.round.started")?.detail).toMatchObject({ round: 1, jobs: ["J02"] });
+  });
+});
+
 describe("no safe fix", () => {
   const NO_SAFE_FIX_LINE = "No Safe Fix: MD5 in lib/helpers.js is required by HTTP Digest authentication.";
 
@@ -871,11 +940,11 @@ describe("already-done pre-check", () => {
 });
 
 describe("after vitals", () => {
-  it("plan(1), all fakes pass: steps.triage called twice, second call has checkpoints undefined, events include triage.vitals with phase after", async () => {
+  it("plan(1), all fakes pass: steps.triage called three times (baseline, fix-round plan, after-vitals), the after-vitals call has checkpoints undefined, events include triage.vitals with phase after", async () => {
     const steps = fakeSteps(plan(1));
     const { logger } = await execute(steps);
-    expect(steps.triage).toHaveBeenCalledTimes(2);
-    expect(steps.triage.mock.calls[1][0].checkpoints).toBeUndefined();
+    expect(steps.triage).toHaveBeenCalledTimes(3);
+    expect(steps.triage.mock.calls[2][0].checkpoints).toBeUndefined();
     const logged = await events(logger);
     const afterVitals = logged.find((e) => e.event === "triage.vitals" && e.detail?.phase === "after");
     expect(afterVitals).toBeDefined();
@@ -888,20 +957,20 @@ describe("after vitals", () => {
     expect(steps.triage).toHaveBeenCalledTimes(2);
   });
 
-  it("steps.verifier fails every time so nothing merges: steps.triage called once", async () => {
+  it("steps.verifier fails every time so nothing merges: steps.triage called twice (baseline and the fix-round plan)", async () => {
     const steps = fakeSteps(plan(2));
     steps.verifier = vi.fn(async () => ({ ...passingVerification(steps.planner.mock.results[0]?.value?.jobs?.[0] || jobs(1)[0]), passed: false, reasons: ["verification failed"] }));
     const { result } = await execute(steps);
-    expect(steps.triage).toHaveBeenCalledTimes(1);
+    expect(steps.triage).toHaveBeenCalledTimes(2);
     expect(result.jobsMerged).toBe(0);
   });
 
-  it("plan(1), steps.triage resolves vitals on first call and rejects with Error on second: events include night.vitals.after_failed and last event is night.finished", async () => {
+  it("plan(1), steps.triage resolves the baseline and the fix-round plan and rejects on the after-vitals call: events include night.vitals.after_failed and last event is night.finished", async () => {
     const steps = fakeSteps(plan(1));
     let triageCall = 0;
     steps.triage = vi.fn(async () => {
       triageCall += 1;
-      if (triageCall === 1) return vitals();
+      if (triageCall <= 2) return vitals();
       throw new Error("npm ci failed");
     });
     const { logger } = await execute(steps);

@@ -1,0 +1,10 @@
+All checks pass. Done — summary:
+
+**What changed** (only `src/night.ts` and `test/night.test.ts`, per scope; no commit — the workflow commits per the standing rules):
+
+- **Wired `runFixRounds` into `runNight`** after the second pass, before the after-vitals, with all deps per spec: deadline `hasRoomForTry` (same check as the main loop), synchronous `underJobCap` over attempted ids (first plan + every round's jobs), checkpoint-free `triage`/`plan` steps, normalized `triedDoneConditions` and `existingIds` over first-plan + saved-round jobs, `loadRound`/`saveRound` under jobId `rounds` / step `round-<n>`, `runJob` via the same `runPlannedJob` path, the night's second-pass retry for the round's jobs only, checkpoint-based `outcome` counts, `context.logger.log` with agent `night`, and `startRound` = one past the highest round with a checkpointed `night.round.finished` marker (written by the log dep).
+- **Round plan crashes** (triage/planner throws) log `night.round.failed { round, reason }` and stop the rounds via a `RoundPlanCrash` sentinel — the night never crashes; reason becomes `"deadline"` (new `NightFinishReason` member) only when the deadline stopped a round that had run jobs.
+- **Counts**: `countJobs`/`attemptedJobs` now take job lists and include round jobs saved in checkpoints; `NightSummary` and `night.finished` carry `rounds`.
+- **Tests**: three new fix-round tests (round plans one new job, renumbers it past the first plan, merges it, summary `rounds: 1`; triage-throw logs `night.round.failed` and the night finishes; resumed night with a saved round-1 plan runs it without calling the planner). Existing triage-count/runner-count expectations updated only where a round's plan phase genuinely runs; resume, second-pass, deadline and cap tests pass unchanged.
+
+**Verification**: `npx tsc --noEmit` clean; `npm run build` exit 0; full suite with coverage: **28 files, 1169 tests passed, 0 skipped**; `src/night.ts` coverage 92.33% lines / 82.89% branches (overall gate 80% lines). Nothing remains failing.
