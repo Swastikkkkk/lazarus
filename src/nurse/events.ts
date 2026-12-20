@@ -174,3 +174,44 @@ export function detailStringArray(event: NightEvent, key: string): string[] {
   const value = (detail as Record<string, unknown>)[key];
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
+
+/** A job the Surgeon correctly refused to change, from a job.no_safe_fix event. */
+export interface JobNoSafeFixEntry {
+  jobId: string;
+  /** The job's title from its job.started event, when the log recorded one. */
+  title?: string;
+  /** The Surgeon's "no safe fix: ..." line. */
+  reason: string;
+}
+
+/**
+ * The jobs the Surgeon refused as unsafe, in log order, each with the title
+ * its job.started event carried. A correct refusal is not a failure: the
+ * chart lists these under "No safe fix", never under the problem sections.
+ */
+export function jobNoSafeFixEntries(ordered: readonly NightEvent[]): JobNoSafeFixEntry[] {
+  const titles = new Map<string, string>();
+  for (const event of ordered) {
+    if (event.event !== "job.started" || event.job === undefined) {
+      continue;
+    }
+    const title = detailString(event, "title");
+    if (title !== undefined) {
+      titles.set(event.job, title);
+    }
+  }
+  const entries: JobNoSafeFixEntry[] = [];
+  for (const event of ordered) {
+    if (event.event !== "job.no_safe_fix") {
+      continue;
+    }
+    const jobId = event.job ?? detailString(event, "jobId") ?? "";
+    const reason = detailString(event, "reason");
+    if (jobId === "" || reason === undefined) {
+      continue;
+    }
+    const title = titles.get(jobId);
+    entries.push(title === undefined ? { jobId, reason } : { jobId, title, reason });
+  }
+  return entries;
+}

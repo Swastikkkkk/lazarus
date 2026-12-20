@@ -18,13 +18,17 @@ import {
   detailStringArray,
   eventsInOrder,
   hoursBetween,
+  jobNoSafeFixEntries,
   nightFinish,
   nightStartedAt,
+  type JobNoSafeFixEntry,
   type NightEvent,
 } from "./events.js";
 import { commitUrl, sonarDashboardUrl, workflowRunUrl } from "./proof.js";
 import { renderTimelineText } from "./timeline.js";
 import { diffVitals, toVitalsSnapshot, type VitalsRow, type VitalsSnapshot } from "./vitals.js";
+
+export type { JobNoSafeFixEntry } from "./events.js";
 
 /** One merged job in the treatment log, with every number's proof link. */
 export interface TreatmentEntry {
@@ -77,6 +81,13 @@ export interface MorningModel {
   noSafeFix: NoSafeFixEntry[];
   /** Low or moderate findings that were not planned because no safe fix exists. */
   skippedNoSafeFix: SkippedNoSafeFixEntry[];
+  /** Jobs the Surgeon refused as unsafe (job.no_safe_fix events): honest refusals, not failures. */
+  jobNoSafeFix?: JobNoSafeFixEntry[];
+}
+
+/** A refused job's label: "J09 (its title)" when the log has a title, else the job id. */
+export function noSafeFixJobLabel(entry: Pick<JobNoSafeFixEntry, "jobId" | "title">): string {
+  return entry.title === undefined ? entry.jobId : `${entry.jobId} (${entry.title})`;
 }
 
 /** A security advisory that the planner could not produce a safe fix job for. */
@@ -175,6 +186,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     runStamp: input.runStamp ?? null,
     noSafeFix,
     skippedNoSafeFix,
+    jobNoSafeFix: jobNoSafeFixEntries(ordered),
   };
 }
 

@@ -8,7 +8,8 @@
  */
 
 import path from "node:path";
-import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry, SkippedNoSafeFixEntry } from "./chart.js";
+import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry, SkippedNoSafeFixEntry, JobNoSafeFixEntry } from "./chart.js";
+import { noSafeFixJobLabel } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
@@ -33,7 +34,7 @@ export function renderMorningMarkdown(
   parts.push(renderComplicationsSection(model.complications));
   parts.push(renderFailuresSection(model.failures));
   parts.push(renderDoctorSection(model.doctor));
-  parts.push(renderNoSafeFixSection(model.noSafeFix));
+  parts.push(renderNoSafeFixSection(model.noSafeFix, model.jobNoSafeFix ?? []));
   const skippedSection = renderSkippedNoSafeFixSection(model.skippedNoSafeFix);
   if (skippedSection) parts.push(skippedSection);
   return `${parts.join("\n\n").trimEnd()}\n`;
@@ -203,14 +204,22 @@ function renderDoctorSection(doctor: readonly string[]): string {
   return lines.join("\n");
 }
 
-function renderNoSafeFixSection(noSafeFix: readonly NoSafeFixEntry[]): string {
+function renderNoSafeFixSection(
+  noSafeFix: readonly NoSafeFixEntry[],
+  jobNoSafeFix: readonly JobNoSafeFixEntry[],
+): string {
   const lines = ["## No safe fix"];
-  if (noSafeFix.length === 0) {
+  if (noSafeFix.length === 0 && jobNoSafeFix.length === 0) {
     lines.push("- None. Every critical and high advisory has a planned fix job.");
     return lines.join("\n");
   }
   for (const entry of noSafeFix) {
     lines.push(`- ${escapeMarkdown(entry.name)} (${escapeMarkdown(entry.severity)}): ${escapeMarkdown(entry.reason)}`);
+  }
+  // Jobs the Surgeon refused as unsafe, after the planner's entries: honest
+  // refusals, listed but never failures.
+  for (const entry of jobNoSafeFix) {
+    lines.push(`- ${escapeMarkdown(noSafeFixJobLabel(entry))}: ${escapeMarkdown(entry.reason)}`);
   }
   return lines.join("\n");
 }

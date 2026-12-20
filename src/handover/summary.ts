@@ -5,6 +5,7 @@
  */
 
 import type { Complication, MorningModel, NoSafeFixEntry } from "../nurse/chart.js";
+import { noSafeFixJobLabel } from "../nurse/chart.js";
 import type { VitalsRow } from "../nurse/vitals.js";
 import type { DiscordMessage } from "./discord.js";
 
@@ -353,11 +354,17 @@ function renderSummary(model: MorningModel, options: BuildSummaryOptions, limits
   // No safe fix
   lines.push("");
   lines.push("No safe fix:");
-  if (model.noSafeFix.length === 0) {
+  const jobNoSafeFix = model.jobNoSafeFix ?? [];
+  if (model.noSafeFix.length === 0 && jobNoSafeFix.length === 0) {
     lines.push("Every critical and high advisory has a planned fix job.");
   } else {
     for (const entry of model.noSafeFix) {
       lines.push(`- ${entry.name} (${entry.severity}): ${entry.reason}`);
+    }
+    // Jobs the Surgeon refused as unsafe, after the planner's entries: honest
+    // refusals, listed but never failures.
+    for (const entry of jobNoSafeFix) {
+      lines.push(`- ${noSafeFixJobLabel(entry)}: ${entry.reason}`);
     }
   }
 

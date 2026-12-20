@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { collectComplications, plainFailures } from "../../src/nurse/chart.js";
-import { parseNightEvents, type NightEvent } from "../../src/nurse/events.js";
+import { buildMorningModel, collectComplications, plainFailures } from "../../src/nurse/chart.js";
+import { jobNoSafeFixEntries, parseNightEvents, type NightEvent } from "../../src/nurse/events.js";
 import { line, NIGHT_START } from "./fixtures.js";
 
 function t(offsetSeconds: number): string {
@@ -88,5 +88,52 @@ describe("plainFailures", () => {
     expect(plainFailures(new Map([["J03", "Review hotspot"]]), complications)).toEqual([
       "J03 (Review hotspot) failed: J03: Tirion exited with code 1.",
     ]);
+  });
+});
+
+describe("jobNoSafeFixEntries", () => {
+  it("reads job.no_safe_fix events with the title from job.started", () => {
+    const ordered = events(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      line(t(1), "night", "job.started", { job: "J09", detail: { title: "Fix 1 SonarQube vulnerability in lib/helpers.js", branch: "lazarus/job-J09" } }),
+      line(t(2), "night", "job.no_safe_fix", { job: "J09", detail: { jobId: "J09", reason: "no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication" } }),
+    );
+    expect(jobNoSafeFixEntries(ordered)).toEqual([
+      {
+        jobId: "J09",
+        title: "Fix 1 SonarQube vulnerability in lib/helpers.js",
+        reason: "no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication",
+      },
+    ]);
+  });
+
+  it("accepts the job id from the detail alone and skips events without a reason", () => {
+    const ordered = events(
+      line(t(0), "night", "job.no_safe_fix", { detail: { jobId: "J11", reason: "no safe fix: keep MD5" } }),
+      line(t(1), "night", "job.no_safe_fix", { job: "J12", detail: {} }),
+    );
+    expect(jobNoSafeFixEntries(ordered)).toEqual([{ jobId: "J11", reason: "no safe fix: keep MD5" }]);
+  });
+
+  it("lands in the chart model next to the planner's noSafeFix list, not among failures or doctor items", () => {
+    const ordered = events(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      line(t(1), "night", "job.started", { job: "J09", detail: { title: "Fix helpers.js" } }),
+      line(t(2), "night", "job.no_safe_fix", { job: "J09", detail: { reason: "no safe fix: javascript:S4790" } }),
+      line(t(3), "night", "night.finished", { detail: { reason: "NIGHT_MAX_HOURS", noSafeFix: 1 } }),
+    );
+    const model = buildMorningModel({
+      events: ordered,
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: null,
+      runStamp: null,
+    });
+    expect(model.noSafeFix).toEqual([]);
+    expect(model.jobNoSafeFix).toEqual([{ jobId: "J09", title: "Fix helpers.js", reason: "no safe fix: javascript:S4790" }]);
+    expect(model.failures).toEqual(["Nothing failed."]);
+    expect(model.doctor).toEqual([]);
+    expect(model.complications).toEqual([]);
   });
 });

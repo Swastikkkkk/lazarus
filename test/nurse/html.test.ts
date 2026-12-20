@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildMorningModel } from "../../src/nurse/chart.js";
 import { renderChartHtml } from "../../src/nurse/html.js";
+import { renderMorningMarkdown } from "../../src/nurse/markdown.js";
 import { parseNightEvents } from "../../src/nurse/events.js";
 import { nightJsonl, nurseEnv } from "./fixtures.js";
 import type { MorningModel, VitalsRow, NoSafeFixEntry, SkippedNoSafeFixEntry, Complication, TreatmentEntry } from "../../src/nurse/chart.js";
@@ -175,5 +176,31 @@ describe("arrowHtml default case and noSafeFix/skippedNoSafeFix sections", () =>
     const model = modelWithPlanReady([], []);
     const html = renderChartHtml(model);
     expect(html).not.toContain("Left alone (low or moderate, no safe fix)");
+  });
+
+  it("lists a refused job (job.no_safe_fix) under No safe fix in both reports, never as a failure", () => {
+    const reason = "no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication";
+    const events = [
+      ...parseNightEvents(nightJsonl({ scriptTitle: "test" })),
+      { ts: "2026-12-19T21:04:16.532Z", agent: "night", event: "job.started", job: "J09", detail: { title: "Fix 1 SonarQube vulnerability in lib/helpers.js", branch: "lazarus/job-J09" } },
+      { ts: "2026-12-19T21:04:17.532Z", agent: "night", event: "job.no_safe_fix", job: "J09", detail: { jobId: "J09", reason } },
+    ];
+    const model = buildMorningModel({
+      events,
+      checkpointRecords: [],
+      sessionIds: new Map([["J01", "sess-1J01-retry"]]),
+      env: ENV,
+      jsonlPath: "runs/2026-12-19T21-04-11Z.jsonl",
+      runStamp: "2026-12-19T21-04-11Z",
+    });
+    const markdown = renderMorningMarkdown(model);
+    expect(markdown).toContain(`- J09 (Fix 1 SonarQube vulnerability in lib/helpers.js): ${reason}`);
+    const doctorStart = markdown.indexOf("## Needs a doctor");
+    const doctorSection = markdown.slice(doctorStart, markdown.indexOf("## No safe fix", doctorStart));
+    expect(doctorSection).not.toContain("J09");
+    expect(markdown).not.toContain("J09 needs a human");
+    const html = renderChartHtml(model);
+    expect(html).toContain("Fix 1 SonarQube vulnerability in lib/helpers.js");
+    expect(html).toContain(reason);
   });
 });

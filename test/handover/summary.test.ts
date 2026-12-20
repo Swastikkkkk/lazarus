@@ -114,6 +114,28 @@ describe("buildPlainSummary", () => {
     expect(text.length).toBeLessThan(1800);
   });
 
+  it("lists a refused job under No safe fix, never under What went wrong or Needs you", () => {
+    const reason = "no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication";
+    const model = makeModel({
+      complications: [],
+      failures: ["Nothing failed."],
+      doctor: [],
+      jobNoSafeFix: [
+        { jobId: "J09", title: "Fix 1 SonarQube vulnerability in lib/helpers.js", reason },
+      ],
+    });
+    const { text } = buildPlainSummary(model);
+    expect(text).toContain(`- J09 (Fix 1 SonarQube vulnerability in lib/helpers.js): ${reason}`);
+    const wrongIndex = text.indexOf("What went wrong:");
+    const needsYouIndex = text.indexOf("Needs you:");
+    const noSafeFixIndex = text.indexOf("No safe fix:");
+    expect(text.slice(wrongIndex, needsYouIndex)).not.toContain("J09");
+    expect(text.slice(needsYouIndex, noSafeFixIndex)).not.toContain("J09");
+    expect(text.slice(noSafeFixIndex)).toContain("J09");
+    expect(text).toContain("Nothing went wrong.");
+    expect(text).toContain("Nothing needs you.");
+  });
+
   it("handles null hoursOnShift", () => {
     const model = makeModel({ hoursOnShift: null });
     const { text } = buildPlainSummary(model);
