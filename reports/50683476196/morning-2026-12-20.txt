@@ -1,0 +1,28 @@
+Night shift: 2 merged, 3 need human review, 2 correctly left unchanged by protocol.
+Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request.
+
+What changed:
+bugs found by SonarQube: 1 to 0 (better)
+known security warnings in its packages: 24 to 21 (better)
+packages behind their latest version: 1 to 2 (worse)
+
+Fixed:
+2 fixes were merged after passing the tests and the SonarQube quality gate:
+- Add an npm overrides entry in package.json that pins uuid to the lowest version that clears the advisories, then install
+and 1 more
+
+What went wrong:
+- the log ends without night.finished: the night never closed cleanly
+and 4 more
+
+Needs you:
+- J03 needs a human after 2 attempts: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params > should be deeply equivalent, body transport_method > should be deeply equivalent, http over https, tunnel=default > should be deeply equivalent, http over https, tunnel=false > should be deeply equivalent, http over https, tunnel=true > should be deeply equivalent ...
+and 3 more
+
+No safe fix:
+- J05 (Fix 1 SonarQube vulnerability in lib/oauth.js): no safe fix: javascript:S4790 in lib/oauth.js is required by OAuth 1.0 body hash (draft-eaton-oauth-bodyhash-00)
+- J04 (Fix 1 SonarQube vulnerability in lib/helpers.js): no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest Authentication
+
+Full report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50683476196
+Run log: https://github.com/Swastikkkkk/lazarus/actions/runs/50683476196
+Repo: https://github.com/Swastikkkkk/request.git

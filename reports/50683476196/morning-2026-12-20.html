@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazarus chart: request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", Poppins, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-20T21:42:27.744Z</dd></div><div class="fact"><dt>Discharged</dt><dd>still on shift (no night.finished in the log)</dd></div><div class="fact"><dt>Hours on shift</dt><dd>unknown</dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="../../runs/2026-12-20T21-42-27Z.jsonl">0</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace trace_63274f62-e8b1-430b-86c6-cc686854d0fb, path agent</dd></div><div class="fact"><dt>Chart source</dt><dd><a href="../../runs/2026-12-20T21-42-27Z.jsonl">2026-12-20T21-42-27Z.jsonl</a></dd></div></dl>
+</header>
+<section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
+<p class="attribution">(written by the model)</p>
+<p><strong>Headline:</strong> Night shift: 2 merged, 3 need human review, 2 correctly left unchanged by protocol.</p>
+<strong>Notes:</strong>
+<ul>
+<li>J02 merged: package.json overrides entry pins uuid to clear advisories, all quality gates green.</li>
+<li>J06 merged: fixed 1 SonarQube bug in lib/oauth.js, coverage at 80.0 and all gates OK.</li>
+<li>J01 and J03 need a human after 2 attempts: npm test exits with code 1, and J03 has 40 new failing tests not in baseline.</li>
+<li>J07 needs a human: git worktree add failed with code 128 because branch lazarus/job-J03 is already checked out by a worktree.</li>
+<li>J04 and J05 were correctly left unchanged: javascript:S4790 in lib/helpers.js and lib/oauth.js is required by HTTP Digest Authentication and the OAuth 1.0 body hash protocol.</li>
+</ul>
+<strong>Next night:</strong>
+<ul>
+<li>Route J01, J03 and J07 to a human reviewer; clean up the stale lazarus/job-J03 worktree blocking J07.</li>
+<li>Check the 40 failing transport_method tests in J03 against the baseline before retrying.</li>
+<li>Document the S4790 exceptions in J04 and J05 so the protocol note is not re-litigated nightly.</li>
+</ul></section>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="../../runs/2026-12-20T21-42-27Z.jsonl">passing</a></td><td><a href="../../runs/2026-12-20T21-42-27Z.jsonl">passing</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="../../runs/2026-12-20T21-42-27Z.jsonl">1476</a></td><td><a href="../../runs/2026-12-20T21-42-27Z.jsonl">1476</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.5%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.5%</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">1</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">↓</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="../../runs/2026-12-20T21-42-27Z.jsonl">24</a></td><td><a href="../../runs/2026-12-20T21-42-27Z.jsonl">21</a></td><td><span class="arrow">↓</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="../../runs/2026-12-20T21-42-27Z.jsonl">1</a></td><td><a href="../../runs/2026-12-20T21-42-27Z.jsonl">2</a></td><td><span class="arrow">↑</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">21:42:27 night    night.started night opened for master
+21:42:27 triage   triage.step.started [triage] admission step install started
+21:42:44 triage   triage.step.finished [triage] admission step install done
+21:42:44 triage   triage.step.started [triage] admission step build started
+21:42:44 triage   triage.step.finished [triage] admission step build done
+21:42:44 triage   triage.step.started [triage] admission step tests started
+21:42:50 triage   triage.step.finished [triage] admission step tests done
+21:42:50 triage   triage.step.started [triage] admission step audit started
+21:42:53 triage   triage.step.finished [triage] admission step audit done
+21:42:53 triage   triage.step.started [triage] admission step outdated started
+21:42:54 triage   triage.step.finished [triage] admission step outdated done
+21:42:54 triage   triage.step.started [triage] admission step sonar started
+21:42:55 triage   triage.step.finished [triage] admission step sonar done
+21:42:55 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 24 findings, 1 outdated deps
+21:43:01 triage   triage.diagnosis {&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model diagnosis accepted&quot;,&quot;summary&quot;:&quot;Install succeeds but 34 of 1510 tests fail (proxy tunn...
+21:43:18 planner  planner.lessons {&quot;count&quot;:0,&quot;demoted&quot;:[]}
+21:43:18 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;droppedJobs&quot;:[],&quot;traceId&quot;...
+21:43:20 night    job.started [J03] started: Update tape to the latest version
+21:43:20 surgeon  surgeon.started [J03] worktree on branch lazarus/job-J03
+21:46:20 surgeon  tirion.finished [J03] Tirion finished in 180s
+21:46:20 surgeon  surgeon.committed [J03] {&quot;commitSha&quot;:&quot;74368b2fee78f624b46150ca135d87e37869a020&quot;}
+21:46:27 verifier verifier.tests.retry [J03] {&quot;firstRunFailed&quot;:40,&quot;newFailures&quot;:40}
+21:46:32 verifier verifier.tests.retry [J03] {&quot;secondRunFailed&quot;:40,&quot;newFailures&quot;:40}
+21:46:32 verifier verifier.flaky_tests [J03] {&quot;names&quot;:[&quot;body transport_method + form option + url params &gt; should be deeply equivalent&quot;,&quot;body transport_method &gt; s...
+21:46:33 verifier tests.result [J03] tests FAILED: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+21:46:33 verifier job.rejected [J03] REJECTED at verification: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+21:46:33 surgeon  surgeon.started [J03] worktree on branch lazarus/job-J03
+22:00:16 surgeon  tirion.finished [J03] Tirion finished in 823s
+22:00:16 surgeon  surgeon.no_change [J03] {&quot;commitSha&quot;:null}
+22:00:16 night    job.reverify_existing [J03] {&quot;jobId&quot;:&quot;J03&quot;,&quot;attempt&quot;:2,&quot;commits&quot;:1}
+22:00:22 verifier verifier.tests.retry [J03] {&quot;firstRunFailed&quot;:40,&quot;newFailures&quot;:40}
+22:00:28 verifier verifier.tests.retry [J03] {&quot;secondRunFailed&quot;:40,&quot;newFailures&quot;:40}
+22:00:28 verifier verifier.flaky_tests [J03] {&quot;names&quot;:[&quot;body transport_method + form option + url params &gt; should be deeply equivalent&quot;,&quot;body transport_method &gt; s...
+22:00:28 verifier tests.result [J03] tests FAILED: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+22:00:28 verifier job.rejected [J03] REJECTED at verification: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+22:00:28 night    job.needs_human [J03] NEEDS HUMAN after 2 attempts: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+22:00:30 night    job.started [J02] started: Add an npm overrides entry in package.json that pins uuid to the lowest version that clears the advisories, then install
+22:00:30 surgeon  surgeon.started [J02] worktree on branch lazarus/job-J02
+22:07:29 surgeon  tirion.finished [J02] Tirion finished in 419s
+22:07:29 surgeon  surgeon.committed [J02] {&quot;commitSha&quot;:&quot;d42ab8f1db4945d4520e3c1d752967ac2ada683b&quot;}
+22:07:37 verifier tests.result [J02] tests passed: 1476 passed, 34 failed, coverage 92.96%
+22:08:22 gate     gate.result [J02] quality gate OK
+22:08:22 merge    job.merged [J02] merged as d42ab8f1db
+22:08:22 night    job.started [J05] started: Fix 1 SonarQube vulnerability in lib/oauth.js
+22:08:22 surgeon  surgeon.started [J05] worktree on branch lazarus/job-J05
+22:10:19 surgeon  tirion.finished [J05] Tirion finished in 117s
+22:10:19 surgeon  surgeon.no_change [J05] {&quot;commitSha&quot;:null}
+22:10:19 night    job.no_safe_fix [J05] {&quot;jobId&quot;:&quot;J05&quot;,&quot;reason&quot;:&quot;no safe fix: javascript:S4790 in lib/oauth.js is required by OAuth 1.0 body hash (draft-eato...
+22:10:19 night    job.started [J06] started: Fix 1 SonarQube bug in lib/oauth.js
+22:10:19 surgeon  surgeon.started [J06] worktree on branch lazarus/job-J06
+22:14:41 surgeon  surgeon.model_throttled [J06] {&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;profile&quot;:&quot;nvidia&quot;,&quot;afterSeconds&quot;:261,&quot;reason&quot;:&quot;recovery_exhausted&quot;}
+22:17:49 surgeon  tirion.finished [J06] Tirion finished in 188s
+22:17:49 surgeon  surgeon.committed [J06] {&quot;commitSha&quot;:&quot;0fe99eb5701713616358692c9e41b290d1c2e2c7&quot;}
+22:17:56 verifier tests.result [J06] tests passed: 1476 passed, 34 failed, coverage 92.97%
+22:18:29 gate     gate.result [J06] quality gate OK
+22:18:30 merge    job.merged [J06] merged as 0fe99eb570
+22:18:30 night    job.started [J04] started: Fix 1 SonarQube vulnerability in lib/helpers.js
+22:18:30 surgeon  surgeon.started [J04] worktree on branch lazarus/job-J04
+22:20:01 surgeon  tirion.finished [J04] Tirion finished in 91s
+22:20:01 surgeon  surgeon.no_change [J04] {&quot;commitSha&quot;:null}
+22:20:01 night    job.no_safe_fix [J04] {&quot;jobId&quot;:&quot;J04&quot;,&quot;reason&quot;:&quot;no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest Authentication&quot;}
+22:20:01 night    job.started [J01] started: Fix the 34 failing tests
+22:20:01 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+22:32:38 surgeon  tirion.finished [J01] Tirion finished in 756s
+22:32:38 surgeon  surgeon.committed [J01] {&quot;commitSha&quot;:&quot;a57e1f476a129e1a19c469495572d8cb5c5bebce&quot;}
+22:32:38 verifier job.rejected [J01] REJECTED at policy: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN ENCRYPTED PRIVATE KEY-----; policy:diff-budget: Diff has 552 changed lines, exceeding budget of 400
+22:32:38 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+22:46:06 surgeon  tirion.finished [J01] Tirion finished in 807s
+22:46:06 surgeon  surgeon.committed [J01] {&quot;commitSha&quot;:&quot;54fa28a179ea4d6dc8defb54b49029dcc78fc15f&quot;}
+22:46:13 verifier tests.result [J01] tests FAILED: npm test exited with code 1
+22:46:13 verifier job.rejected [J01] REJECTED at verification: npm test exited with code 1
+22:46:13 night    job.needs_human [J01] NEEDS HUMAN after 2 attempts: npm test exited with code 1
+22:46:13 triage   triage.step.started [triage] admission step install started
+22:46:14 triage   triage.step.finished [triage] admission step install done
+22:46:14 triage   triage.step.started [triage] admission step build started
+22:46:14 triage   triage.step.finished [triage] admission step build done
+22:46:14 triage   triage.step.started [triage] admission step tests started
+22:46:19 triage   triage.step.finished [triage] admission step tests done
+22:46:19 triage   triage.step.started [triage] admission step audit started
+22:46:22 triage   triage.step.finished [triage] admission step audit done
+22:46:22 triage   triage.step.started [triage] admission step outdated started
+22:46:23 triage   triage.step.finished [triage] admission step outdated done
+22:46:23 triage   triage.step.started [triage] admission step sonar started
+22:46:24 triage   triage.step.finished [triage] admission step sonar done
+22:46:24 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+22:47:05 planner  planner.lessons {&quot;count&quot;:0,&quot;demoted&quot;:[]}
+22:47:05 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;droppedJobs&quot;:[],&quot;traceId&quot;...
+22:47:06 night    night.round.started {&quot;round&quot;:1,&quot;jobs&quot;:[&quot;J07&quot;]}
+22:47:07 night    job.started [J07] started: Update uuid to the latest version
+22:47:07 surgeon  surgeon.started [J07] worktree on branch lazarus/job-J03
+22:47:07 night    job.rejected [J07] REJECTED at surgeon: git worktree add failed with code 128: Preparing worktree (checking out &#39;lazarus/job-J03&#39;)
+fatal: &#39;lazarus/job-J03&#39; is already used by worktree at &#39;/home/runner/work/lazarus/lazarus/workspace/worktrees/J03&#39;
+22:47:07 surgeon  surgeon.started [J07] worktree on branch lazarus/job-J03
+22:47:07 night    job.rejected [J07] REJECTED at surgeon: git worktree add failed with code 128: Preparing worktree (checking out &#39;lazarus/job-J03&#39;)
+fatal: &#39;lazarus/job-J03&#39; is already used by worktree at &#39;/home/runner/work/lazarus/lazarus/workspace/worktrees/J03&#39;
+22:47:07 night    job.needs_human [J07] NEEDS HUMAN after 2 attempts: git worktree add failed with code 128: Preparing worktree (checking out &#39;lazarus/job-J03&#39;)
+fatal: &#39;lazarus/job-J03&#39; is already used by worktree at &#39;/home/runner/work/lazarus/lazarus/workspace/worktrees/J03&#39;
+22:47:07 surgeon  surgeon.started [J07] worktree on branch lazarus/job-J03
+22:47:07 night    job.rejected [J07] REJECTED at surgeon: git worktree add failed with code 128: Preparing worktree (checking out &#39;lazarus/job-J03&#39;)
+fatal: &#39;lazarus/job-J03&#39; is already used by worktree at &#39;/home/runner/work/lazarus/lazarus/workspace/worktrees/J03&#39;
+22:47:07 night    job.needs_human [J07] NEEDS HUMAN after 2 attempts: git worktree add failed with code 128: Preparing worktree (checking out &#39;lazarus/job-J03&#39;)
+fatal: &#39;lazarus/job-J03&#39; is already used by worktree at &#39;/home/runner/work/lazarus/lazarus/workspace/worktrees/J03&#39;
+22:47:07 night    night.round.finished {&quot;round&quot;:1,&quot;merged&quot;:0,&quot;needsHuman&quot;:1,&quot;noSafeFix&quot;:0}
+22:47:07 triage   triage.step.started [triage] admission step install started
+22:47:08 triage   triage.step.finished [triage] admission step install done
+22:47:08 triage   triage.step.started [triage] admission step build started
+22:47:08 triage   triage.step.finished [triage] admission step build done
+22:47:08 triage   triage.step.started [triage] admission step tests started
+22:47:13 triage   triage.step.finished [triage] admission step tests done
+22:47:13 triage   triage.step.started [triage] admission step audit started
+22:47:15 triage   triage.step.finished [triage] admission step audit done
+22:47:15 triage   triage.step.started [triage] admission step outdated started
+22:47:16 triage   triage.step.finished [triage] admission step outdated done
+22:47:16 triage   triage.step.started [triage] admission step sonar started
+22:47:17 triage   triage.step.finished [triage] admission step sonar done
+22:47:17 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+22:47:43 planner  planner.lessons {&quot;count&quot;:0,&quot;demoted&quot;:[]}
+22:47:43 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;droppedJobs&quot;:[],&quot;traceId&quot;...
+22:47:43 night    night.round.none {&quot;round&quot;:2}
+22:47:43 triage   triage.step.started [triage] admission step install started
+22:47:44 triage   triage.step.finished [triage] admission step install done
+22:47:44 triage   triage.step.started [triage] admission step build started
+22:47:44 triage   triage.step.finished [triage] admission step build done
+22:47:44 triage   triage.step.started [triage] admission step tests started
+22:47:49 triage   triage.step.finished [triage] admission step tests done
+22:47:49 triage   triage.step.started [triage] admission step audit started
+22:47:51 triage   triage.step.finished [triage] admission step audit done
+22:47:51 triage   triage.step.started [triage] admission step outdated started
+22:47:52 triage   triage.step.finished [triage] admission step outdated done
+22:47:52 triage   triage.step.started [triage] admission step sonar started
+22:47:53 triage   triage.step.finished [triage] admission step sonar done
+22:47:53 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+22:47:53 night    night.watch {&quot;watch&quot;:1,&quot;minutesLeft&quot;:354,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+23:07:53 triage   triage.step.started [triage] admission step install started
+23:07:54 triage   triage.step.finished [triage] admission step install done
+23:07:54 triage   triage.step.started [triage] admission step build started
+23:07:54 triage   triage.step.finished [triage] admission step build done
+23:07:54 triage   triage.step.started [triage] admission step tests started
+23:07:59 triage   triage.step.finished [triage] admission step tests done
+23:07:59 triage   triage.step.started [triage] admission step audit started
+23:08:02 triage   triage.step.finished [triage] admission step audit done
+23:08:02 triage   triage.step.started [triage] admission step outdated started
+23:08:02 triage   triage.step.finished [triage] admission step outdated done
+23:08:02 triage   triage.step.started [triage] admission step sonar started
+23:08:04 triage   triage.step.finished [triage] admission step sonar done
+23:08:04 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+23:08:04 night    night.watch {&quot;watch&quot;:2,&quot;minutesLeft&quot;:334,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+23:28:04 triage   triage.step.started [triage] admission step install started
+23:28:05 triage   triage.step.finished [triage] admission step install done
+23:28:05 triage   triage.step.started [triage] admission step build started
+23:28:05 triage   triage.step.finished [triage] admission step build done
+23:28:05 triage   triage.step.started [triage] admission step tests started
+23:28:10 triage   triage.step.finished [triage] admission step tests done
+23:28:10 triage   triage.step.started [triage] admission step audit started
+23:28:12 triage   triage.step.finished [triage] admission step audit done
+23:28:12 triage   triage.step.started [triage] admission step outdated started
+23:28:13 triage   triage.step.finished [triage] admission step outdated done
+23:28:13 triage   triage.step.started [triage] admission step sonar started
+23:28:14 triage   triage.step.finished [triage] admission step sonar done
+23:28:14 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+23:28:14 night    night.watch {&quot;watch&quot;:3,&quot;minutesLeft&quot;:314,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+23:48:14 triage   triage.step.started [triage] admission step install started
+23:48:15 triage   triage.step.finished [triage] admission step install done
+23:48:15 triage   triage.step.started [triage] admission step build started
+23:48:15 triage   triage.step.finished [triage] admission step build done
+23:48:15 triage   triage.step.started [triage] admission step tests started
+23:48:20 triage   triage.step.finished [triage] admission step tests done
+23:48:20 triage   triage.step.started [triage] admission step audit started
+23:48:23 triage   triage.step.finished [triage] admission step audit done
+23:48:23 triage   triage.step.started [triage] admission step outdated started
+23:48:23 triage   triage.step.finished [triage] admission step outdated done
+23:48:23 triage   triage.step.started [triage] admission step sonar started
+23:48:24 triage   triage.step.finished [triage] admission step sonar done
+23:48:24 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+23:48:25 night    night.watch {&quot;watch&quot;:4,&quot;minutesLeft&quot;:294,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+00:08:25 triage   triage.step.started [triage] admission step install started
+00:08:26 triage   triage.step.finished [triage] admission step install done
+00:08:26 triage   triage.step.started [triage] admission step build started
+00:08:26 triage   triage.step.finished [triage] admission step build done
+00:08:26 triage   triage.step.started [triage] admission step tests started
+00:08:31 triage   triage.step.finished [triage] admission step tests done
+00:08:31 triage   triage.step.started [triage] admission step audit started
+00:08:33 triage   triage.step.finished [triage] admission step audit done
+00:08:33 triage   triage.step.started [triage] admission step outdated started
+00:08:34 triage   triage.step.finished [triage] admission step outdated done
+00:08:34 triage   triage.step.started [triage] admission step sonar started
+00:08:35 triage   triage.step.finished [triage] admission step sonar done
+00:08:35 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+00:08:35 night    night.watch {&quot;watch&quot;:5,&quot;minutesLeft&quot;:273,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+00:28:35 triage   triage.step.started [triage] admission step install started
+00:28:36 triage   triage.step.finished [triage] admission step install done
+00:28:36 triage   triage.step.started [triage] admission step build started
+00:28:36 triage   triage.step.finished [triage] admission step build done
+00:28:36 triage   triage.step.started [triage] admission step tests started
+00:28:41 triage   triage.step.finished [triage] admission step tests done
+00:28:41 triage   triage.step.started [triage] admission step audit started
+00:28:43 triage   triage.step.finished [triage] admission step audit done
+00:28:43 triage   triage.step.started [triage] admission step outdated started
+00:28:44 triage   triage.step.finished [triage] admission step outdated done
+00:28:44 triage   triage.step.started [triage] admission step sonar started
+00:28:45 triage   triage.step.finished [triage] admission step sonar done
+00:28:45 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+00:28:46 night    night.watch {&quot;watch&quot;:6,&quot;minutesLeft&quot;:253,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+00:48:46 triage   triage.step.started [triage] admission step install started
+00:48:46 triage   triage.step.finished [triage] admission step install done
+00:48:46 triage   triage.step.started [triage] admission step build started
+00:48:46 triage   triage.step.finished [triage] admission step build done
+00:48:46 triage   triage.step.started [triage] admission step tests started
+00:48:52 triage   triage.step.finished [triage] admission step tests done
+00:48:52 triage   triage.step.started [triage] admission step audit started
+00:48:54 triage   triage.step.finished [triage] admission step audit done
+00:48:54 triage   triage.step.started [triage] admission step outdated started
+00:48:55 triage   triage.step.finished [triage] admission step outdated done
+00:48:55 triage   triage.step.started [triage] admission step sonar started
+00:48:56 triage   triage.step.finished [triage] admission step sonar done
+00:48:56 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+00:48:56 night    night.watch {&quot;watch&quot;:7,&quot;minutesLeft&quot;:233,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+01:08:56 triage   triage.step.started [triage] admission step install started
+01:08:57 triage   triage.step.finished [triage] admission step install done
+01:08:57 triage   triage.step.started [triage] admission step build started
+01:08:57 triage   triage.step.finished [triage] admission step build done
+01:08:57 triage   triage.step.started [triage] admission step tests started
+01:09:02 triage   triage.step.finished [triage] admission step tests done
+01:09:02 triage   triage.step.started [triage] admission step audit started
+01:09:04 triage   triage.step.finished [triage] admission step audit done
+01:09:04 triage   triage.step.started [triage] admission step outdated started
+01:09:05 triage   triage.step.finished [triage] admission step outdated done
+01:09:05 triage   triage.step.started [triage] admission step sonar started
+01:09:06 triage   triage.step.finished [triage] admission step sonar done
+01:09:06 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+01:09:07 night    night.watch {&quot;watch&quot;:8,&quot;minutesLeft&quot;:213,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+01:29:07 triage   triage.step.started [triage] admission step install started
+01:29:07 triage   triage.step.finished [triage] admission step install done
+01:29:07 triage   triage.step.started [triage] admission step build started
+01:29:07 triage   triage.step.finished [triage] admission step build done
+01:29:07 triage   triage.step.started [triage] admission step tests started
+01:29:13 triage   triage.step.finished [triage] admission step tests done
+01:29:13 triage   triage.step.started [triage] admission step audit started
+01:29:15 triage   triage.step.finished [triage] admission step audit done
+01:29:15 triage   triage.step.started [triage] admission step outdated started
+01:29:16 triage   triage.step.finished [triage] admission step outdated done
+01:29:16 triage   triage.step.started [triage] admission step sonar started
+01:29:17 triage   triage.step.finished [triage] admission step sonar done
+01:29:17 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+01:29:17 night    night.watch {&quot;watch&quot;:9,&quot;minutesLeft&quot;:193,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+01:49:17 triage   triage.step.started [triage] admission step install started
+01:49:18 triage   triage.step.finished [triage] admission step install done
+01:49:18 triage   triage.step.started [triage] admission step build started
+01:49:18 triage   triage.step.finished [triage] admission step build done
+01:49:18 triage   triage.step.started [triage] admission step tests started
+01:49:23 triage   triage.step.finished [triage] admission step tests done
+01:49:23 triage   triage.step.started [triage] admission step audit started
+01:49:26 triage   triage.step.finished [triage] admission step audit done
+01:49:26 triage   triage.step.started [triage] admission step outdated started
+01:49:26 triage   triage.step.finished [triage] admission step outdated done
+01:49:26 triage   triage.step.started [triage] admission step sonar started
+01:49:27 triage   triage.step.finished [triage] admission step sonar done
+01:49:27 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+01:49:28 night    night.watch {&quot;watch&quot;:10,&quot;minutesLeft&quot;:172,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+02:09:28 triage   triage.step.started [triage] admission step install started
+02:09:28 triage   triage.step.finished [triage] admission step install done
+02:09:28 triage   triage.step.started [triage] admission step build started
+02:09:28 triage   triage.step.finished [triage] admission step build done
+02:09:28 triage   triage.step.started [triage] admission step tests started
+02:09:34 triage   triage.step.finished [triage] admission step tests done
+02:09:34 triage   triage.step.started [triage] admission step audit started
+02:09:36 triage   triage.step.finished [triage] admission step audit done
+02:09:36 triage   triage.step.started [triage] admission step outdated started
+02:09:37 triage   triage.step.finished [triage] admission step outdated done
+02:09:37 triage   triage.step.started [triage] admission step sonar started
+02:09:38 triage   triage.step.finished [triage] admission step sonar done
+02:09:38 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+02:09:38 night    night.watch {&quot;watch&quot;:11,&quot;minutesLeft&quot;:152,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+02:29:38 triage   triage.step.started [triage] admission step install started
+02:29:39 triage   triage.step.finished [triage] admission step install done
+02:29:39 triage   triage.step.started [triage] admission step build started
+02:29:39 triage   triage.step.finished [triage] admission step build done
+02:29:39 triage   triage.step.started [triage] admission step tests started
+02:29:44 triage   triage.step.finished [triage] admission step tests done
+02:29:44 triage   triage.step.started [triage] admission step audit started
+02:29:47 triage   triage.step.finished [triage] admission step audit done
+02:29:47 triage   triage.step.started [triage] admission step outdated started
+02:29:47 triage   triage.step.finished [triage] admission step outdated done
+02:29:47 triage   triage.step.started [triage] admission step sonar started
+02:29:48 triage   triage.step.finished [triage] admission step sonar done
+02:29:48 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+02:29:49 night    night.watch {&quot;watch&quot;:12,&quot;minutesLeft&quot;:132,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+02:49:49 triage   triage.step.started [triage] admission step install started
+02:49:49 triage   triage.step.finished [triage] admission step install done
+02:49:49 triage   triage.step.started [triage] admission step build started
+02:49:49 triage   triage.step.finished [triage] admission step build done
+02:49:49 triage   triage.step.started [triage] admission step tests started
+02:49:55 triage   triage.step.finished [triage] admission step tests done
+02:49:55 triage   triage.step.started [triage] admission step audit started
+02:49:57 triage   triage.step.finished [triage] admission step audit done
+02:49:57 triage   triage.step.started [triage] admission step outdated started
+02:49:58 triage   triage.step.finished [triage] admission step outdated done
+02:49:58 triage   triage.step.started [triage] admission step sonar started
+02:49:59 triage   triage.step.finished [triage] admission step sonar done
+02:49:59 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+02:49:59 night    night.watch {&quot;watch&quot;:13,&quot;minutesLeft&quot;:112,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}
+03:09:59 triage   triage.step.started [triage] admission step install started
+03:10:00 triage   triage.step.finished [triage] admission step install done
+03:10:00 triage   triage.step.started [triage] admission step build started
+03:10:00 triage   triage.step.finished [triage] admission step build done
+03:10:00 triage   triage.step.started [triage] admission step tests started
+03:10:05 triage   triage.step.finished [triage] admission step tests done
+03:10:05 triage   triage.step.started [triage] admission step audit started
+03:10:07 triage   triage.step.finished [triage] admission step audit done
+03:10:07 triage   triage.step.started [triage] admission step outdated started
+03:10:08 triage   triage.step.finished [triage] admission step outdated done
+03:10:08 triage   triage.step.started [triage] admission step sonar started
+03:10:09 triage   triage.step.finished [triage] admission step sonar done
+03:10:09 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+03:10:09 night    night.watch {&quot;watch&quot;:14,&quot;minutesLeft&quot;:92,&quot;auditTotal&quot;:21,&quot;sonarIssues&quot;:2,&quot;upstreamHead&quot;:&quot;163c423ff083f065c6c6bb166ca2fae5afbd43a3&quot;}</pre></section>
+<section class="block"><h2>Treatment log</h2><ul><li><span class="treatment-title">J02 Add an npm overrides entry in package.json that pins uuid to the lowest version that clears the advisories, then install</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/d42ab8f1db4945d4520e3c1d752967ac2ada683b">d42ab8f1db</a> <span class="commit-message">merge job J02: Add an npm overrides entry in package.json that pins uuid to the lowest version that clears the advisories, then install (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_36dc669f-88d8-4510-8a2d-0965870c49e7, trace_92aab33c-6a41-4eda-9bae-d3534b8ca790
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J06 Fix 1 SonarQube bug in lib/oauth.js</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/0fe99eb5701713616358692c9e41b290d1c2e2c7">0fe99eb570</a> <span class="commit-message">merge job J06: Fix 1 SonarQube bug in lib/oauth.js (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_f729e448-bbe0-4ad7-a1e8-f0ae92924c40, trace_aff10f21-ab4a-4294-8760-a7d026040aa5
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_coverage</td><td>OK</td><td>80.0</td><td>80</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li></ul></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">rejected fix</span> J03 was rejected at verification (after 2 attempts): npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...</li>
+<li><span class="kind">rejected fix</span> J01 was rejected at policy: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN ENCRYPTED PRIVATE KEY-----; policy:diff-budget: Diff has 552 changed lines, exceeding budget of 400</li>
+<li><span class="kind">rejected fix</span> J01 was rejected at verification: npm test exited with code 1</li>
+<li><span class="kind">rejected fix</span> J07 was rejected at surgeon (after 3 attempts): git worktree add failed with code 128: Preparing worktree (checking out &#39;lazarus/job-J03&#39;)
+fatal: &#39;lazarus/job-J03&#39; is already used by worktree at &#39;/home/runner/work/lazarus/lazarus/workspace/worktrees/J03&#39;</li>
+<li><span class="kind">needs a human</span> J03 needs a human after 2 attempts: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...</li>
+<li><span class="kind">needs a human</span> J01 needs a human after 2 attempts: npm test exited with code 1</li>
+<li><span class="kind">needs a human</span> J07 needs a human after 2 attempts: git worktree add failed with code 128: Preparing worktree (checking out &#39;lazarus/job-J03&#39;)
+fatal: &#39;lazarus/job-J03&#39; is already used by worktree at &#39;/home/runner/work/lazarus/lazarus/workspace/worktrees/J03&#39;</li>
+<li><span class="kind">needs a human</span> J07 needs a human after 2 attempts: git worktree add failed with code 128: Preparing worktree (checking out &#39;lazarus/job-J03&#39;)
+fatal: &#39;lazarus/job-J03&#39; is already used by worktree at &#39;/home/runner/work/lazarus/lazarus/workspace/worktrees/J03&#39;</li>
+<li><span class="kind">crash</span> the log ends without night.finished: the night never closed cleanly</li></ul></section>
+<section class="block"><h2>No safe fix</h2><ul><li><strong>J05 (Fix 1 SonarQube vulnerability in lib/oauth.js)</strong>: no safe fix: javascript:S4790 in lib/oauth.js is required by OAuth 1.0 body hash (draft-eaton-oauth-bodyhash-00)</li>
+<li><strong>J04 (Fix 1 SonarQube vulnerability in lib/helpers.js)</strong>: no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest Authentication</li></ul></section>
+
+</main>
+</body>
+</html>
