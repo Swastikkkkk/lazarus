@@ -126,6 +126,36 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 120 | "No safe fix" outcome, in one prompt | ran out of time installing node_modules; no code. tirion.yml now runs npm ci first; split into 120a and 120b |
 | 120a | "no_safe_fix" job state when the Surgeon refuses an unsafe change, no retry, counted apart | built on the second NVIDIA key (1ccc93c); 1128 tests |
 | 120b | "No safe fix" jobs shown in the morning report and plain summary | built (db032e1); 1133 tests, lines 97.67% |
+| 121 | Two Surgeon bugs that turned fixable jobs into "needs a human" | built (8b53de5) |
+| 122 | Nurse's note says "no safe fix" for jobs that ended that way, not "rejected" | built (20ca870) |
+| 123 | Keep working until morning instead of stopping after the first plan, in one prompt | Groq refused the request size; no code. Split into 123a and 123b |
+| 123a | Fix rounds, in one prompt | timed out with no code; split into 123a1 and 123a2 |
+| 123a1 | Fix rounds module (src/rounds.ts) | built (3fe95da) |
+| 123a2 | Fix rounds wired into the night | built (6068888) |
+| 123b1 | Watch rounds module | built (c8e3e35) |
+| 123b2 | Watch rounds wired into the night | built (1ca869f) |
+| 124 | Time limit on every patient command, after night 6 stalled for two hours | built (b5f17de) |
+| 125 | Morning report covers every leg of a night, not only the last | built (4aa174c) |
+| 126 | A job renumbered in a fix round gets its own branch | built (9b37c88) |
+| 127 | Shorter chat summary | no code (both models timed out); replaced by 132 |
+| 128a | Chat bot commands: status, report, goodnight, wakeup | built (5d566c7) |
+| 128b | Discord and Slack endpoints for the commands, as Vercel functions | built (16e2745); live in both apps |
+| 129a | Jira client | built (b51d8b0); 19 tests |
+| 129b | Jira sync: night events become ticket moves | built (918ba96); 25 Jira tests |
+| 129c | Jira sync wired into the night | built (3a879df); 1328 tests; a test night made 5 real tickets |
+| 130 | Short bot replies with emojis | built (d188317); live in Slack and Discord |
+| 131a | ICU monitor model for the morning report | built (f5adbda) |
+| 131b1 | ICU monitor drawing | built (ef78494) |
+| 131b2 | ICU monitor section in the report page | built (37a8e4a); 1344 tests |
+| 131c | Monitor shapes never overlap or draw backwards | built (537791d) |
+| 131d | Monitor tiles one fact per line | built (f6f66b5) |
+| 132 | Short chat card for Slack and Discord | built (3de2c58); night 6 card is 770 characters |
+| 133 | Agents as real Jira assignees | built (5af85cb); 1355 tests |
+| 134 | Few tickets a night, short titles and comments | cancelled to make room for 135a; rerun after 135d |
+| 135a | Readable ticket names, like "Upgrade tape safely" | built (3b78804) |
+| 135b | Ticket moves as one-line Slack and Discord posts (module) | built (688a6c3) |
+| 135c | GitHub issue per ticket (module) | built (522ee14) |
+| 136 | Future AGI evaluation of each night (module) | built (3eb7f90); 1410 tests |
 
 ## Standing rules
 
