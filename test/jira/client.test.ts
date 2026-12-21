@@ -292,6 +292,29 @@ describe("createJiraClient addComment", () => {
   });
 });
 
+describe("createJiraClient remoteLink", () => {
+  it("posts the object url and title to the remotelink endpoint", async () => {
+    const { client, requests } = makeClient([{ status: 204, body: null }]);
+
+    await client.remoteLink("LAZ-7", "https://github.com/lazarus/repo/issues/41", "GitHub issue #41");
+
+    expect(requests[0]?.method).toBe("POST");
+    expect(requests[0]?.url).toBe(`${BASE_URL}/rest/api/3/issue/LAZ-7/remotelink`);
+    expect(JSON.parse(requests[0]?.body ?? "{}")).toEqual({
+      object: { url: "https://github.com/lazarus/repo/issues/41", title: "GitHub issue #41" },
+    });
+    expect(requests[0]?.headers.Authorization).toBe(expectedAuthHeader());
+  });
+
+  it("throws an error with the method, path and status only", async () => {
+    const { client } = makeClient([{ status: 500, body: { message: "boom" } }]);
+
+    await expect(client.remoteLink("LAZ-7", "https://github.com/x/1", "GitHub issue #1")).rejects.toThrow(
+      "Jira API POST /rest/api/3/issue/LAZ-7/remotelink failed with status 500",
+    );
+  });
+});
+
 describe("createJiraClient errors", () => {
   it("throws an error with the method, path and status only, never the credentials", async () => {
     const { client } = makeClient([{ status: 401, body: { message: "Unauthorized" } }]);

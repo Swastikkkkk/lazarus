@@ -10,10 +10,16 @@
  * onEvent never throws: a failing Jira call abandons the rest of that
  * event's work and its message goes to warn instead. Events named
  * "jira.*" are ignored, so the sync's own writes can never loop back.
+ *
+ * With a notifier, every created ticket and every real status move posts one
+ * line to chat; with an issue tracker, every ticket is linked to a GitHub
+ * issue both ways. A failing mirror only warns and never stops the night.
  */
 
 import type { LogEvent } from "../log/jsonl-logger.js";
 import type { JiraClient } from "./client.js";
+import type { IssueTracker, TrackedIssue } from "./issues.js";
+import { formatLine, type JiraLineAgent, type JiraNotifier } from "./notify.js";
 import { ticketDescription, ticketSummary } from "./titles.js";
 
 /** The label every night-crew ticket carries. */
@@ -32,6 +38,22 @@ const AGENT_HUMAN = "agent-human";
 const AGENT_NAMES = [AGENT_OMEGA, AGENT_TIRION, AGENT_SONARQUBE, AGENT_HUMAN].map((label) =>
   label.replace(/^agent-/, ""),
 );
+
+/** The GitHub issue label every night-job issue carries. */
+const ISSUE_JOB_LABEL = "night-job";
+/** The GitHub issue label marking a ticket that waits for a person. */
+const ISSUE_NEEDS_HUMAN_LABEL = "needs-a-person";
+/** The status names that end a ticket's life and close its GitHub issue. */
+const STATUS_DONE = "Done";
+const STATUS_NO_SAFE_FIX = "No safe fix";
+const STATUS_NEEDS_HUMAN = "Needs a person";
+/** The display name each crew role is posted under, matching formatLine's names. */
+const AGENT_DISPLAY_NAMES: Record<JiraLineAgent, string> = {
+  omega: "Omega",
+  tirion: "Tirion",
+  sonarqube: "SonarQube",
+  human: "a person",
+};
 
 /**
  * Reads the "omega=<id>,tirion=<id>,sonarqube=<id>,human=<id>" account map
@@ -59,6 +81,12 @@ export interface JiraSyncOptions {
   warn: (message: string) => void;
   /** The account id per agent name; a ticket handed to an agent is assigned to that account. */
   agentAccounts?: Record<string, string>;
+  /** Posts one chat line per created ticket and real status move; null or absent posts nothing. */
+  notifier?: JiraNotifier | null;
+  /** Links every ticket to a GitHub issue; null or absent leaves GitHub alone. */
+  issues?: IssueTracker | null;
+  /** The Jira site's base URL, for the ticket link inside a GitHub issue body. */
+  jiraBaseUrl?: string;
 }
 
 /** The event-to-ticket bridge one night talks through. */
@@ -75,10 +103,16 @@ interface PlanJob {
   doneCondition: string;
 }
 
-/** One ticket this sync owns, with the labels it believes the issue has. */
+/** One ticket this sync owns, with the state it believes the issue has. */
 interface Ticket {
   key: string;
   labels: string[];
+  /** The status name the ticket was last really moved to; "" until the first move. */
+  status: string;
+  /** The summary the ticket was filed under. */
+  summary: string;
+  /** The GitHub issue linked to the ticket, when the tracker is wired and answered. */
+  issue?: TrackedIssue;
 }
 
 /** What one job event does to its ticket. */
@@ -115,6 +149,32 @@ function shortenPaths(text: string): string {
 /** Cuts a comment to its first line and to 300 characters. */
 function cutComment(text: string): string {
   return shortenPaths(text).split("\n")[0].slice(0, COMMENT_MAX_LENGTH);
+}
+
+/** The crew role behind an agent-* label, like "tirion"; the four labels are the four roles. */
+function agentNameFor(agentLabel: string): JiraLineAgent {
+  return agentLabel.replace(/^agent-/, "") as JiraLineAgent;
+}
+
+/** The chat display name of the crew role behind an agent-* label, like "Tirion". */
+function agentDisplayName(agentLabel: string): string {
+  return AGENT_DISPLAY_NAMES[agentNameFor(agentLabel)];
+}
+
+/** The GitHub issue comment for one real move: "Status · Agent", plus the move's own comment. */
+function moveText(status: string, agentLabel: string, comment?: string): string {
+  const lines = [`${status} · ${agentDisplayName(agentLabel)}`];
+  const cut = comment === undefined ? "" : cutComment(comment);
+  if (cut !== "") lines.push(cut);
+  return lines.join("\n");
+}
+
+/** The GitHub issue body: the job description, the Jira ticket link, then the marker last. */
+function issueBody(description: string, ticketUrl: string, marker: string): string {
+  const lines = [description];
+  if (ticketUrl !== "") lines.push("", ticketUrl);
+  lines.push("", marker);
+  return lines.join("\n");
 }
 
 /** Reads one string field from an unknown detail object. */
@@ -169,13 +229,13 @@ function actionFor(event: LogEvent): EventAction | null {
     case "gate.result":
       return { agentLabel: AGENT_SONARQUBE, status: "Gate" };
     case "job.merged":
-      return { agentLabel: AGENT_OMEGA, status: "Done", comment: `Merged: ${mergeSha(event.detail)}` };
+      return { agentLabel: AGENT_OMEGA, status: STATUS_DONE, comment: `Merged: ${mergeSha(event.detail)}` };
     case "job.already_done":
-      return { agentLabel: AGENT_OMEGA, status: "Done", comment: "Already done" };
+      return { agentLabel: AGENT_OMEGA, status: STATUS_DONE, comment: "Already done" };
     case "job.no_safe_fix":
-      return { agentLabel: AGENT_OMEGA, status: "No safe fix", comment: detailString(event.detail, "reason") };
+      return { agentLabel: AGENT_OMEGA, status: STATUS_NO_SAFE_FIX, comment: detailString(event.detail, "reason") };
     case "job.needs_human":
-      return { agentLabel: AGENT_HUMAN, status: "Needs a person", comment: detailFirstReason(event.detail) };
+      return { agentLabel: AGENT_HUMAN, status: STATUS_NEEDS_HUMAN, comment: detailFirstReason(event.detail) };
     case "job.rejected":
       // A rejected attempt keeps its status and label; the comment tells why.
       return { agentLabel: AGENT_OMEGA, comment: `Attempt rejected at ${detailString(event.detail, "stage")}: ${detailFirstReason(event.detail)}` };
@@ -217,6 +277,9 @@ function sameLabels(left: string[], right: string[]): boolean {
 export function createJiraSync(client: JiraClient, options: JiraSyncOptions): JiraSync {
   const warn = options.warn;
   const agentAccounts = options.agentAccounts ?? {};
+  const notifier = options.notifier ?? null;
+  const issues = options.issues ?? null;
+  const jiraBaseUrl = options.jiraBaseUrl ?? "";
   /** The night id from night.started; job events before it are ignored. */
   let nightId = "";
   /** One ticket per job id, found or created on first contact. */
@@ -253,6 +316,50 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     return run;
   }
 
+  /** The browse URL of one ticket on the Jira site, or "" without a base URL. */
+  function ticketUrl(key: string): string {
+    return jiraBaseUrl === "" ? "" : `${jiraBaseUrl}/browse/${key}`;
+  }
+
+  /** Posts the one "created" chat line for a freshly filed ticket; a failure only warns. */
+  async function notifyCreated(ticket: Ticket): Promise<void> {
+    if (notifier === null) return;
+    try {
+      await notifier.notify(
+        formatLine("created", { key: ticket.key, summary: ticket.summary, agent: "omega" }),
+      );
+    } catch (error) {
+      warnMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /**
+   * Finds the ticket's GitHub issue by its marker label, opening one when none
+   * exists, and links the two both ways: a remote link on the Jira ticket and
+   * a "GitHub issue" comment pointing at the issue. A found issue is assumed
+   * to be linked already, so a restart adds no duplicates.
+   */
+  async function linkIssue(
+    ticket: Ticket,
+    marker: string,
+    input: { summary: string; description: string },
+  ): Promise<void> {
+    if (issues === null || ticket.issue !== undefined) return;
+    const found = await issues.findIssueByMarker(marker);
+    if (found) {
+      ticket.issue = found;
+      return;
+    }
+    const opened = await issues.openIssue({
+      title: input.summary,
+      body: issueBody(input.description, ticketUrl(ticket.key), marker),
+      labels: [ISSUE_JOB_LABEL],
+    });
+    ticket.issue = opened;
+    await client.remoteLink(ticket.key, opened.url, `GitHub issue #${opened.number}`);
+    await client.addComment(ticket.key, `GitHub issue: ${opened.url}`);
+  }
+
   /** Finds the job's ticket by its label, creating it when the night never made one. */
   async function ensureTicket(
     jobId: string,
@@ -263,8 +370,14 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     const label = jobTicketLabel(nightId, jobId);
     const found = await client.findIssueByLabel(label);
     if (found) {
-      const ticket: Ticket = { key: found.key, labels: [...found.labels] };
+      const ticket: Ticket = {
+        key: found.key,
+        labels: [...found.labels],
+        status: found.status,
+        summary: input.summary,
+      };
       tickets.set(jobId, ticket);
+      await linkIssue(ticket, label, input);
       return ticket;
     }
     const labels = [CREW_LABEL, input.agentLabel, label];
@@ -274,9 +387,11 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       labels,
     });
     if (key === "") throw new Error(`Jira did not return an issue key for job ${jobId}`);
-    const ticket: Ticket = { key, labels };
+    const ticket: Ticket = { key, labels, status: "", summary: input.summary };
     tickets.set(jobId, ticket);
+    await notifyCreated(ticket);
     await assignAgent(ticket, input.agentLabel);
+    await linkIssue(ticket, label, input);
     return ticket;
   }
 
@@ -300,11 +415,49 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     }
   }
 
+  /** Mirrors one real status move to chat and to the linked GitHub issue. */
+  async function mirrorMove(ticket: Ticket, action: EventAction, status: string): Promise<void> {
+    if (notifier !== null) {
+      try {
+        await notifier.notify(
+          formatLine("moved", {
+            key: ticket.key,
+            summary: ticket.summary,
+            status,
+            agent: agentNameFor(action.agentLabel),
+          }),
+        );
+      } catch (error) {
+        warnMessage(error instanceof Error ? error.message : String(error));
+      }
+    }
+    if (issues === null || ticket.issue === undefined) return;
+    const text = moveText(status, action.agentLabel, action.comment);
+    try {
+      if (status === STATUS_DONE || status === STATUS_NO_SAFE_FIX) {
+        await issues.close(ticket.issue.number, text);
+        return;
+      }
+      await issues.comment(ticket.issue.number, text);
+      if (status === STATUS_NEEDS_HUMAN) {
+        await issues.label(ticket.issue.number, ISSUE_NEEDS_HUMAN_LABEL);
+      }
+    } catch (error) {
+      warnMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   /** Moves the ticket and hands it to the event's agent, then adds its comment. */
   async function moveAndRelabel(ticket: Ticket, action: EventAction): Promise<void> {
+    /** The status name of a real move this event made; "" for no move or a repeat. */
+    let movedStatus = "";
     if (action.status !== undefined) {
+      const isRepeat = ticket.status === action.status;
       const moved = await client.transitionTo(ticket.key, action.status);
-      if (!moved) {
+      if (moved) {
+        if (!isRepeat) movedStatus = action.status;
+        ticket.status = action.status;
+      } else {
         // The board has no such status: say so on the ticket instead.
         await client.addComment(ticket.key, cutComment(`Status: ${action.status}`));
         if (!missingStatuses.has(action.status)) {
@@ -321,6 +474,9 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     }
     if (action.comment !== undefined) {
       await client.addComment(ticket.key, cutComment(action.comment));
+    }
+    if (movedStatus !== "") {
+      await mirrorMove(ticket, action, movedStatus);
     }
   }
 

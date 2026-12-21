@@ -26,6 +26,8 @@ import {
 } from "./agents/planner.js";
 import { planJobsWithMode } from "./agents/planner-agent.js";
 import { createJiraClient } from "./jira/client.js";
+import { createIssueTracker } from "./jira/issues.js";
+import { createJiraNotifier } from "./jira/notify.js";
 import { createJiraSync, parseAgentAccounts } from "./jira/sync.js";
 import {
   readNoSafeFixLine,
@@ -258,6 +260,9 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
         void logger.log({ agent: "jira", event: "jira.warn", detail: { message } }).catch(() => {});
       },
       agentAccounts: parseAgentAccounts(env.JIRA_AGENT_ACCOUNTS ?? ""),
+      notifier: createJiraNotifier({ env, fetch: options.fetch }),
+      issues: createIssueTracker({ env, fetch: options.fetch }),
+      jiraBaseUrl: env.JIRA_BASE_URL?.trim().replace(/\/+$/, "") ?? "",
     });
     logger.addListener(jiraSync.onEvent);
   }

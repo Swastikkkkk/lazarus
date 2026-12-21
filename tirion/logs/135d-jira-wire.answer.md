@@ -1,0 +1,11 @@
+Done. Everything passes: `npx tsc --noEmit` clean, `npm run build` clean, **1417 tests passed / 0 failed / 0 skipped** (42 files), `npm run test:coverage` exit 0 with thresholds intact.
+
+**What changed**
+
+- `src/jira/client.ts` — added `remoteLink(key, url, title)`, POSTing `{ object: { url, title } }` to `/rest/api/3/issue/{key}/remotelink`; errors throw with method/path/status like the other methods.
+- `src/jira/sync.ts` — `JiraSyncOptions` gains optional `notifier`, `issues`, `jiraBaseUrl` (null/absent = old behavior). On ticket creation: posts the `formatLine("created", …)` chat line, find-or-opens the GitHub issue via `findIssueByMarker` (body = description + `JIRA_BASE_URL/browse/<key>` link + marker label as last line, label `night-job`), then remote-links it ("GitHub issue #n") and comments `GitHub issue: <url>`. On a real status move (repeats of the same status detected via tracked ticket status and skipped): posts the `formatLine("moved", …)` line and comments `<status> · <agent display name>` plus the move's comment; Done/No safe fix closes the issue with that text; Needs a person comments and labels `needs-a-person`, leaving it open. Every notifier/issue call is contained per call site and routed through `warnMessage` — one warn, no token/webhook URL, the night never stops.
+- `src/night.ts` — builds `createJiraNotifier({ env, fetch })` and `createIssueTracker({ env, fetch })` next to the Jira client and passes both (plus `jiraBaseUrl` from env) to `createJiraSync`.
+- `test/jira/sync.test.ts` — fake client gains `remoteLink`; new tests cover the ticket's whole life (one chat line per real move, one linked issue, ordered comments, close), repeat-move silence, needs-a-person labeling, restart reusing the existing issue (no open/remoteLink/duplicate comment), throwing notifier/tracker only warning, and the existing no-wiring tests unchanged.
+- `test/jira/client.test.ts` — `remoteLink` request-shape and error tests.
+
+**Coverage of touched files** (lines / branches): `src/jira/client.ts` 100 / 81.8, `src/jira/sync.ts` 95.2 / 84.2, `src/night.ts` 92.5 / 81.1, overall 96.86 / 88.12 — up on the jira package, suite-wide unchanged above the gates. No commits made; the workflow commits.

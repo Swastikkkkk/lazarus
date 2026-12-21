@@ -43,6 +43,8 @@ export interface JiraClient {
   assign(key: string, accountId: string): Promise<void>;
   /** Adds a plain-text comment to the issue. */
   addComment(key: string, text: string): Promise<void>;
+  /** Links the issue to an external page, like its GitHub issue. */
+  remoteLink(key: string, url: string, title: string): Promise<void>;
 }
 
 /** Options for {@link createJiraClient}. */
@@ -221,6 +223,12 @@ export function createJiraClient(
     async addComment(key: string, text: string): Promise<void> {
       await request(`/rest/api/3/issue/${key}/comment`, "POST", {
         body: adfDocument(text.slice(0, COMMENT_MAX_LENGTH)),
+      });
+    },
+
+    async remoteLink(key: string, url: string, title: string): Promise<void> {
+      await request(`/rest/api/3/issue/${key}/remotelink`, "POST", {
+        object: { url, title },
       });
     },
   };
