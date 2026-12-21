@@ -25,6 +25,8 @@ import {
   type Plan,
 } from "./agents/planner.js";
 import { planJobsWithMode } from "./agents/planner-agent.js";
+import { createJiraClient } from "./jira/client.js";
+import { createJiraSync } from "./jira/sync.js";
 import {
   readNoSafeFixLine,
   readSurgeonTimeoutMinutes,
@@ -103,6 +105,8 @@ export interface NightOptions {
   logger?: JsonlLogger;
   checkpoints?: CheckpointStore;
   gitRunner?: GitRunner;
+  /** The fetch implementation for the Jira client; defaults to the global fetch. */
+  fetch?: typeof fetch;
   /** The Omega agent run function for PLANNER_MODE=agent; defaults to omega-sdk's runAgent. */
   plannerRunner?: OmegaAgentRunner;
   /** The Omega agent run function for the Triage agent; defaults to omega-sdk's runAgent. */
@@ -119,6 +123,24 @@ function sleepMilliseconds(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** Longest the night waits for its listeners (the Jira sync) to settle. */
+const LISTENER_FLUSH_CAP_MS = 30_000;
+
+/** Waits for every promise the logger's listeners returned, capped at 30 seconds. */
+async function flushListenersWithCap(logger: JsonlLogger): Promise<void> {
+  let capTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      logger.flushListeners(),
+      new Promise<void>((resolve) => {
+        capTimer = setTimeout(resolve, LISTENER_FLUSH_CAP_MS);
+      }),
+    ]);
+  } finally {
+    if (capTimer !== undefined) clearTimeout(capTimer);
+  }
 }
 
 type StoredJobStatus =
@@ -225,6 +247,18 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   const startedAt = previousNightStart(initialRecords) ?? firstNow.toISOString();
   if (!initialRecords.some((record) => record.jobId === NIGHT_AGENT && record.step === "started")) {
     await checkpoints.markStep(NIGHT_AGENT, "started", "done", undefined, { startedAt });
+  }
+  // Jira tickets ride the log stream: when the env carries the settings, the
+  // sync listens to every event from before night.started on. Without them no
+  // client exists, no listener is added and no request is ever made.
+  const jiraClient = createJiraClient({ env, fetch: options.fetch });
+  if (jiraClient !== null) {
+    const jiraSync = createJiraSync(jiraClient, {
+      warn: (message) => {
+        void logger.log({ agent: "jira", event: "jira.warn", detail: { message } }).catch(() => {});
+      },
+    });
+    logger.addListener(jiraSync.onEvent);
   }
   await logger.log({
     agent: NIGHT_AGENT,
@@ -643,6 +677,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   await checkpoints.markStep(NIGHT_AGENT, "finished", "done", undefined, summary);
   await logger.log({ agent: NIGHT_AGENT, event: "night.finished", detail: summary });
   await logger.flush();
+  await flushListenersWithCap(logger);
   return summary;
 }
 
@@ -682,6 +717,17 @@ async function triageOnce(context: NightContext): Promise<PatientVitals> {
   return vitals;
 }
 
+/** Logs the plan's jobs so tickets exist for them, on a fresh night or a resumed one. */
+async function logPlannerPlan(context: NightContext, plan: Plan): Promise<void> {
+  await context.logger.log({
+    agent: "planner",
+    event: "planner.plan",
+    detail: {
+      jobs: plan.jobs.map(({ id, title, concern, doneCondition }) => ({ id, title, concern, doneCondition })),
+    },
+  });
+}
+
 async function planOnce(context: NightContext, vitals: PatientVitals): Promise<Plan> {
   const records = await context.checkpoints.load();
   const previous = records.find(
@@ -689,6 +735,7 @@ async function planOnce(context: NightContext, vitals: PatientVitals): Promise<P
   );
   const saved = asPlan(previous?.detail);
   if (saved !== undefined) {
+    await logPlannerPlan(context, saved);
     return saved;
   }
   const plan = await context.steps.planner({
@@ -701,6 +748,7 @@ async function planOnce(context: NightContext, vitals: PatientVitals): Promise<P
   if (!context.checkpoints.isDone(PLANNER_JOB, PLANNER_STEP)) {
     await context.checkpoints.markStep(PLANNER_JOB, PLANNER_STEP, "done", undefined, plan);
   }
+  await logPlannerPlan(context, plan);
   return plan;
 }
 

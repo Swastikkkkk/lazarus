@@ -84,6 +84,41 @@ describe("JsonlLogger", () => {
     expect(logger.runsDir).toBe("runs");
     expect(logger.runStamp).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$/);
   });
+
+  it("calls a listener with each event after it is written", async () => {
+    const logger = new JsonlLogger({ runsDir: path.join(tmpDir, "runs"), now: fixedClock });
+    const seen: string[] = [];
+    logger.addListener((event) => {
+      seen.push(event.event);
+    });
+    await logger.log({ agent: "night", event: "night.started" });
+    await logger.log({ agent: "night", event: "night.finished" });
+    expect(seen).toEqual(["night.started", "night.finished"]);
+  });
+
+  it("a throwing or rejecting listener never breaks logging, and flushListeners waits", async () => {
+    const logger = new JsonlLogger({ runsDir: path.join(tmpDir, "runs"), now: fixedClock });
+    let releaseSlow: () => void = () => {};
+    const slow = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    let slowDone = false;
+    logger.addListener((event) => {
+      if (event.event === "boom") throw new Error("listener exploded");
+      if (event.event === "slow") return slow.then(() => { slowDone = true; });
+      return Promise.reject(new Error("listener rejected"));
+    });
+    await logger.log({ agent: "night", event: "boom" });
+    await logger.log({ agent: "night", event: "reject" });
+    await logger.log({ agent: "night", event: "slow" });
+    const pending = logger.flushListeners();
+    expect(slowDone).toBe(false);
+    releaseSlow();
+    await pending;
+    expect(slowDone).toBe(true);
+    const lines = (await fs.readFile(logger.jsonlPath, "utf8")).trim().split("\n");
+    expect(lines).toHaveLength(3);
+  });
 });
 
 describe("formatRunStamp", () => {

@@ -33,6 +33,8 @@ export class JsonlLogger {
 
   private readonly now: () => Date;
   private queue: Promise<void> = Promise.resolve();
+  private readonly listeners = new Set<(event: LogEvent) => unknown>();
+  private readonly listenerPromises = new Set<Promise<void>>();
 
   constructor(options: JsonlLoggerOptions = {}) {
     this.runsDir = options.runsDir ?? "runs";
@@ -51,6 +53,7 @@ export class JsonlLogger {
         fs.appendFile(this.jsonlPath, `${JSON.stringify(jsonLine(ts, event))}\n`, "utf8"),
         fs.appendFile(this.logPath, `${readableLine(ts, event)}\n`, "utf8"),
       ]);
+      this.notifyListeners(event);
     };
     this.queue = this.queue.then(task, task);
     return this.queue;
@@ -59,6 +62,38 @@ export class JsonlLogger {
   /** Resolves once every queued write has landed on disk. */
   async flush(): Promise<void> {
     await this.queue;
+  }
+
+  /** Registers a listener called with each event after it is written. */
+  addListener(listener: (event: LogEvent) => unknown): void {
+    this.listeners.add(listener);
+  }
+
+  /** Resolves once every promise a listener returned so far has settled. */
+  async flushListeners(): Promise<void> {
+    await Promise.all([...this.listenerPromises]);
+  }
+
+  /** Calls each listener with the written event; a throw or rejection never breaks logging. */
+  private notifyListeners(event: LogEvent): void {
+    for (const listener of this.listeners) {
+      let returned: unknown;
+      try {
+        returned = listener(event);
+      } catch {
+        continue;
+      }
+      if (returned instanceof Promise) {
+        const tracked = returned.then(
+          () => undefined,
+          () => undefined,
+        );
+        this.listenerPromises.add(tracked);
+        void tracked.then(() => {
+          this.listenerPromises.delete(tracked);
+        });
+      }
+    }
   }
 }
 

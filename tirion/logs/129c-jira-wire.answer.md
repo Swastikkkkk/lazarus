@@ -1,0 +1,10 @@
+All green. The stray `tirion/logs/available-models.txt` change predates my first edit (mtime 12:19 vs. my edits from ~12:45 on) — it's workflow-written log output, I never touched `tirion/`, and it stays alone for the workflow to commit as usual.
+
+**What changed** (step 3 of 3: Jira wired into the night)
+
+- `src/log/jsonl-logger.ts` — `addListener(fn)` calls each listener with every event after it is written; a listener's throw or rejection is caught and never breaks logging. `flushListeners()` awaits every promise a listener returned so far.
+- `src/night.ts` — `planOnce` logs `planner.plan` with each job's `id/title/concern/doneCondition` right after the plan is made **or loaded** (so a resumed night re-announces tickets; the sync finds them by label). At night start, if `createJiraClient({ env, fetch })` returns a client, the sync is created with `jira.warn` logging and its `onEvent` becomes a logger listener **before** `night.started`; with no Jira env nothing is added and no request is made. `NightOptions` gained an injectable `fetch` (defaults to global). Before `runNight` returns, `flushListeners()` runs under a 30-second cap on the single exit path (deadline paths included).
+- `test/log/jsonl-logger.test.ts` — listener receives each event; throw/reject listeners never break logging and `flushListeners` waits.
+- `test/night.test.ts` — new `night to Jira` block: fake-Jira-REST night (via injected fake fetch, no network) creates one ticket per planned job and moves the merged one to Done; no-Jira-env night makes zero Jira calls and logs no `jira.*` events; a throwing listener doesn't stop the night or its log; `planner.plan` logged once on a fresh night and again on a resumed one (without calling the planner).
+
+**Verification** — `npm run build` ✅, `npm test` **1316 passed** (36 files, 0 failed, 0 skipped) ✅, `npm run test:coverage` ✅ thresholds met, `npx tsc --noEmit` ✅. Coverage of touched source: `src/log/jsonl-logger.ts` 100% lines/branches/functions, `src/night.ts` 92.4% lines. No commit made, per the run rules — the workflow commits.

@@ -117,10 +117,15 @@ function fakeTriageRunner() {
   }));
 }
 
-async function execute(steps: Partial<NightSteps>, extra: Partial<NightOptions> = {}) {
+async function execute(
+  steps: Partial<NightSteps>,
+  extra: Partial<NightOptions> = {},
+  setup?: (logger: JsonlLogger) => void,
+) {
   const runsDir = path.join(tmpDir, "runs");
   const now = extra.now ?? fixedNow;
   const logger = new JsonlLogger({ runsDir, now });
+  setup?.(logger);
   const extraRunId = extra.runId;
   const extraEnv = { ...env, ...extra.env };
   const envRunId = extraEnv.LAZARUS_RUN_ID?.trim();
@@ -147,6 +152,106 @@ async function execute(steps: Partial<NightSteps>, extra: Partial<NightOptions> 
   });
   return { result, logger, checkpoints };
 }
+
+const jiraEnv = {
+  JIRA_BASE_URL: "https://jira.example.test",
+  JIRA_EMAIL: "crew@example.test",
+  JIRA_API_TOKEN: "test-token",
+};
+
+/** A fake Jira REST API behind fetch: records method and path, answers with canned bodies. */
+function fakeJiraFetch() {
+  const calls: string[] = [];
+  let created = 0;
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const method = init?.method ?? "GET";
+    const target = String(input instanceof Request ? input.url : input).replace(/^https?:\/\/[^/]+/, "");
+    calls.push(`${method} ${target}`);
+    if (method === "POST" && target === "/rest/api/3/search/jql") return json({ issues: [] });
+    if (method === "POST" && target === "/rest/api/3/issue") {
+      created += 1;
+      return json({ key: `LAZ-${created}` });
+    }
+    if (target.endsWith("/transitions")) {
+      return json({
+        transitions: [
+          { id: "11", to: { name: "In Progress" } },
+          { id: "21", to: { name: "Gate" } },
+          { id: "31", to: { name: "Done" } },
+        ],
+      });
+    }
+    return new Response(null, { status: 204 });
+  });
+  return { fetchImpl, calls };
+}
+
+describe("night to Jira", () => {
+  it("logs planner.plan once on a fresh night with each job's ticket fields", async () => {
+    const { logger } = await execute(fakeSteps(plan(2)));
+    const planEvents = (await events(logger)).filter((logged) => logged.event === "planner.plan");
+    expect(planEvents).toHaveLength(1);
+    expect(planEvents[0]?.agent).toBe("planner");
+    expect(planEvents[0]?.detail).toEqual({
+      jobs: [
+        { id: "J01", title: "Fix J01", concern: "build", doneCondition: "npm run build exits 0" },
+        { id: "J02", title: "Fix J02", concern: "build", doneCondition: "npm run build exits 0" },
+      ],
+    });
+  });
+
+  it("logs planner.plan again on a resumed night, without calling the planner", async () => {
+    await execute(fakeSteps(plan(3)), { env: { ...env, NIGHT_MAX_JOBS: "2" } });
+    const resumed = fakeSteps(plan(3));
+    resumed.planner = vi.fn(async () => { throw new Error("planner must be skipped"); });
+    // A later clock gives the resumed night its own log file: both runs share tmpDir.
+    const { logger } = await execute(resumed, { now: () => new Date("2026-12-19T21:34:11.532Z") });
+    const planEvents = (await events(logger)).filter((logged) => logged.event === "planner.plan");
+    expect(planEvents).toHaveLength(1);
+    expect(planEvents[0]?.detail).toMatchObject({ jobs: [{ id: "J01" }, { id: "J02" }, { id: "J03" }] });
+  });
+
+  it("with Jira settings one ticket is created per planned job and the merged one moves to Done", async () => {
+    const { fetchImpl, calls } = fakeJiraFetch();
+    const steps = fakeSteps(plan(2));
+    // The real mergeJob logs job.merged itself; the fake must do the same so the
+    // sync sees the Done action.
+    steps.merge = vi.fn(async (input: { job: Job; logger?: JsonlLogger }) => {
+      const result = passingMerge(input.job);
+      await input.logger?.log({ agent: "merge", event: "job.merged", job: input.job.id, detail: result });
+      return result;
+    });
+    const { result, logger } = await execute(steps, {
+      env: { ...env, ...jiraEnv },
+      fetch: fetchImpl,
+    });
+    expect(result).toMatchObject({ reason: "plan_complete", jobsMerged: 2 });
+    expect(calls.filter((call) => call === "POST /rest/api/3/issue")).toHaveLength(2);
+    expect(calls).toContain("POST /rest/api/3/issue/LAZ-1/transitions");
+    expect(calls).toContain("POST /rest/api/3/issue/LAZ-2/transitions");
+    expect((await events(logger)).filter((logged) => logged.event === "jira.warn")).toEqual([]);
+  });
+
+  it("with no Jira settings no Jira call is made and the log carries no jira events", async () => {
+    const { fetchImpl, calls } = fakeJiraFetch();
+    const { logger } = await execute(fakeSteps(plan(1)), { fetch: fetchImpl });
+    expect(calls).toEqual([]);
+    expect((await events(logger)).filter((logged) => logged.event.startsWith("jira."))).toEqual([]);
+  });
+
+  it("a listener that throws does not stop the night or its log", async () => {
+    const { result, logger } = await execute(fakeSteps(plan(1)), {}, (nightLogger) => {
+      nightLogger.addListener(() => { throw new Error("listener exploded"); });
+    });
+    expect(result).toMatchObject({ reason: "plan_complete", jobsMerged: 1 });
+    const logged = await events(logger);
+    expect(logged[0]?.event).toBe("night.started");
+    expect(logged.at(-1)?.event).toBe("night.finished");
+    expect(logged.filter((event) => event.event === "night.started")).toHaveLength(1);
+  });
+});
 
 async function events(logger: JsonlLogger): Promise<Array<{ event: string; job?: string; detail?: { message?: string; reason?: string } }>> {
   const text = await fs.readFile(logger.jsonlPath, "utf8");
