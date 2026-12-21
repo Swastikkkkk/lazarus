@@ -151,11 +151,15 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 131d | Monitor tiles one fact per line | built (f6f66b5) |
 | 132 | Short chat card for Slack and Discord | built (3de2c58); night 6 card is 770 characters |
 | 133 | Agents as real Jira assignees | built (5af85cb); 1355 tests |
-| 134 | Few tickets a night, short titles and comments | cancelled to make room for 135a; rerun after 135d |
 | 135a | Readable ticket names, like "Upgrade tape safely" | built (3b78804) |
 | 135b | Ticket moves as one-line Slack and Discord posts (module) | built (688a6c3) |
 | 135c | GitHub issue per ticket (module) | built (522ee14) |
 | 136 | Future AGI evaluation of each night (module) | built (3eb7f90); 1410 tests |
+| 135d | Chat lines and GitHub issues wired into the Jira sync and the night | built (0d64889); 1417 tests; a dry replay of night 6 gave 7 tickets, 7 linked issues and 29 chat lines |
+| 137 | Future AGI checks in every morning report: a section, a .eval.json and a line in the chat card | built (fad62f4); 1430 tests |
+| 134 | At most 4 tickets a night, short comments | built after one cancelled run (c90d4f8); 1438 tests |
+| 139 | The Future AGI line always says something, offline or cloud | built (15aef1d); 1443 tests |
+| 138 | Readable ticket names for logs with no plan, guessed from the job title | built (bca628d); 1452 tests |
 
 ## Standing rules
 
