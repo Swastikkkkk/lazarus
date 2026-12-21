@@ -1,0 +1,9 @@
+🫀 Lazarus night on request
+⏱ 0.6 h on shift · 🔁 0 handovers
+✅ 0 merged · 🛑 0 no safe fix · 🙋 1 need you
+
+🙋 Needs you
+• J01 policy:no-secrets: Added line contains secret pattern "-----BEGIN": -----BEGIN PRIVATE...
+
+📄 Report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50806062200
+🔗 Run: https://github.com/Swastikkkkk/lazarus/actions/runs/50806062200

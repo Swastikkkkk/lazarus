@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazarus chart: request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", Poppins, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-21T13:03:17.647Z</dd></div><div class="fact"><dt>Discharged</dt><dd>2026-12-21T13:40:53.361Z</dd></div><div class="fact"><dt>Hours on shift</dt><dd><a href="../../runs/2026-12-21T13-03-17Z.jsonl">0.6</a></dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="../../runs/2026-12-21T13-03-17Z.jsonl">0</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace trace_457428b6-319f-4ebf-ba52-6f65d3f27455, path agent</dd></div><div class="fact"><dt>Chart source</dt><dd><a href="../../runs/2026-12-21T13-03-17Z.jsonl">2026-12-21T13-03-17Z.jsonl</a></dd></div></dl>
+</header>
+<section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
+<p class="attribution">(written by the model)</p>
+<p><strong>Headline:</strong> Quiet night: 1 job needs a human, 1 skipped for time. Nothing merged, nothing broken.</p>
+<strong>Notes:</strong>
+<ul>
+<li>J01 needs a human after 2 attempts: the surgeon&#39;s patch contained a secret pattern (a BEGIN private key line), so policy no-secrets blocked it. No code was changed.</li>
+<li>J04 was skipped before starting because the night ran out of time. It can be picked up fresh tomorrow.</li>
+<li>Totals for the night: 0 merged, 0 rejected, 1 needs human, 1 skipped, 0 restarts, 0.6 hours on shift.</li>
+</ul>
+<strong>Next night:</strong>
+<ul>
+<li>Route J01 to a human reviewer to rework the patch without the secret line, then resubmit.</li>
+<li>Schedule J04 early in the night so it starts with enough time budget.</li>
+<li>Consider reviewing why the night budget was only 0.6 hours, as it caused the J04 skip.</li>
+</ul></section>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="../../runs/2026-12-21T13-03-17Z.jsonl">passing</a></td><td><a href="../../runs/2026-12-21T13-03-17Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="../../runs/2026-12-21T13-03-17Z.jsonl">1476</a></td><td><a href="../../runs/2026-12-21T13-03-17Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.5%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="../../runs/2026-12-21T13-03-17Z.jsonl">21</a></td><td><a href="../../runs/2026-12-21T13-03-17Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="../../runs/2026-12-21T13-03-17Z.jsonl">2</a></td><td><a href="../../runs/2026-12-21T13-03-17Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">13:03:17 night    night.started night opened for master
+13:03:17 triage   triage.step.started [triage] admission step install started
+13:03:28 triage   triage.step.finished [triage] admission step install done
+13:03:28 triage   triage.step.started [triage] admission step build started
+13:03:28 triage   triage.step.finished [triage] admission step build done
+13:03:28 triage   triage.step.started [triage] admission step tests started
+13:03:33 triage   triage.step.finished [triage] admission step tests done
+13:03:33 triage   triage.step.started [triage] admission step audit started
+13:03:34 triage   triage.step.finished [triage] admission step audit done
+13:03:34 triage   triage.step.started [triage] admission step outdated started
+13:03:35 triage   triage.step.finished [triage] admission step outdated done
+13:03:35 triage   triage.step.started [triage] admission step sonar started
+13:03:36 triage   triage.step.finished [triage] admission step sonar done
+13:03:36 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 21 findings, 2 outdated deps
+13:08:46 triage   triage.diagnosis {&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model diagnosis accepted&quot;,&quot;summary&quot;:&quot;Library is deprecated: 34 of 1510 tests fail (exit 1),...
+13:10:50 planner  planner.lessons {&quot;count&quot;:0,&quot;demoted&quot;:[]}
+13:10:50 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;droppedJobs&quot;:[],&quot;traceId&quot;...
+13:10:50 planner  planner.plan {&quot;jobs&quot;:[{&quot;id&quot;:&quot;J01&quot;,&quot;title&quot;:&quot;Fix the 34 failing tests&quot;,&quot;concern&quot;:&quot;tests&quot;,&quot;doneCondition&quot;:&quot;npm test exits 0 and repor...
+13:10:50 night    job.started [J01] started: Fix the 34 failing tests
+13:10:50 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+13:25:52 surgeon  tirion.finished [J01] CRASH: Tirion exited with code 1
+13:25:52 night    job.rejected [J01] REJECTED at surgeon: Tirion ran out of time before changing anything
+13:25:52 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+13:40:53 surgeon  tirion.finished [J01] CRASH: Tirion exited with code 1
+13:40:53 surgeon  tirion.incomplete [J01] {&quot;exitCode&quot;:1,&quot;reason&quot;:null}
+13:40:53 surgeon  surgeon.committed [J01] {&quot;commitSha&quot;:&quot;6c3e194aaa0d887f21d964c1d4e11aa08401a8b0&quot;}
+13:40:53 verifier job.rejected [J01] REJECTED at policy: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN PRIVATE KEY-----
+13:40:53 night    job.needs_human [J01] NEEDS HUMAN after 2 attempts: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN PRIVATE KEY-----
+13:40:53 night    night.time_left [J04] {&quot;minutesLeft&quot;:10,&quot;needMinutes&quot;:23,&quot;jobId&quot;:&quot;J04&quot;,&quot;attempt&quot;:1}
+13:40:53 night    night.finished night closed: NIGHT_MAX_HOURS, 0 merged, 1 needs-human</pre></section>
+<section class="block"><h2>Treatment log</h2><li>No jobs merged tonight.</li></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">rejected fix</span> J01 was rejected at surgeon: Tirion ran out of time before changing anything</li>
+<li><span class="kind">rejected fix</span> J01 was rejected at policy: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN PRIVATE KEY-----</li>
+<li><span class="kind">needs a human</span> J01 needs a human after 2 attempts: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN PRIVATE KEY-----</li>
+<li><span class="kind">skipped</span> J04: not enough time left in the night</li>
+<li><span class="kind">crash</span> J01: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J01: Tirion exited with code 1</li></ul></section>
+<section class="block"><h2>No safe fix</h2><p>None. Every critical and high advisory has a planned fix job.</p></section>
+
+</main>
+</body>
+</html>
