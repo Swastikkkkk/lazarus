@@ -86,6 +86,17 @@ describe("the patient chart HTML", () => {
     expect(html).toContain("tile-trend-better");
   });
 
+  it("lays each vitals tile part out on its own line", () => {
+    const html = chartHtml("Replace tough-cookie 2.x");
+    // The tile stacks its parts in a flex column; every part is a block so
+    // label, value, change and trend each sit on their own line.
+    expect(html).toMatch(/\.tile\s*\{[^}]*flex-direction:\s*column[^}]*}/);
+    expect(html).toMatch(/\.tile-label\s*\{[^}]*display:\s*block[^}]*}/);
+    expect(html).toMatch(/\.tile-value\s*\{[^}]*display:\s*block[^}]*}/);
+    expect(html).toMatch(/\.tile-change\s*\{[^}]*display:\s*block[^}]*}/);
+    expect(html).toMatch(/\.tile-trend\s*\{[^}]*display:\s*block[^}]*}/);
+  });
+
   it("omits the monitor section when the model carries no monitor", () => {
     const model = buildMorningModel({
       events: parseNightEvents(nightJsonl({ scriptTitle: "Replace tough-cookie 2.x" })),

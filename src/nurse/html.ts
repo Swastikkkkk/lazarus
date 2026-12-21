@@ -421,6 +421,10 @@ pre.timeline {
   border-radius: 12px;
   padding: 20px;
 }
+.monitor h2 {
+  color: #9aa0a6;
+  border-bottom: none;
+}
 .monitor-tiles {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -430,12 +434,17 @@ pre.timeline {
   .monitor-tiles { grid-template-columns: repeat(2, 1fr); }
 }
 .tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   border: 1px solid #23272a;
   border-radius: 10px;
   padding: 12px;
 }
-.tile-label { font-size: 12px; color: #9aa0a6; }
-.tile-value { font-size: 26px; font-weight: 600; }
+.tile-label { display: block; font-size: 12px; color: #9aa0a6; }
+.tile-value { display: block; font-size: 26px; font-weight: 600; line-height: 1.1; }
+.tile-change { display: block; font-size: 12px; color: #9aa0a6; }
+.tile-trend { display: block; font-size: 12px; font-weight: 500; }
 .tile-trend-better { color: #8fd6a6; }
 .tile-trend-worse { color: #d6c38f; }
 table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
