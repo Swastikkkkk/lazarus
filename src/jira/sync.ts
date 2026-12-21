@@ -14,6 +14,7 @@
 
 import type { LogEvent } from "../log/jsonl-logger.js";
 import type { JiraClient } from "./client.js";
+import { ticketDescription, ticketSummary } from "./titles.js";
 
 /** The label every night-crew ticket carries. */
 const CREW_LABEL = "lazarus";
@@ -208,9 +209,10 @@ function sameLabels(left: string[], right: string[]): boolean {
  *
  * The creation inputs differ by path: the planner.plan event files tickets
  * with concern, done condition and night; a job event whose plan was missed
- * files one from its own detail.title, else "[<id>] Lazarus job", carrying
- * the event's agent label right away (agent-omega for a rejection, which
- * never relabels).
+ * files one from the plan's job when the plan named it, else from its own
+ * detail.title, carrying the event's agent label right away (agent-omega
+ * for a rejection, which never relabels). Both paths name the ticket with
+ * ticketSummary and describe it with ticketDescription.
  */
 export function createJiraSync(client: JiraClient, options: JiraSyncOptions): JiraSync {
   const warn = options.warn;
@@ -219,6 +221,8 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   let nightId = "";
   /** One ticket per job id, found or created on first contact. */
   const tickets = new Map<string, Ticket>();
+  /** The plan's jobs by id, so a late job event can take concern and done condition. */
+  const planned = new Map<string, PlanJob>();
   /** Status names the board already lacked; each is warned about once. */
   const missingStatuses = new Set<string>();
   /** Agent names whose assign already failed; each is warned about once. */
@@ -330,11 +334,13 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       }
       if (nightId === "") return Promise.resolve();
       if (event.event === "planner.plan") {
-        const runs = planJobs(event.detail).map((job) =>
+        const jobs = planJobs(event.detail);
+        for (const job of jobs) planned.set(job.id, job);
+        const runs = jobs.map((job) =>
           enqueue(job.id, async () => {
             await ensureTicket(job.id, {
-              summary: `[${job.id}] ${job.title === "" ? "Lazarus job" : job.title}`,
-              description: `Concern: ${job.concern}\nDone when: ${job.doneCondition}\nNight: ${nightId}`,
+              summary: ticketSummary(job),
+              description: ticketDescription(job, nightId),
               agentLabel: AGENT_OMEGA,
             });
           }),
@@ -347,10 +353,17 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       const action = actionFor(event);
       if (action === null) return Promise.resolve();
       return enqueue(jobId, async () => {
-        const title = detailString(event.detail, "title");
+        const plannedJob = planned.get(jobId);
+        const eventTitle = detailString(event.detail, "title");
+        const job = {
+          id: jobId,
+          title: eventTitle === "" ? (plannedJob?.title ?? "") : eventTitle,
+          concern: plannedJob?.concern ?? "",
+          doneCondition: plannedJob?.doneCondition ?? "",
+        };
         const ticket = await ensureTicket(jobId, {
-          summary: title === "" ? `[${jobId}] Lazarus job` : title,
-          description: `Night: ${nightId}`,
+          summary: ticketSummary(job),
+          description: ticketDescription(job, nightId),
           agentLabel: action.agentLabel,
         });
         await moveAndRelabel(ticket, action);

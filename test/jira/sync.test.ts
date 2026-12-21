@@ -14,6 +14,7 @@ function fakeClient(settings: {
   failOn?: (method: string, arg: string) => Error | undefined;
 }) {
   const calls: string[] = [];
+  const createdIssues: Array<{ summary: string; description: string }> = [];
   let created = 0;
   const client: JiraClient = {
     findIssueByLabel: vi.fn(async (label: string) => {
@@ -22,10 +23,11 @@ function fakeClient(settings: {
       if (failure) throw failure;
       return settings.found?.[label] ?? null;
     }),
-    createIssue: vi.fn(async (input: { summary: string }) => {
+    createIssue: vi.fn(async (input: { summary: string; description: string }) => {
       calls.push(`create ${input.summary}`);
       const failure = settings.failOn?.("create", input.summary);
       if (failure) throw failure;
+      createdIssues.push({ summary: input.summary, description: input.description });
       created += 1;
       return `LAZ-${created}`;
     }),
@@ -51,7 +53,7 @@ function fakeClient(settings: {
       if (failure) throw failure;
     }),
   };
-  return { client, calls };
+  return { client, calls, createdIssues };
 }
 
 function makeSync(client: JiraClient, agentAccounts?: Record<string, string>) {
@@ -92,8 +94,8 @@ describe("createJiraSync", () => {
     expect(calls).toEqual([
       `find ${LABEL_J01}`,
       `find ${LABEL_J02}`,
-      `create [J01] Fix build`,
-      `create [J02] Patch deps`,
+      `create Make the build pass again (J01)`,
+      `create Upgrade an outdated package (J02)`,
       `transition LAZ-1 In Progress`,
       `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
       `transition LAZ-1 Gate`,
@@ -186,15 +188,55 @@ describe("createJiraSync", () => {
     await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
     await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Fix build" } });
     expect(warns).toEqual(["Jira API POST /rest/api/3/issue failed with status 500"]);
-    expect(calls).toEqual([`find ${LABEL_J01}`, `create Fix build`]);
+    expect(calls).toEqual([`find ${LABEL_J01}`, `create Fix a flagged issue (J01)`]);
     // A later event on the same job still runs: the failed call did not poison the chain.
     await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Fix build" } });
     expect(calls).toEqual([
       `find ${LABEL_J01}`,
-      `create Fix build`,
+      `create Fix a flagged issue (J01)`,
       `find ${LABEL_J01}`,
-      `create Fix build`,
+      `create Fix a flagged issue (J01)`,
     ]);
+  });
+
+  it("files a late job ticket with the plan's concern when the plan's own create failed", async () => {
+    let createAttempts = 0;
+    const { client, calls, createdIssues } = fakeClient({
+      failOn: (method) => {
+        if (method !== "create") return undefined;
+        createAttempts += 1;
+        return createAttempts === 1
+          ? new Error("Jira API POST /rest/api/3/issue failed with status 500")
+          : undefined;
+      },
+    });
+    const { sync, warns } = makeSync(client);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    // The plan's own create failed once; the job event retried it and took
+    // the concern, title and done condition from the remembered plan job.
+    expect(warns).toEqual(["Jira API POST /rest/api/3/issue failed with status 500"]);
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `create Make the build pass again (J01)`,
+      `find ${LABEL_J01}`,
+      `create Make the build pass again (J01)`,
+      `transition LAZ-1 In Progress`,
+    ]);
+    // The failed create is never recorded; this is the one ticket Jira holds.
+    expect(createdIssues[0].description).toBe(
+      [
+        `What: ${J01.title}`,
+        `Done when: ${J01.doneCondition}`,
+        "Who does what:",
+        "- Omega plans the job and merges it",
+        "- Tirion writes the fix",
+        "- SonarQube checks it at the quality gate",
+        "- A person steps in only if the crew gets stuck",
+        `Night: ${NIGHT}`,
+      ].join("\n"),
+    );
   });
 
   it("ignores jira.* events and everything before night.started", async () => {
@@ -208,7 +250,7 @@ describe("createJiraSync", () => {
     expect(calls).toEqual([]);
     // And the night id only counts from night.started onwards.
     await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Fix build" } });
-    expect(calls).toEqual([`find ${LABEL_J01}`, `create Fix build`, `transition LAZ-1 In Progress`]);
+    expect(calls).toEqual([`find ${LABEL_J01}`, `create Fix a flagged issue (J01)`, `transition LAZ-1 In Progress`]);
   });
 
   const ACCOUNTS = {
