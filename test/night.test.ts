@@ -234,6 +234,29 @@ describe("night to Jira", () => {
     expect((await events(logger)).filter((logged) => logged.event === "jira.warn")).toEqual([]);
   });
 
+  it("assigns the agents named in JIRA_AGENT_ACCOUNTS as tickets get their labels", async () => {
+    const { fetchImpl, calls } = fakeJiraFetch();
+    const steps = fakeSteps(plan(1));
+    // The real mergeJob logs job.merged itself; the fake must do the same so
+    // the sync sees the Done action and the omega relabel.
+    steps.merge = vi.fn(async (input: { job: Job; logger?: JsonlLogger }) => {
+      const result = passingMerge(input.job);
+      await input.logger?.log({ agent: "merge", event: "job.merged", job: input.job.id, detail: result });
+      return result;
+    });
+    const { result, logger } = await execute(steps, {
+      env: { ...env, ...jiraEnv, JIRA_AGENT_ACCOUNTS: "omega=acct-omega" },
+      fetch: fetchImpl,
+    });
+    expect(result).toMatchObject({ reason: "plan_complete", jobsMerged: 1 });
+    // omega is assigned when the ticket is created and again when it is merged.
+    expect(calls.filter((call) => call.endsWith("/assignee"))).toEqual([
+      "PUT /rest/api/3/issue/LAZ-1/assignee",
+      "PUT /rest/api/3/issue/LAZ-1/assignee",
+    ]);
+    expect((await events(logger)).filter((logged) => logged.event === "jira.warn")).toEqual([]);
+  });
+
   it("with no Jira settings no Jira call is made and the log carries no jira events", async () => {
     const { fetchImpl, calls } = fakeJiraFetch();
     const { logger } = await execute(fakeSteps(plan(1)), { fetch: fetchImpl });

@@ -39,6 +39,8 @@ export interface JiraClient {
   transitionTo(key: string, statusName: string): Promise<boolean>;
   /** Replaces the issue's labels. */
   setLabels(key: string, labels: string[]): Promise<void>;
+  /** Assigns the issue to the given Atlassian account id. */
+  assign(key: string, accountId: string): Promise<void>;
   /** Adds a plain-text comment to the issue. */
   addComment(key: string, text: string): Promise<void>;
 }
@@ -210,6 +212,10 @@ export function createJiraClient(
       await request(`/rest/api/3/issue/${key}`, "PUT", {
         fields: { labels },
       });
+    },
+
+    async assign(key: string, accountId: string): Promise<void> {
+      await request(`/rest/api/3/issue/${key}/assignee`, "PUT", { accountId });
     },
 
     async addComment(key: string, text: string): Promise<void> {

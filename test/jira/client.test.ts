@@ -251,6 +251,18 @@ describe("createJiraClient setLabels", () => {
   });
 });
 
+describe("createJiraClient assign", () => {
+  it("puts the account id on the issue's assignee endpoint", async () => {
+    const { client, requests } = makeClient([{ status: 204, body: null }]);
+
+    await client.assign("LAZ-7", "5b10ac8d82e5f");
+
+    expect(requests[0]?.url).toBe(`${BASE_URL}/rest/api/3/issue/LAZ-7/assignee`);
+    expect(requests[0]?.method).toBe("PUT");
+    expect(JSON.parse(requests[0]?.body ?? "{}")).toEqual({ accountId: "5b10ac8d82e5f" });
+  });
+});
+
 describe("createJiraClient addComment", () => {
   it("posts an ADF comment body", async () => {
     const { client, requests } = makeClient([{ status: 204, body: null }]);

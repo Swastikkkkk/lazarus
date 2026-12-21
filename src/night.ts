@@ -26,7 +26,7 @@ import {
 } from "./agents/planner.js";
 import { planJobsWithMode } from "./agents/planner-agent.js";
 import { createJiraClient } from "./jira/client.js";
-import { createJiraSync } from "./jira/sync.js";
+import { createJiraSync, parseAgentAccounts } from "./jira/sync.js";
 import {
   readNoSafeFixLine,
   readSurgeonTimeoutMinutes,
@@ -257,6 +257,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
       warn: (message) => {
         void logger.log({ agent: "jira", event: "jira.warn", detail: { message } }).catch(() => {});
       },
+      agentAccounts: parseAgentAccounts(env.JIRA_AGENT_ACCOUNTS ?? ""),
     });
     logger.addListener(jiraSync.onEvent);
   }

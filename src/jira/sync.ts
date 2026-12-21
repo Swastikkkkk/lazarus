@@ -27,10 +27,37 @@ const AGENT_TIRION = "agent-tirion";
 const AGENT_SONARQUBE = "agent-sonarqube";
 const AGENT_HUMAN = "agent-human";
 
+/** The crew role names behind the agent-* labels: omega, tirion, sonarqube, human. */
+const AGENT_NAMES = [AGENT_OMEGA, AGENT_TIRION, AGENT_SONARQUBE, AGENT_HUMAN].map((label) =>
+  label.replace(/^agent-/, ""),
+);
+
+/**
+ * Reads the "omega=<id>,tirion=<id>,sonarqube=<id>,human=<id>" account map
+ * from the environment into a map from agent name to account id. Spaces
+ * around names and ids are ignored; unknown names and empty ids are dropped.
+ */
+export function parseAgentAccounts(text: string): Record<string, string> {
+  const accounts: Record<string, string> = {};
+  for (const entry of text.split(",")) {
+    const trimmed = entry.trim();
+    if (trimmed === "") continue;
+    const separator = trimmed.indexOf("=");
+    if (separator <= 0) continue;
+    const name = trimmed.slice(0, separator).trim();
+    const accountId = trimmed.slice(separator + 1).trim();
+    if (accountId === "" || !AGENT_NAMES.includes(name)) continue;
+    accounts[name] = accountId;
+  }
+  return accounts;
+}
+
 /** Options for {@link createJiraSync}. */
 export interface JiraSyncOptions {
   /** Called with the message of every Jira error and every missing status. */
   warn: (message: string) => void;
+  /** The account id per agent name; a ticket handed to an agent is assigned to that account. */
+  agentAccounts?: Record<string, string>;
 }
 
 /** The event-to-ticket bridge one night talks through. */
@@ -187,12 +214,15 @@ function sameLabels(left: string[], right: string[]): boolean {
  */
 export function createJiraSync(client: JiraClient, options: JiraSyncOptions): JiraSync {
   const warn = options.warn;
+  const agentAccounts = options.agentAccounts ?? {};
   /** The night id from night.started; job events before it are ignored. */
   let nightId = "";
   /** One ticket per job id, found or created on first contact. */
   const tickets = new Map<string, Ticket>();
   /** Status names the board already lacked; each is warned about once. */
   const missingStatuses = new Set<string>();
+  /** Agent names whose assign already failed; each is warned about once. */
+  const failedAssignments = new Set<string>();
   /** One promise chain per job: calls for one ticket run in order. */
   const chains = new Map<string, Promise<void>>();
 
@@ -242,7 +272,28 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     if (key === "") throw new Error(`Jira did not return an issue key for job ${jobId}`);
     const ticket: Ticket = { key, labels };
     tickets.set(jobId, ticket);
+    await assignAgent(ticket, input.agentLabel);
     return ticket;
+  }
+
+  /**
+   * Hands the ticket to the agent behind an agent-* label when the account
+   * map carries one. A failing assign only warns once per agent name: the
+   * labels and the moves of the night never depend on it.
+   */
+  async function assignAgent(ticket: Ticket, agentLabel: string): Promise<void> {
+    const agentName = agentLabel.replace(/^agent-/, "");
+    const accountId = agentAccounts[agentName];
+    if (accountId === undefined) return;
+    try {
+      await client.assign(ticket.key, accountId);
+    } catch (error) {
+      if (!failedAssignments.has(agentName)) {
+        failedAssignments.add(agentName);
+        const message = error instanceof Error ? error.message : String(error);
+        warnMessage(`Jira assign for agent ${agentName} failed: ${message}`);
+      }
+    }
   }
 
   /** Moves the ticket and hands it to the event's agent, then adds its comment. */
@@ -261,6 +312,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       if (!sameLabels(labels, ticket.labels)) {
         await client.setLabels(ticket.key, labels);
         ticket.labels = labels;
+        await assignAgent(ticket, action.agentLabel);
       }
     }
     if (action.comment !== undefined) {

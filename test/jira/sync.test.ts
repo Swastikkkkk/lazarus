@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createJiraSync } from "../../src/jira/sync.js";
+import { createJiraSync, parseAgentAccounts } from "../../src/jira/sync.js";
 import type { JiraClient, JiraIssueSummary } from "../../src/jira/client.js";
 import type { LogEvent } from "../../src/log/jsonl-logger.js";
 
@@ -45,13 +45,21 @@ function fakeClient(settings: {
       const failure = settings.failOn?.("comment", key);
       if (failure) throw failure;
     }),
+    assign: vi.fn(async (key: string, accountId: string) => {
+      calls.push(`assign ${key} ${accountId}`);
+      const failure = settings.failOn?.("assign", key);
+      if (failure) throw failure;
+    }),
   };
   return { client, calls };
 }
 
-function makeSync(client: JiraClient) {
+function makeSync(client: JiraClient, agentAccounts?: Record<string, string>) {
   const warns: string[] = [];
-  const sync = createJiraSync(client, { warn: vi.fn((message: string) => warns.push(message)) });
+  const sync = createJiraSync(client, {
+    warn: vi.fn((message: string) => warns.push(message)),
+    agentAccounts,
+  });
   return { sync, warns };
 }
 
@@ -201,5 +209,105 @@ describe("createJiraSync", () => {
     // And the night id only counts from night.started onwards.
     await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Fix build" } });
     expect(calls).toEqual([`find ${LABEL_J01}`, `create Fix build`, `transition LAZ-1 In Progress`]);
+  });
+
+  const ACCOUNTS = {
+    omega: "acct-omega",
+    tirion: "acct-tirion",
+    sonarqube: "acct-sonarqube",
+    human: "acct-human",
+  };
+
+  it("assigns each agent's account when the sync gives a ticket its agent label", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync } = makeSync(client, ACCOUNTS);
+    await runSmallNight(sync);
+    // omega on create (the plan files both tickets), then every label change:
+    // tirion on job.started, sonarqube on the first Gate event (tests.result,
+    // gate.result changes no label), omega on merge, tirion on J02's
+    // job.started and human on needs_human.
+    expect(calls.filter((call) => call.startsWith("assign"))).toEqual([
+      "assign LAZ-1 acct-omega",
+      "assign LAZ-2 acct-omega",
+      "assign LAZ-1 acct-tirion",
+      "assign LAZ-1 acct-sonarqube",
+      "assign LAZ-1 acct-omega",
+      "assign LAZ-2 acct-tirion",
+      "assign LAZ-2 acct-human",
+    ]);
+  });
+
+  it("never calls assign when the night carries no agent accounts", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync } = makeSync(client);
+    await runSmallNight(sync);
+    expect(calls.filter((call) => call.startsWith("assign"))).toEqual([]);
+  });
+
+  it("warns once per agent when assign fails, and labels and moves still happen", async () => {
+    const { client, calls } = fakeClient({
+      failOn: (method) =>
+        method === "assign"
+          ? new Error("Jira API PUT /rest/api/3/issue/LAZ-1/assignee failed with status 403")
+          : undefined,
+    });
+    const { sync, warns } = makeSync(client, ACCOUNTS);
+    await runSmallNight(sync);
+    // omega fails on create and again on merge, but is warned about once.
+    expect(warns).toEqual([
+      "Jira assign for agent omega failed: Jira API PUT /rest/api/3/issue/LAZ-1/assignee failed with status 403",
+      "Jira assign for agent tirion failed: Jira API PUT /rest/api/3/issue/LAZ-1/assignee failed with status 403",
+      "Jira assign for agent sonarqube failed: Jira API PUT /rest/api/3/issue/LAZ-1/assignee failed with status 403",
+      "Jira assign for agent human failed: Jira API PUT /rest/api/3/issue/LAZ-1/assignee failed with status 403",
+    ]);
+    // The moves and labels of the night all still happened.
+    expect(calls.filter((call) => call.startsWith("transition"))).toEqual([
+      "transition LAZ-1 In Progress",
+      "transition LAZ-1 Gate",
+      "transition LAZ-1 Gate",
+      "transition LAZ-1 Done",
+      "transition LAZ-2 In Progress",
+      "transition LAZ-2 In Progress",
+      "transition LAZ-2 Needs a person",
+    ]);
+    expect(calls.filter((call) => call.startsWith("labels"))).toEqual([
+      `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
+      `labels LAZ-1 lazarus,agent-sonarqube,${LABEL_J01}`,
+      `labels LAZ-1 lazarus,agent-omega,${LABEL_J01}`,
+      `labels LAZ-2 lazarus,agent-tirion,${LABEL_J02}`,
+      `labels LAZ-2 lazarus,agent-human,${LABEL_J02}`,
+    ]);
+    // Every label change still tried to assign, including the failed ones.
+    expect(calls.filter((call) => call.startsWith("assign"))).toHaveLength(7);
+  });
+});
+
+describe("parseAgentAccounts", () => {
+  it("reads the four crew accounts from a normal string", () => {
+    expect(
+      parseAgentAccounts("omega=acct-omega,tirion=acct-tirion,sonarqube=acct-sonarqube,human=acct-human"),
+    ).toEqual({
+      omega: "acct-omega",
+      tirion: "acct-tirion",
+      sonarqube: "acct-sonarqube",
+      human: "acct-human",
+    });
+  });
+
+  it("ignores spaces around names and ids", () => {
+    expect(parseAgentAccounts("  omega = acct-omega , tirion=acct-tirion  ")).toEqual({
+      omega: "acct-omega",
+      tirion: "acct-tirion",
+    });
+  });
+
+  it("drops unknown names, entries without an id and empty ids", () => {
+    expect(parseAgentAccounts("omega=acct-omega,planner=acct-planner,nonsense,tirion=")).toEqual({
+      omega: "acct-omega",
+    });
+  });
+
+  it("returns an empty map for an empty string", () => {
+    expect(parseAgentAccounts("")).toEqual({});
   });
 });
