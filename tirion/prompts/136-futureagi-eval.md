@@ -1,0 +1,11 @@
+Score every night with Future AGI's evaluation SDK, so the morning report says how well the night's own words hold up against what really happened. Add @future-agi/ai-evaluation (^0.2.0) to package.json dependencies and install it. Create src/eval/futureagi.ts and test/eval/futureagi.test.ts. Change only these files and package.json/package-lock.json; wiring into the night and the report comes in a later step. Start writing code right away.
+
+1. buildEvalCases(model, cardText) takes the MorningModel from src/nurse/chart.ts and the chat card text from src/handover/card.ts buildChatCard, and returns cases:
+   - "handover": response is cardText, context is plain fact lines built only from the model (treatments, failures, doctor, noSafeFix, vitalsRows), one fact per line.
+   - one "ticket:<id>" case per treatment entry: response is its title as ticketTitle from src/jira/titles.ts would give it if that module exists, else the treatment's own label; context is the same treatment's facts.
+2. runLocalChecks(cases) uses LocalEvaluator from "@future-agi/ai-evaluation/local" with no API calls: ticket titles must pass one_line and length_less_than 60; the handover must pass length_less_than 900. Returns { name, metric, score, passed }[].
+3. createFutureAgiEvaluator({ env, evaluatorFactory? }) returns null unless env FI_API_KEY and FI_SECRET_KEY are both set. Its runCloud(cases) calls Evaluator.evaluate("Groundedness", { response: [r], context: [c] }) for the handover case and "Factual Accuracy" for the same case, each with a 60-second timeout; it returns { name, metric, score, reason } with reason cut to 160 characters. Any error becomes { name, metric, score: null, reason: "not scored" } and never throws. Keys never appear in any result, error or log text.
+4. summarize(results) gives { scored, passed, lowest } and a one-line text like "Future AGI: handover grounded 0.92, facts 0.88, 6 of 6 ticket checks passed".
+5. Tests with a fake evaluator and a fake model: null without either key; cloud calls use the right metric names and inputs; a throwing evaluator gives "not scored"; local checks fail a 70-character title and pass a short one; summarize text is exact; no key string in any output.
+
+Run the new tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests.
