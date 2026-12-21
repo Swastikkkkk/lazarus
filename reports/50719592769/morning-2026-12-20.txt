@@ -1,5 +1,5 @@
-2 of 7 jobs merged clean, 3 handed to a human, 2 correctly left unchanged by protocol.
-Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on patient for 6.2 hours.
+Night closed: 2 merged, 0 rejected, 3 need a human, 2 no safe fix
+Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request for 6.2 hours.
 
 What changed:
 bugs found by SonarQube: 1 to 0 (better)
