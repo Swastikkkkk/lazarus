@@ -81,10 +81,10 @@ describe("runCommand status", () => {
 
     const result = await runCommand("status", [], ctx);
 
-    expect(result.text).toBe(`Night 111 is running, started 5 minutes ago\n${RUN_URL}`);
+    expect(result.text).toBe(`🌙 Night shift on: started 5 min ago\n${RUN_URL}`);
   });
 
-  it("reports the last night that ended with its conclusion and age", async () => {
+  it("reports the last night with its outcome and age", async () => {
     const { ctx } = makeCtx([
       runsAnswer([
         runningRun({
@@ -97,7 +97,30 @@ describe("runCommand status", () => {
 
     const result = await runCommand("status", [], ctx);
 
-    expect(result.text).toBe(`Last night 111 ended success 3 hours ago\n${RUN_URL}`);
+    expect(result.text).toBe(`☀️ Last night: done 3 h ago\n${RUN_URL}`);
+  });
+
+  it("names cancelled stopped, failure failed and keeps any other conclusion", async () => {
+    const cases: Array<[string, string]> = [
+      ["cancelled", "stopped"],
+      ["failure", "failed"],
+      ["timed_out", "timed_out"],
+    ];
+    for (const [conclusion, outcome] of cases) {
+      const { ctx } = makeCtx([
+        runsAnswer([
+          runningRun({
+            status: "completed",
+            conclusion,
+            run_started_at: "2026-12-21T06:00:00.000Z",
+          }),
+        ]),
+      ]);
+
+      const result = await runCommand("status", [], ctx);
+
+      expect(result.text).toBe(`☀️ Last night: ${outcome} 2 h ago\n${RUN_URL}`);
+    }
   });
 
   it("answers when no night has run yet", async () => {
@@ -182,7 +205,7 @@ describe("runCommand goodnight", () => {
 
     const result = await runCommand("goodnight", [], ctx);
 
-    expect(result.text).toBe("Good night. Lazarus starts a 7-hour night on request now.");
+    expect(result.text).toBe("🌙 Good night. 7 h shift starting.");
     expect(requests[1]?.url).toBe("https://api.github.com/repos/acme/lazarus/actions/workflows/night.yml/dispatches");
     expect(requests[1]?.method).toBe("POST");
     expect(JSON.parse(requests[1]?.body ?? "{}")).toEqual({
@@ -213,7 +236,7 @@ describe("runCommand goodnight", () => {
 
     const result = await runCommand("goodnight", ["3"], ctx);
 
-    expect(result.text).toBe("Good night. Lazarus starts a 3-hour night on request now.");
+    expect(result.text).toBe("🌙 Good night. 3 h shift starting.");
     const body = JSON.parse(requests[1]?.body ?? "{}");
     expect(body.inputs.minutes).toBe("192");
     expect(body.inputs.legs_left).toBe("0");
@@ -236,7 +259,7 @@ describe("runCommand goodnight", () => {
 
     const result = await runCommand("goodnight", [], ctx);
 
-    expect(result.text).toContain("already queued or running");
+    expect(result.text).toBe("🌙 A night is already on.");
     expect(requests).toHaveLength(1);
     expect(requests[0]?.url).toContain("/runs");
   });
@@ -246,7 +269,7 @@ describe("runCommand goodnight", () => {
 
     const result = await runCommand("goodnight", [], ctx);
 
-    expect(result.text).toBe("Only the night's owner can start or stop a night.");
+    expect(result.text).toBe("🔒 Only the night's owner can start or stop a night.");
     expect(requests).toHaveLength(0);
   });
 });
@@ -257,9 +280,7 @@ describe("runCommand wakeup", () => {
 
     const result = await runCommand("wakeup", [], ctx);
 
-    expect(result.text).toBe(
-      "Waking the crew: night 111 is stopping; its logs and report still get saved.",
-    );
+    expect(result.text).toBe("☀️ Waking the crew. Logs and report still get saved.");
     expect(requests[1]?.url).toBe("https://api.github.com/repos/acme/lazarus/actions/runs/111/cancel");
     expect(requests[1]?.method).toBe("POST");
   });
@@ -285,7 +306,7 @@ describe("runCommand wakeup", () => {
 
     const result = await runCommand("wakeup", [], ctx);
 
-    expect(result.text).toBe("Only the night's owner can start or stop a night.");
+    expect(result.text).toBe("🔒 Only the night's owner can start or stop a night.");
     expect(requests).toHaveLength(0);
   });
 });
@@ -296,7 +317,7 @@ describe("runCommand unknown and failures", () => {
 
     const result = await runCommand("teleport", [], ctx);
 
-    expect(result.text).toBe("Unknown command. Available: status, report, goodnight [hours], wakeup.");
+    expect(result.text).toBe("Commands: status, report, goodnight [1-7], wakeup");
     expect(requests).toHaveLength(0);
   });
 
@@ -305,7 +326,7 @@ describe("runCommand unknown and failures", () => {
 
     const result = await runCommand("status", [], ctx);
 
-    expect(result.text).toBe("GitHub didn't answer just now, try again in a minute.");
+    expect(result.text).toBe("⚠️ GitHub didn't answer. Try again in a minute.");
     expect(result.text).not.toContain(TOKEN);
     expect(result.text).not.toContain("internal error");
   });
@@ -315,7 +336,7 @@ describe("runCommand unknown and failures", () => {
 
     const result = await runCommand("goodnight", [], ctx);
 
-    expect(result.text).toBe("GitHub didn't answer just now, try again in a minute.");
+    expect(result.text).toBe("⚠️ GitHub didn't answer. Try again in a minute.");
   });
 
   it("never puts the token in any returned text while sending it as the header", async () => {
@@ -335,5 +356,52 @@ describe("runCommand unknown and failures", () => {
       expect(result.text).not.toContain(TOKEN);
     }
     expect(requests.every((request) => request.headers["Authorization"] === `Bearer ${TOKEN}`)).toBe(true);
+  });
+});
+
+describe("runCommand keeps the run id out of replies", () => {
+  const RUN_ID = 424242;
+  const ID_TEXT = String(RUN_ID);
+
+  it("never puts the run id in a reply except report", async () => {
+    const running = runningRun({ id: RUN_ID });
+    const ended = runningRun({ id: RUN_ID, status: "completed", conclusion: "success" });
+    const cases: Array<{ name: string; args: string[]; answers: FakeAnswer[]; userId?: string }> = [
+      { name: "status", args: [], answers: [runsAnswer([running])] },
+      { name: "status", args: [], answers: [runsAnswer([ended])] },
+      { name: "status", args: [], answers: [runsAnswer([])] },
+      { name: "goodnight", args: [], answers: [runsAnswer([]), { status: 204, body: null }] },
+      { name: "goodnight", args: [], answers: [runsAnswer([running])] },
+      { name: "goodnight", args: ["9"], answers: [] },
+      { name: "wakeup", args: [], answers: [runsAnswer([running]), { status: 202, body: null }] },
+      { name: "wakeup", args: [], answers: [runsAnswer([])] },
+      { name: "goodnight", args: [], answers: [], userId: STRANGER },
+      { name: "teleport", args: [], answers: [] },
+      { name: "status", args: [], answers: [{ status: 500, body: { message: "boom" } }] },
+    ];
+
+    for (const testCase of cases) {
+      const { ctx } = makeCtx(testCase.answers, testCase.userId ?? OWNER);
+
+      const result = await runCommand(testCase.name, testCase.args, ctx);
+
+      expect(result.text).not.toContain(ID_TEXT);
+    }
+
+    // report is the one exception: its text comes from the report file as it is.
+    const { ctx } = makeCtx([
+      { body: [{ name: "50128744963", type: "dir" }] },
+      { body: [{ name: "morning-2026-12-19.txt", type: "file" }] },
+      {
+        body: {
+          name: "morning-2026-12-19.txt",
+          type: "file",
+          encoding: "base64",
+          content: b64(`Run ${ID_TEXT} merged everything. Sleep well.`),
+        },
+      },
+    ]);
+    const report = await runCommand("report", [], ctx);
+    expect(report.text).toContain(ID_TEXT);
   });
 });
