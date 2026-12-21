@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runNight, type NightOptions, type NightSteps, withFailureReasons } from "../src/night.js";
+import { readJiraMaxTickets, runNight, type NightOptions, type NightSteps, withFailureReasons } from "../src/night.js";
 import type { Job, Plan } from "../src/agents/planner.js";
 import type { PatientVitals } from "../src/agents/triage.js";
 import type { GateResult, MergeResult } from "../src/agents/gate.js";
@@ -202,6 +202,19 @@ describe("night to Jira", () => {
     });
   });
 
+  it("logs planner.plan with only the jobs the night will try at NIGHT_MAX_JOBS", async () => {
+    const { logger } = await execute(fakeSteps(plan(5)), { env: { ...env, NIGHT_MAX_JOBS: "3" } });
+    const planEvents = (await events(logger)).filter((logged) => logged.event === "planner.plan");
+    expect(planEvents).toHaveLength(1);
+    expect(planEvents[0]?.detail).toEqual({
+      jobs: [
+        { id: "J01", title: "Fix J01", concern: "build", doneCondition: "npm run build exits 0" },
+        { id: "J02", title: "Fix J02", concern: "build", doneCondition: "npm run build exits 0" },
+        { id: "J03", title: "Fix J03", concern: "build", doneCondition: "npm run build exits 0" },
+      ],
+    });
+  });
+
   it("logs planner.plan again on a resumed night, without calling the planner", async () => {
     await execute(fakeSteps(plan(3)), { env: { ...env, NIGHT_MAX_JOBS: "2" } });
     const resumed = fakeSteps(plan(3));
@@ -257,6 +270,16 @@ describe("night to Jira", () => {
     expect((await events(logger)).filter((logged) => logged.event === "jira.warn")).toEqual([]);
   });
 
+  it("with JIRA_MAX_TICKETS=2 a six-job night files only two tickets", async () => {
+    const { fetchImpl, calls } = fakeJiraFetch();
+    const { logger } = await execute(fakeSteps(plan(6)), {
+      env: { ...env, ...jiraEnv, JIRA_MAX_TICKETS: "2" },
+      fetch: fetchImpl,
+    });
+    expect(calls.filter((call) => call === "POST /rest/api/3/issue")).toHaveLength(2);
+    expect((await events(logger)).filter((logged) => logged.event === "jira.warn")).toEqual([]);
+  });
+
   it("with no Jira settings no Jira call is made and the log carries no jira events", async () => {
     const { fetchImpl, calls } = fakeJiraFetch();
     const { logger } = await execute(fakeSteps(plan(1)), { fetch: fetchImpl });
@@ -273,6 +296,23 @@ describe("night to Jira", () => {
     expect(logged[0]?.event).toBe("night.started");
     expect(logged.at(-1)?.event).toBe("night.finished");
     expect(logged.filter((event) => event.event === "night.started")).toHaveLength(1);
+  });
+});
+
+describe("readJiraMaxTickets", () => {
+  it("reads a whole number from 1 to 20", () => {
+    expect(readJiraMaxTickets({ JIRA_MAX_TICKETS: "1" })).toBe(1);
+    expect(readJiraMaxTickets({ JIRA_MAX_TICKETS: "7" })).toBe(7);
+    expect(readJiraMaxTickets({ JIRA_MAX_TICKETS: " 20 " })).toBe(20);
+  });
+
+  it("falls back to 4 for anything else", () => {
+    expect(readJiraMaxTickets({})).toBe(4);
+    expect(readJiraMaxTickets({ JIRA_MAX_TICKETS: "" })).toBe(4);
+    expect(readJiraMaxTickets({ JIRA_MAX_TICKETS: "abc" })).toBe(4);
+    expect(readJiraMaxTickets({ JIRA_MAX_TICKETS: "0" })).toBe(4);
+    expect(readJiraMaxTickets({ JIRA_MAX_TICKETS: "21" })).toBe(4);
+    expect(readJiraMaxTickets({ JIRA_MAX_TICKETS: "3.5" })).toBe(4);
   });
 });
 

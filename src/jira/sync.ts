@@ -3,9 +3,12 @@
  *
  * createJiraSync wires a LogEvent stream to a JiraClient: every job of a
  * night gets one ticket, found again by its "lz-<night>-<job>" label so a
- * resumed night never makes a duplicate. The work an event queues runs on
- * one promise chain per job, so calls for one ticket always run in order,
- * and onEvent returns that chain so callers and tests can await it.
+ * resumed night never makes a duplicate. A night files at most maxTickets
+ * tickets (default 4); once the cap is reached, events for jobs without a
+ * ticket are ignored, while jobs that already have one keep moving.
+ * The work an event queues runs on one promise chain per job, so calls for
+ * one ticket always run in order, and onEvent returns that chain so callers
+ * and tests can await it.
  *
  * onEvent never throws: a failing Jira call abandons the rest of that
  * event's work and its message goes to warn instead. Events named
@@ -25,8 +28,11 @@ import { ticketDescription, ticketSummary } from "./titles.js";
 /** The label every night-crew ticket carries. */
 const CREW_LABEL = "lazarus";
 
-/** Longest comment text sent to Jira. */
-const COMMENT_MAX_LENGTH = 300;
+/** Tickets one night files when no maxTickets option says otherwise. */
+export const DEFAULT_MAX_TICKETS = 4;
+
+/** Longest comment text sent to Jira, on the ticket and on the GitHub issue. */
+const COMMENT_MAX_LENGTH = 140;
 
 /** Agent labels, one per crew role. */
 const AGENT_OMEGA = "agent-omega";
@@ -87,6 +93,8 @@ export interface JiraSyncOptions {
   issues?: IssueTracker | null;
   /** The Jira site's base URL, for the ticket link inside a GitHub issue body. */
   jiraBaseUrl?: string;
+  /** Most tickets the night files; absent or nullish uses {@link DEFAULT_MAX_TICKETS}. */
+  maxTickets?: number;
 }
 
 /** The event-to-ticket bridge one night talks through. */
@@ -146,7 +154,7 @@ function shortenPaths(text: string): string {
   });
 }
 
-/** Cuts a comment to its first line and to 300 characters. */
+/** Cuts a comment to its first line and to 140 characters. */
 function cutComment(text: string): string {
   return shortenPaths(text).split("\n")[0].slice(0, COMMENT_MAX_LENGTH);
 }
@@ -280,8 +288,11 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   const notifier = options.notifier ?? null;
   const issues = options.issues ?? null;
   const jiraBaseUrl = options.jiraBaseUrl ?? "";
+  const maxTickets = options.maxTickets ?? DEFAULT_MAX_TICKETS;
   /** The night id from night.started; job events before it are ignored. */
   let nightId = "";
+  /** Tickets this night has filed, created or found, against the cap. */
+  let filedTickets = 0;
   /** One ticket per job id, found or created on first contact. */
   const tickets = new Map<string, Ticket>();
   /** The plan's jobs by id, so a late job event can take concern and done condition. */
@@ -360,16 +371,26 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     await client.addComment(ticket.key, `GitHub issue: ${opened.url}`);
   }
 
-  /** Finds the job's ticket by its label, creating it when the night never made one. */
+  /**
+   * Finds the job's ticket by its label, creating it while the night still
+   * has ticket room. Once the cap is reached, a job without a ticket gets
+   * null and its event is ignored without a warning; a job whose ticket was
+   * found or created keeps moving as before. The slot for a create is taken
+   * before the call, so parallel chains cannot overspend the cap, and a
+   * failed create gives its slot back.
+   */
   async function ensureTicket(
     jobId: string,
     input: { summary: string; description: string; agentLabel: string },
-  ): Promise<Ticket> {
+  ): Promise<Ticket | null> {
     const known = tickets.get(jobId);
     if (known) return known;
+    if (filedTickets >= maxTickets) return null;
     const label = jobTicketLabel(nightId, jobId);
     const found = await client.findIssueByLabel(label);
     if (found) {
+      // A ticket found again by its label, on a resumed night, uses a slot too.
+      filedTickets += 1;
       const ticket: Ticket = {
         key: found.key,
         labels: [...found.labels],
@@ -380,12 +401,21 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       await linkIssue(ticket, label, input);
       return ticket;
     }
+    // Another job's chain may have taken the night's last slot while the find ran.
+    if (filedTickets >= maxTickets) return null;
     const labels = [CREW_LABEL, input.agentLabel, label];
-    const key = await client.createIssue({
-      summary: input.summary,
-      description: input.description,
-      labels,
-    });
+    filedTickets += 1;
+    let key: string;
+    try {
+      key = await client.createIssue({
+        summary: input.summary,
+        description: input.description,
+        labels,
+      });
+    } catch (error) {
+      filedTickets -= 1;
+      throw error;
+    }
     if (key === "") throw new Error(`Jira did not return an issue key for job ${jobId}`);
     const ticket: Ticket = { key, labels, status: "", summary: input.summary };
     tickets.set(jobId, ticket);
@@ -522,6 +552,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
           description: ticketDescription(job, nightId),
           agentLabel: action.agentLabel,
         });
+        if (ticket === null) return;
         await moveAndRelabel(ticket, action);
       });
     },

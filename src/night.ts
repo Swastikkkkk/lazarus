@@ -28,7 +28,7 @@ import { planJobsWithMode } from "./agents/planner-agent.js";
 import { createJiraClient } from "./jira/client.js";
 import { createIssueTracker } from "./jira/issues.js";
 import { createJiraNotifier } from "./jira/notify.js";
-import { createJiraSync, parseAgentAccounts } from "./jira/sync.js";
+import { DEFAULT_MAX_TICKETS, createJiraSync, parseAgentAccounts } from "./jira/sync.js";
 import {
   readNoSafeFixLine,
   readSurgeonTimeoutMinutes,
@@ -260,6 +260,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
         void logger.log({ agent: "jira", event: "jira.warn", detail: { message } }).catch(() => {});
       },
       agentAccounts: parseAgentAccounts(env.JIRA_AGENT_ACCOUNTS ?? ""),
+      maxTickets: readJiraMaxTickets(env),
       notifier: createJiraNotifier({ env, fetch: options.fetch }),
       issues: createIssueTracker({ env, fetch: options.fetch }),
       jiraBaseUrl: env.JIRA_BASE_URL?.trim().replace(/\/+$/, "") ?? "",
@@ -294,9 +295,9 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     commandRunner: options.commandRunner ?? runCommand,
   };
   const vitals = await triageOnce(context);
-  const plan = await planOnce(context, vitals);
   const maxHours = readBudget(env, "NIGHT_MAX_HOURS", DEFAULT_NIGHT_MAX_HOURS);
   const maxJobs = readBudget(env, "NIGHT_MAX_JOBS", DEFAULT_NIGHT_MAX_JOBS);
+  const plan = await planOnce(context, vitals, maxJobs);
   const surgeonTimeoutMinutes = readSurgeonTimeoutMinutes(env);
   const verifyMarginMinutes = readVerifyMarginMinutes(env);
   const afterVitalsMinutes = readAfterVitalsMinutes(env);
@@ -723,25 +724,30 @@ async function triageOnce(context: NightContext): Promise<PatientVitals> {
   return vitals;
 }
 
-/** Logs the plan's jobs so tickets exist for them, on a fresh night or a resumed one. */
-async function logPlannerPlan(context: NightContext, plan: Plan): Promise<void> {
+/**
+ * Logs the jobs the night will try, so tickets exist for them, on a fresh
+ * night or a resumed one: never more than the night's own job cap.
+ */
+async function logPlannerPlan(context: NightContext, plan: Plan, maxJobs: number): Promise<void> {
   await context.logger.log({
     agent: "planner",
     event: "planner.plan",
     detail: {
-      jobs: plan.jobs.map(({ id, title, concern, doneCondition }) => ({ id, title, concern, doneCondition })),
+      jobs: plan.jobs
+        .slice(0, maxJobs)
+        .map(({ id, title, concern, doneCondition }) => ({ id, title, concern, doneCondition })),
     },
   });
 }
 
-async function planOnce(context: NightContext, vitals: PatientVitals): Promise<Plan> {
+async function planOnce(context: NightContext, vitals: PatientVitals, maxJobs: number): Promise<Plan> {
   const records = await context.checkpoints.load();
   const previous = records.find(
     (record) => record.jobId === PLANNER_JOB && record.step === PLANNER_STEP && record.status === "done",
   );
   const saved = asPlan(previous?.detail);
   if (saved !== undefined) {
-    await logPlannerPlan(context, saved);
+    await logPlannerPlan(context, saved, maxJobs);
     return saved;
   }
   const plan = await context.steps.planner({
@@ -754,7 +760,7 @@ async function planOnce(context: NightContext, vitals: PatientVitals): Promise<P
   if (!context.checkpoints.isDone(PLANNER_JOB, PLANNER_STEP)) {
     await context.checkpoints.markStep(PLANNER_JOB, PLANNER_STEP, "done", undefined, plan);
   }
-  await logPlannerPlan(context, plan);
+  await logPlannerPlan(context, plan, maxJobs);
   return plan;
 }
 
@@ -1349,6 +1355,22 @@ function readBudget(env: NodeJS.ProcessEnv, name: string, fallback: number): num
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0 || (name === "NIGHT_MAX_JOBS" && !Number.isInteger(value))) {
     throw new Error(`${name} must be a non-negative ${name === "NIGHT_MAX_JOBS" ? "integer" : "number"}`);
+  }
+  return value;
+}
+
+/** The widest JIRA_MAX_TICKETS a night accepts. */
+const JIRA_MAX_TICKETS_LIMIT = 20;
+
+/**
+ * Reads JIRA_MAX_TICKETS: a whole number from 1 to 20 caps the tickets one
+ * night files; anything else, unset included, uses the default of 4.
+ */
+export function readJiraMaxTickets(env: NodeJS.ProcessEnv): number {
+  const raw = env.JIRA_MAX_TICKETS?.trim();
+  const value = raw === undefined || raw === "" ? Number.NaN : Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > JIRA_MAX_TICKETS_LIMIT) {
+    return DEFAULT_MAX_TICKETS;
   }
   return value;
 }

@@ -8,6 +8,7 @@ import type { LogEvent } from "../../src/log/jsonl-logger.js";
 const NIGHT = "night-50683476196";
 const LABEL_J01 = `lz-${NIGHT}-j01`;
 const LABEL_J02 = `lz-${NIGHT}-j02`;
+const LABEL_J03 = `lz-${NIGHT}-j03`;
 
 /** A fake JiraClient that records every call and answers from simple settings. */
 function fakeClient(settings: {
@@ -170,7 +171,7 @@ describe("createJiraSync", () => {
     ]);
   });
 
-  it("cuts comments to their first line and 300 characters, with paths shortened", async () => {
+  it("cuts comments to their first line and 140 characters, with paths shortened", async () => {
     const { client, calls } = fakeClient({});
     const { sync } = makeSync(client);
     await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
@@ -184,7 +185,19 @@ describe("createJiraSync", () => {
     const comment = calls.find((call) => call.startsWith("comment")) ?? "";
     const text = JSON.parse(comment.slice(comment.indexOf("\""))) as string;
     expect(text).toBe("Unsafe: src/night.ts");
-    expect(text.length).toBeLessThanOrEqual(300);
+    expect(text.length).toBeLessThanOrEqual(140);
+  });
+
+  it("cuts a 500-character reason to a comment of at most 140 characters", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync } = makeSync(client);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    const reason = "r".repeat(500);
+    await sync.onEvent({ agent: "night", event: "job.no_safe_fix", job: "J01", detail: { reason } });
+    const comment = calls.find((call) => call.startsWith("comment")) ?? "";
+    const text = JSON.parse(comment.slice(comment.indexOf("\""))) as string;
+    expect(text).toBe(reason.slice(0, 140));
+    expect(text.length).toBeLessThanOrEqual(140);
   });
 
   it("warns instead of throwing when the client fails, and the job chain keeps working", async () => {
@@ -328,6 +341,77 @@ describe("createJiraSync", () => {
     ]);
     // Every label change still tried to assign, including the failed ones.
     expect(calls.filter((call) => call.startsWith("assign"))).toHaveLength(7);
+  });
+
+  it("creates at most maxTickets tickets; events for the other jobs make no calls", async () => {
+    const { client, calls, createdIssues } = fakeClient({});
+    const warns: string[] = [];
+    const sync = createJiraSync(client, {
+      warn: vi.fn((message: string) => warns.push(message)),
+      maxTickets: 3,
+    });
+    const eight = Array.from({ length: 8 }, (_, index) => ({
+      id: `J${String(index + 1).padStart(2, "0")}`,
+      title: `Fix J${String(index + 1).padStart(2, "0")}`,
+      concern: "build",
+      doneCondition: "npm run build exits 0",
+    }));
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent(eight));
+    expect(createdIssues.map((issue) => issue.summary)).toEqual([
+      "Make the build pass again (J01)",
+      "Make the build pass again (J02)",
+      "Make the build pass again (J03)",
+    ]);
+    const callsAfterPlan = [...calls];
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J04", detail: { title: "Fix J04" } });
+    await sync.onEvent({ agent: "merge", event: "job.merged", job: "J05", detail: { commitSha: "abc1234def5678" } });
+    await sync.onEvent({ agent: "night", event: "job.needs_human", job: "J08", detail: { reasons: ["gate failed twice"] } });
+    expect(calls).toEqual(callsAfterPlan);
+    expect(warns).toEqual([]);
+  });
+
+  it("files at most the default 4 tickets when no maxTickets option is given", async () => {
+    const { client, createdIssues } = fakeClient({});
+    const { sync } = makeSync(client);
+    const five = Array.from({ length: 5 }, (_, index) => ({
+      id: `J${String(index + 1).padStart(2, "0")}`,
+      title: `Fix J${String(index + 1).padStart(2, "0")}`,
+      concern: "build",
+      doneCondition: "npm run build exits 0",
+    }));
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent(five));
+    expect(createdIssues).toHaveLength(4);
+  });
+
+  it("a resumed night that finds maxTickets existing tickets creates none and moves only those", async () => {
+    const { client, calls, createdIssues } = fakeClient({
+      found: {
+        [LABEL_J01]: { key: "LAZ-1", status: "Done", labels: ["lazarus", "agent-omega", LABEL_J01] },
+        [LABEL_J02]: { key: "LAZ-2", status: "To Do", labels: ["lazarus", "agent-omega", LABEL_J02] },
+        [LABEL_J03]: { key: "LAZ-3", status: "To Do", labels: ["lazarus", "agent-omega", LABEL_J03] },
+      },
+    });
+    const sync = createJiraSync(client, {
+      warn: vi.fn(() => {}),
+      maxTickets: 3,
+    });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([
+      J01,
+      J02,
+      { id: "J03", title: "Fix J03", concern: "build", doneCondition: "npm run build exits 0" },
+      { id: "J04", title: "Fix J04", concern: "build", doneCondition: "npm run build exits 0" },
+    ]));
+    expect(createdIssues).toEqual([]);
+    // The tickets the night found again keep moving as before.
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J02", detail: { title: J02.title } });
+    expect(calls).toContain("transition LAZ-2 In Progress");
+    // A job without a ticket is ignored: no find, no create, no warn.
+    const callsBefore = [...calls];
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J04", detail: { title: "Fix J04" } });
+    expect(calls).toEqual(callsBefore);
   });
 });
 
