@@ -1,0 +1,4 @@
+8e17b81 merge job J06: Fix 1 SonarQube bug in lib/oauth.js (gate passed)
+0fe99eb job J06: Fix 1 SonarQube bug in lib/oauth.js
+581c107 merge job J02: Add an npm overrides entry in package.json that pins uuid to the lowest version that clears the advisories, then install (gate passed)
+d42ab8f job J02: Add an npm overrides entry in package.json that pins uuid to the lowest version that clears the advisories, then install
