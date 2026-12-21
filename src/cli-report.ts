@@ -10,7 +10,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promises as fs } from "node:fs";
 import { writeMorningReport, type MorningOptions, type MorningResult } from "./nurse/morning.js";
-import { buildPlainSummary, summaryDiscordMessage } from "./handover/summary.js";
+import { buildChatCard } from "./handover/card.js";
+import { summaryDiscordMessage } from "./handover/summary.js";
 import { postDiscordMessage } from "./handover/discord.js";
 
 interface Output {
@@ -43,14 +44,12 @@ export async function runReportCli(options: ReportCliOptions = {}, args: readonl
         : {}),
     });
 
-    // Build plain summary
+    // Build the chat card
     const env = options.env ?? process.env;
-    const nurseHeadline = morning.nurse.note.headline ?? undefined;
     const reportUrl = env.LAZARUS_REPORT_URL?.trim() || undefined;
     const runUrl = env.LAZARUS_WORKFLOW_RUN_URL?.trim() || undefined;
-    const repoUrl = env.TARGET_REPO_URL?.trim() || undefined;
 
-    const summary = buildPlainSummary(morning.model, { nurseHeadline, reportUrl, repoUrl, runUrl });
+    const summary = buildChatCard(morning.model, { reportUrl, runUrl });
 
     // Write summary text file next to markdown report
     const summaryPath = morning.markdownPath.replace(/\.md$/, ".txt");
