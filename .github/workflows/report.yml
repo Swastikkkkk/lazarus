@@ -11,6 +11,10 @@ on:
       folder:
         description: "Folder under reports/ to write it to (usually the night's last run id)"
         required: true
+      post:
+        description: "Also post the report to Discord and Slack"
+        type: boolean
+        default: false
       target_repo_url:
         description: "Git URL of the patient, for its name in the report"
         default: "https://github.com/Swastikkkkk/request.git"
@@ -33,6 +37,7 @@ jobs:
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           TARGET_REPO_URL: ${{ inputs.target_repo_url }}
+          DISCORD_WEBHOOK_URL: ${{ inputs.post && secrets.DISCORD_WEBHOOK_URL || '' }}
           LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/main/reports/${{ inputs.folder }}
         run: |
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
@@ -53,3 +58,14 @@ jobs:
           git -c user.name="Lazarus night crew (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "report: morning report for ${{ inputs.run_stamp }} redone" || { echo "no change"; exit 0; }
           git pull -q --rebase --autostash origin main && git push -q origin HEAD:main
+
+      - name: Post the report to Slack
+        if: inputs.post
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then echo "No SLACK_WEBHOOK_URL secret, so no Slack post."; exit 0; fi
+          f=$(ls -t reports/${{ inputs.folder }}/morning-*.txt | head -1)
+          payload=$(jq -Rs '{text: .}' "$f")
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -H 'Content-Type: application/json' -d "$payload" "$SLACK_WEBHOOK_URL") || code=000
+          if [ "$code" = "200" ]; then echo "Slack: posted"; else echo "::warning::Slack post failed ($code)"; fi

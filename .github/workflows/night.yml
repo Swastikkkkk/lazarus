@@ -285,9 +285,10 @@ jobs:
           NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           # The plain summary goes to Discord when one of these is set; it is skipped otherwise.
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          DISCORD_CHANNEL_ID: ${{ secrets.DISCORD_CHANNEL_ID }}
+          # A leg that hands over to another leg does not post: only the night's last leg does, with the whole night.
+          DISCORD_WEBHOOK_URL: ${{ (steps.night.outcome == 'success' || inputs.legs_left == '0' || inputs.legs_left == '') && secrets.DISCORD_WEBHOOK_URL || '' }}
+          DISCORD_BOT_TOKEN: ${{ (steps.night.outcome == 'success' || inputs.legs_left == '0' || inputs.legs_left == '') && secrets.DISCORD_BOT_TOKEN || '' }}
+          DISCORD_CHANNEL_ID: ${{ (steps.night.outcome == 'success' || inputs.legs_left == '0' || inputs.legs_left == '') && secrets.DISCORD_CHANNEL_ID || '' }}
           LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/main/reports/${{ github.run_id }}
         run: |
           # The Nurse writes its note with the model; without the key it falls back to a plain note.
@@ -297,7 +298,7 @@ jobs:
           npm run report || echo "::warning::morning report failed"
 
       - name: Email the morning report
-        if: always()
+        if: always() && (steps.night.outcome == 'success' || inputs.legs_left == '0' || inputs.legs_left == '')
         env:
           # A Gmail app password for the address below. Skipped when the secret is not set.
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
@@ -328,7 +329,7 @@ jobs:
           EOF
 
       - name: Post the morning report to Slack
-        if: always()
+        if: always() && (steps.night.outcome == 'success' || inputs.legs_left == '0' || inputs.legs_left == '')
         env:
           # A Slack incoming webhook for the channel. Skipped when the secret is not set.
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
