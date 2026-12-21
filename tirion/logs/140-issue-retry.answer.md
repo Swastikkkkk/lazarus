@@ -1,0 +1,10 @@
+Done. Everything passes; no commit is made per the standing rules (the workflow commits — `tirion/logs/140-issue-retry.answer.md` is that log, left untouched).
+
+**What changed** (only `src/jira/sync.ts` and `test/jira/sync.test.ts`):
+
+- **Link retry (KAN-18 fix):** linking moved out of `ensureTicket` into a new `ensureLinked`, called by both the `planner.plan` path and every job event *before* the event's own work. A ticket known but without a linked issue is retried on each later event, capped at `MAX_LINK_TRIES = 3` per ticket (`linkTries` map). A failure warns once per ticket (`linkWarned` set, matching the repo's warn-once idiom) with the error's method, path and status — which `issues.ts` constructs without the token — and never stops the event's work. The ticket carries its `marker`/`description` so retries reopen the issue with the original input.
+- **Serialized opens:** all link attempts run on one shared promise chain (`issueChain` via `linkOnChain`), so parallel job chains never call `openIssue` at the same moment; the chain itself never rejects.
+- **Moves:** unchanged semantics — `mirrorMove` mirrors moves that happen after the link (including the event whose retry succeeded); earlier moves are never replayed.
+- **Tests:** `fakeTracker` gained an optional `failOpenOnce` (existing usages unchanged); three new tests: retry-on-next-event (one issue, one remote link, one Jira comment, later move mirrored), three-failures-stop-tries with a single method/path/status warning, and two jobs planned together never opening concurrently (`maxInFlight === 1`). All existing sync tests pass unchanged.
+
+**Checks:** `npx tsc --noEmit` ✓, `npm run build` ✓, full suite with coverage ✓ — **1455 tests passed, 0 failed, 0 skipped** (43 files). Coverage of the touched source: `src/jira/sync.ts` 95.5% stmts, 86.1% branch, 100% funcs, 99.13% lines (well above the 80% threshold).

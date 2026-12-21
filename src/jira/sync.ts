@@ -16,7 +16,10 @@
  *
  * With a notifier, every created ticket and every real status move posts one
  * line to chat; with an issue tracker, every ticket is linked to a GitHub
- * issue both ways. A failing mirror only warns and never stops the night.
+ * issue both ways. A link that failed retries on every later event of its
+ * job, at most three tries per ticket, with issue opens spread one at a time
+ * across all jobs; each failure warns once with the method, path and status,
+ * never a token. A failing mirror only warns and never stops the night.
  */
 
 import type { LogEvent } from "../log/jsonl-logger.js";
@@ -49,6 +52,8 @@ const AGENT_NAMES = [AGENT_OMEGA, AGENT_TIRION, AGENT_SONARQUBE, AGENT_HUMAN].ma
 const ISSUE_JOB_LABEL = "night-job";
 /** The GitHub issue label marking a ticket that waits for a person. */
 const ISSUE_NEEDS_HUMAN_LABEL = "needs-a-person";
+/** How many times one ticket's issue link is tried across the whole night. */
+const MAX_LINK_TRIES = 3;
 /** The status names that end a ticket's life and close its GitHub issue. */
 const STATUS_DONE = "Done";
 const STATUS_NO_SAFE_FIX = "No safe fix";
@@ -121,6 +126,10 @@ interface Ticket {
   summary: string;
   /** The GitHub issue linked to the ticket, when the tracker is wired and answered. */
   issue?: TrackedIssue;
+  /** The marker label the ticket's GitHub issue is found by. */
+  marker: string;
+  /** The job description the ticket's GitHub issue body carries. */
+  description: string;
 }
 
 /** What one job event does to its ticket. */
@@ -303,6 +312,12 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   const failedAssignments = new Set<string>();
   /** One promise chain per job: calls for one ticket run in order. */
   const chains = new Map<string, Promise<void>>();
+  /** Issue-link tries spent per ticket; at most MAX_LINK_TRIES in total. */
+  const linkTries = new Map<string, number>();
+  /** Tickets whose link failure already went to warn; each warns once. */
+  const linkWarned = new Set<string>();
+  /** One shared chain: issue links across all jobs run one at a time. */
+  let issueChain: Promise<void> = Promise.resolve();
 
   /** Reports a failure through warn; warn itself must never break the chain. */
   function warnMessage(message: string): void {
@@ -350,25 +365,56 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
    * a "GitHub issue" comment pointing at the issue. A found issue is assumed
    * to be linked already, so a restart adds no duplicates.
    */
-  async function linkIssue(
-    ticket: Ticket,
-    marker: string,
-    input: { summary: string; description: string },
-  ): Promise<void> {
+  async function linkIssue(ticket: Ticket): Promise<void> {
     if (issues === null || ticket.issue !== undefined) return;
-    const found = await issues.findIssueByMarker(marker);
+    const found = await issues.findIssueByMarker(ticket.marker);
     if (found) {
       ticket.issue = found;
       return;
     }
     const opened = await issues.openIssue({
-      title: input.summary,
-      body: issueBody(input.description, ticketUrl(ticket.key), marker),
+      title: ticket.summary,
+      body: issueBody(ticket.description, ticketUrl(ticket.key), ticket.marker),
       labels: [ISSUE_JOB_LABEL],
     });
     ticket.issue = opened;
     await client.remoteLink(ticket.key, opened.url, `GitHub issue #${opened.number}`);
     await client.addComment(ticket.key, `GitHub issue: ${opened.url}`);
+  }
+
+  /**
+   * Runs one ticket's link attempt on the shared issue chain, so opens for
+   * different jobs never run at the same moment. The chain itself never
+   * rejects; every caller sees its own task's result.
+   */
+  function linkOnChain(ticket: Ticket): Promise<void> {
+    const run = issueChain.then(() => linkIssue(ticket));
+    issueChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /**
+   * Links a known ticket's GitHub issue, retrying on every event of its job
+   * while the ticket still has none. At most MAX_LINK_TRIES tries per ticket
+   * in total; a failure warns once per ticket with the error's method, path
+   * and status — never a token — and never stops the event's own work.
+   */
+  async function ensureLinked(ticket: Ticket): Promise<void> {
+    if (issues === null || ticket.issue !== undefined) return;
+    const spent = linkTries.get(ticket.key) ?? 0;
+    if (spent >= MAX_LINK_TRIES) return;
+    linkTries.set(ticket.key, spent + 1);
+    try {
+      await linkOnChain(ticket);
+    } catch (error) {
+      if (!linkWarned.has(ticket.key)) {
+        linkWarned.add(ticket.key);
+        warnMessage(error instanceof Error ? error.message : String(error));
+      }
+    }
   }
 
   /**
@@ -396,9 +442,10 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
         labels: [...found.labels],
         status: found.status,
         summary: input.summary,
+        marker: label,
+        description: input.description,
       };
       tickets.set(jobId, ticket);
-      await linkIssue(ticket, label, input);
       return ticket;
     }
     // Another job's chain may have taken the night's last slot while the find ran.
@@ -417,11 +464,17 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       throw error;
     }
     if (key === "") throw new Error(`Jira did not return an issue key for job ${jobId}`);
-    const ticket: Ticket = { key, labels, status: "", summary: input.summary };
+    const ticket: Ticket = {
+      key,
+      labels,
+      status: "",
+      summary: input.summary,
+      marker: label,
+      description: input.description,
+    };
     tickets.set(jobId, ticket);
     await notifyCreated(ticket);
     await assignAgent(ticket, input.agentLabel);
-    await linkIssue(ticket, label, input);
     return ticket;
   }
 
@@ -524,11 +577,12 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
         for (const job of jobs) planned.set(job.id, job);
         const runs = jobs.map((job) =>
           enqueue(job.id, async () => {
-            await ensureTicket(job.id, {
+            const ticket = await ensureTicket(job.id, {
               summary: ticketSummary(job),
               description: ticketDescription(job, nightId),
               agentLabel: AGENT_OMEGA,
             });
+            if (ticket !== null) await ensureLinked(ticket);
           }),
         );
         await Promise.all(runs);
@@ -553,6 +607,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
           agentLabel: action.agentLabel,
         });
         if (ticket === null) return;
+        await ensureLinked(ticket);
         await moveAndRelabel(ticket, action);
       });
     },

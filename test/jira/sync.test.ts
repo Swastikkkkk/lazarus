@@ -432,10 +432,13 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
   }
 
   /** An issue tracker fake that records every call, finds nothing unless told. */
-  function fakeTracker(settings: { existing?: TrackedIssue | null; failOnOpen?: boolean } = {}) {
+  function fakeTracker(
+    settings: { existing?: TrackedIssue | null; failOnOpen?: boolean; failOpenOnce?: boolean } = {},
+  ) {
     const calls: string[] = [];
     const opened: Array<{ title: string; body: string; labels: string[] }> = [];
     let number = 0;
+    let openAttempts = 0;
     const tracker: IssueTracker = {
       findIssueByMarker: vi.fn(async (marker: string) => {
         calls.push(`findmarker ${marker}`);
@@ -443,7 +446,8 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
       }),
       openIssue: vi.fn(async (input: { title: string; body: string; labels: string[] }) => {
         calls.push(`open ${input.title}`);
-        if (settings.failOnOpen) {
+        openAttempts += 1;
+        if (settings.failOnOpen || (settings.failOpenOnce === true && openAttempts === 1)) {
           throw new Error("GitHub API POST /repos/lazarus/repo/issues failed with status 500");
         }
         opened.push(input);
@@ -618,6 +622,99 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     expect(calls).toContain(`labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`);
     // No token or webhook URL ever shows up in a warning.
     expect(warns.every((message) => !message.includes("https://"))).toBe(true);
+  });
+
+  it("retries the failed issue link on the next event, giving one issue, one link and one comment", async () => {
+    const { client, calls } = fakeClient({});
+    const tracker = fakeTracker({ failOpenOnce: true });
+    const { sync, warns } = makeWiredSync(client, {
+      issues: tracker.tracker,
+      jiraBaseUrl: JIRA_BASE,
+    });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    // The plan's own link failed once and warned with method, path and status.
+    expect(warns).toEqual(["GitHub API POST /repos/lazarus/repo/issues failed with status 500"]);
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    // The next event linked the issue: one issue, one remote link, one comment.
+    expect(tracker.opened).toHaveLength(1);
+    expect(tracker.opened[0]?.title).toBe("Make the build pass again (J01)");
+    expect(tracker.opened[0]?.body).toContain(LABEL_J01);
+    expect(calls.filter((call) => call.startsWith("remotelink"))).toEqual([
+      "remotelink LAZ-1 https://github.com/lazarus/repo/issues/1 GitHub issue #1",
+    ]);
+    expect(calls.filter((call) => call.startsWith(`comment LAZ-1 "GitHub issue:`))).toEqual([
+      `comment LAZ-1 "GitHub issue: https://github.com/lazarus/repo/issues/1"`,
+    ]);
+    // The retry found by the ticket's own marker, and the move of the event
+    // that linked the issue mirrors to the issue as usual.
+    expect(tracker.calls).toEqual([
+      `findmarker ${LABEL_J01}`,
+      "open Make the build pass again (J01)",
+      `findmarker ${LABEL_J01}`,
+      "open Make the build pass again (J01)",
+      `ghcomment #1 ${JSON.stringify("In Progress · Tirion")}`,
+    ]);
+    // The one failure warned once, with method, path and status, never a token.
+    expect(warns[0]).toContain("POST");
+    expect(warns[0]).toContain("/repos/lazarus/repo/issues");
+    expect(warns[0]).toContain("status 500");
+    expect(warns).toHaveLength(1);
+    expect(warns.every((message) => !message.includes("token"))).toBe(true);
+  });
+
+  it("stops the link tries after three failures and warns once", async () => {
+    const { client, calls } = fakeClient({});
+    const tracker = fakeTracker({ failOnOpen: true });
+    const { sync, warns } = makeWiredSync(client, {
+      issues: tracker.tracker,
+      jiraBaseUrl: JIRA_BASE,
+    });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    await sync.onEvent({ agent: "verifier", event: "tests.result", job: "J01", detail: {} });
+    // Three tries in total: the plan's own plus one retry on each later event.
+    expect(tracker.calls.filter((call) => call.startsWith("open "))).toHaveLength(3);
+    const trackerCallsAfterThree = [...tracker.calls];
+    await sync.onEvent({ agent: "gate", event: "gate.result", job: "J01", detail: {} });
+    await sync.onEvent({ agent: "merge", event: "job.merged", job: "J01", detail: { commitSha: "abc1234def5678" } });
+    // The budget is spent: later events make no further link tries.
+    expect(tracker.calls).toEqual(trackerCallsAfterThree);
+    // The ticket still moves on Jira even without its issue.
+    expect(calls).toContain("transition LAZ-1 Done");
+    // The failure warned once, with method, path and status, never a token.
+    expect(warns).toEqual(["GitHub API POST /repos/lazarus/repo/issues failed with status 500"]);
+    expect(warns.every((message) => !message.includes("token"))).toBe(true);
+  });
+
+  it("opens issues one at a time when two jobs are planned together", async () => {
+    const { client } = fakeClient({});
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const opened: string[] = [];
+    const tracker: IssueTracker = {
+      findIssueByMarker: vi.fn(async () => null),
+      openIssue: vi.fn(async (input: { title: string; body: string; labels: string[] }) => {
+        inFlight += 1;
+        if (inFlight > maxInFlight) maxInFlight = inFlight;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        opened.push(input.title);
+        return { number: opened.length, url: `https://github.com/lazarus/repo/issues/${opened.length}` };
+      }),
+      comment: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+      label: vi.fn(async () => {}),
+    };
+    const { sync } = makeWiredSync(client, { issues: tracker });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01, J02]));
+    // The two job chains ran in parallel but never opened an issue at once.
+    expect(maxInFlight).toBe(1);
+    expect(opened).toHaveLength(2);
+    expect(opened).toContain("Make the build pass again (J01)");
+    expect(opened).toContain("Upgrade an outdated package (J02)");
   });
 });
 
