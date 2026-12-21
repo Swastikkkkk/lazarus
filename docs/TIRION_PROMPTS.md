@@ -160,6 +160,7 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 134 | At most 4 tickets a night, short comments | built after one cancelled run (c90d4f8); 1438 tests |
 | 139 | The Future AGI line always says something, offline or cloud | built (15aef1d); 1443 tests |
 | 138 | Readable ticket names for logs with no plan, guessed from the job title | built (bca628d); 1452 tests |
+| 140 | Retry a GitHub issue link that failed, after KAN-18 missed its issue in the 6-hour night | built (d725444); 1455 tests; applies from the next leg or night |
 
 ## Standing rules
 
