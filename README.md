@@ -31,6 +31,19 @@ Triage, Planner and Nurse each think with a model through Omega (NVIDIA's free e
 5. The Sonar gate scans the job. On SonarQube Cloud's free plan only the main branch has a quality gate, so Lazarus scans each job as the main branch with its own version (`<run>-<job>-a<attempt>`) and reads the gate for that exact analysis. If the gate fails, it scans the untouched branch again so main's state is restored.
 6. A green gate merges. A fail goes back to the Surgeon with the reasons, at most twice, then the job is marked for a human.
 
+## Your team sees the night where it already works
+
+Lazarus doesn't ask anyone to learn a new tool. The night shows up in the ones a team already uses:
+
+| Where | What you see |
+|---|---|
+| **Jira** | Omega plans at most four jobs a night, and each becomes a ticket with a plain name, like "Upgrade tape safely" or "Get the test suite passing". The ticket is assigned to whoever holds it: Tirion while the fix is written, SonarQube at the gate, Omega when it merges, and you only if the crew gets stuck. It moves on its own through To Do, In Progress, Gate, and then Done, No safe fix or Needs a person. |
+| **GitHub** | Every ticket opens an issue on this repo that explains the job, linked both ways. Each move adds a comment, Done closes it, and Needs a person labels it. |
+| **Slack and Discord** | One short line per new ticket and per move, like `🎫 KAN-16 Upgrade tape safely (J02) → Gate · SonarQube`, and a short card in the morning. `/lazarus status`, `report`, `goodnight 6` and `wakeup` work from both. |
+| **The morning report** | An ICU-style monitor of the night, what merged, what needs you, and Future AGI checks of the report's own claims against the night's log. |
+
+You can set it up with your own accounts in about 45 minutes: [docs/SETUP.md](docs/SETUP.md).
+
 ## Run it
 
 The night runs as a GitHub Actions workflow (`.github/workflows/night.yml`), on a GitHub runner or a self-hosted one.
@@ -89,8 +102,10 @@ Night 3 cut npm audit findings on the patient from 72 to 63. Each "needs a human
 ## Tools used
 
 - Tirion (Sonar): writes the code in this repo and the fixes on the patient.
-- Omega (Future AGI): runs the agents.
+- Omega (Future AGI): runs the agents and traces every agent call.
 - SonarQube Cloud: quality gate for this repo and for every fix on the patient.
+- Future AGI evaluation SDK: checks each morning report against the night's log.
+- Jira, GitHub issues, Slack and Discord: where the team follows the night.
 
 ## License
 
