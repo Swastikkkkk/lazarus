@@ -1,0 +1,9 @@
+Put the Future AGI scores into every morning report and its chat card. src/eval/futureagi.ts exists (buildEvalCases, runLocalChecks, createFutureAgiEvaluator, summarize). Change src/cli-report.ts, create src/eval/report-section.ts, and add tests in test/eval/report-section.test.ts and the existing cli-report tests. Do not change src/jira or src/night.ts. Start writing code right away.
+
+1. In runReportCli, after the chat card is built: cases = buildEvalCases(morning.model, summary.text); local = runLocalChecks(cases); cloud = (await createFutureAgiEvaluator({ env })?.runCloud(cases)) ?? []; s = summarize of both. Never let any of this fail the report: an error becomes a stderr line "Future AGI: not scored" and the report goes on.
+2. Write the results as JSON next to the markdown report, same name with .eval.json, holding { local, cloud, summary } and no keys.
+3. Append s.text as the last line of the .txt chat card before it is written, and add it to the Discord message, so chat shows it.
+4. src/eval/report-section.ts: evalSectionHtml(summary, local, cloud) returns a small HTML section with id "futureagi", a heading "Checked by Future AGI", the summary line, and one row per check (name, metric, score or "not scored", passed or reason), all text HTML-escaped. insertEvalSection(html, section) puts it right before the closing </main> if there is one, else before </body>. cli-report reads morning.htmlPath, inserts the section and writes it back. Also append a "## Checked by Future AGI" section with the same rows to the markdown report.
+5. Tests: the section escapes text; insert goes before </main>, else </body>; a report run with no FI keys still writes the .eval.json with local results and the summary line in the .txt; a throwing evaluator gives "not scored" and exit 0.
+
+Run the new tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests.
