@@ -94,7 +94,7 @@ jobs:
       TARGET_REPO_URL: ${{ inputs.target_repo_url }}
       TARGET_BRANCH: ${{ inputs.target_branch }}
       PUSH_PATIENT: ${{ inputs.push_patient }}
-      SONAR_ORGANIZATION: swastikkkkk
+      SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION || 'swastikkkkk' }}
       SONAR_PROJECT_KEY_PATIENT: ${{ inputs.sonar_project_key }}
       TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
       TIRION_PROVIDER_PROFILE: nvidia
