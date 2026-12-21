@@ -11,6 +11,9 @@ on:
       folder:
         description: "Folder under reports/ to write it to (usually the night's last run id)"
         required: true
+      target_repo_url:
+        description: "Git URL of the patient, for its name in the report"
+        default: "https://github.com/Swastikkkkk/request.git"
 
 permissions:
   contents: write
@@ -29,6 +32,7 @@ jobs:
       - name: Write the morning report
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          TARGET_REPO_URL: ${{ inputs.target_repo_url }}
           LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/main/reports/${{ inputs.folder }}
         run: |
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
