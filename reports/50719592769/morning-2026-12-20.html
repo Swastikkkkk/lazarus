@@ -115,20 +115,20 @@ code {
 </header>
 <section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
 <p class="attribution">(written by the model)</p>
-<p><strong>Headline:</strong> 2 of 7 jobs merged, 3 need a human, 2 correctly left unchanged by protocol, 6.2 hours on shift with 1 restart.</p>
+<p><strong>Headline:</strong> Quiet night: 2 merged clean, 3 handed to a human, 2 correctly left unchanged by protocol.</p>
 <strong>Notes:</strong>
 <ul>
-<li>J02 merged after pinning uuid in package.json overrides. Reliability, security, maintainability and hotspot review gates all came back OK.</li>
-<li>J06 merged on the lib/oauth.js bug fix. All six gates passed, coverage sat exactly at the 80 threshold and duplication was zero.</li>
-<li>J01 and J03 need a human after 2 attempts each. J01 failed because npm test exited with code 1, and J03 shows 40 new failing tests in the body transport_method suites.</li>
-<li>J07 needs a human because git worktree add returned 128. The branch lazarus/job-J03 is already checked out by another worktree, so it must be released first.</li>
-<li>J04 and J05 were correctly left unchanged. Both S4790 findings in lib/helpers.js and lib/oauth.js are required by Digest Auth and OAuth 1.0 body hash, so no safe fix exists.</li>
+<li>J02 merged after pinning uuid via npm overrides. Reliability, security, maintainability all A, hotspots 100 percent reviewed.</li>
+<li>J06 merged with one SonarQube bug fixed in lib/oauth.js. Coverage held at 80, no duplication, hotspots fully reviewed.</li>
+<li>J01 needs a human: npm test exits with code 1 after 2 attempts in the surgeon stage.</li>
+<li>J03 needs a human: 40 new failing tests not in baseline, around body transport_method and form url params.</li>
+<li>J04 and J05 are no_safe_fix and were correctly left unchanged, since S4790 is required by OAuth body hash and Digest auth. J07 also needs a human after a worktree clash on lazarus/job-J03.</li>
 </ul>
 <strong>Next night:</strong>
 <ul>
-<li>Clear the stale worktree for lazarus/job-J03 so J07 can start, then re-run the surgeon pass.</li>
-<li>Pull a human onto J01 and J03. Triage the 40 new failures in the body transport_method tests before any retry.</li>
-<li>Record J04 and J05 as protocol exceptions so they are not requeued, and consider a suppression entry with justification.</li>
+<li>Clear the stale lazarus/job-J03 worktree blocking J07, then retry it.</li>
+<li>Give J01 and J03 a human pass on the test failures; baseline deltas are the blocker.</li>
+<li>Watch that 1 restart and 6.2 hours on shift stayed low through the night.</li>
 </ul></section>
 <section class="block"><h2>Vitals before and after</h2><table class="vitals">
 <thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
