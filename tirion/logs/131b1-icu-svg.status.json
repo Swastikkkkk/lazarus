@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/131b1-icu-svg.md",
+  "model": "nvidia/qwen/qwen4-35b-a3b",
+  "started": "2026-12-21T12:46:38Z",
+  "finished": "2026-12-21T13:10:45Z",
+  "exit": 0,
+  "run_id": "50802037307"
+}
