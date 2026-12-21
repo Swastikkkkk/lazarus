@@ -28,18 +28,42 @@ describe("the ICU monitor's heartbeat SVG", () => {
     expect(tracePath([beat("no_safe_fix", 0.5, "J04")])).toContain("L 494 110 L 500 98 L 506 110");
   });
 
-  it("keeps beats at the same offset 24 units apart", () => {
+  it("keeps two merged beats at the same offset 36 units apart", () => {
     const twoMerges = tracePath([beat("merged", 0.3, "J01"), beat("merged", 0.3, "J02")]);
     const xs = [...twoMerges.matchAll(/L ([-\d.]+) 25\b/g)].map((m) => Number(m[1]));
-    expect(xs).toEqual([300, 324]);
-    // A merged shape (lead 12) followed by a needs_human (lead 6): the second
-    // shape still starts 24 units after the first shape's start.
+    expect(xs).toEqual([300, 336]);
+    // A merged shape (right edge x+18) followed by a needs_human (left edge x-6):
+    // the second shape's left edge still sits 6 units after the first shape's right edge.
     const mixed = tracePath([beat("merged", 0.3, "J01"), beat("needs_human", 0.3, "J02")]);
-    expect(mixed).toContain("L 312 110 L 318 128 L 324 110");
+    expect(mixed).toContain("L 324 110 L 330 128 L 336 110");
   });
 
-  it("caps the last beat at x 990", () => {
-    expect(tracePath([beat("merged", 1, "J99")])).toContain("L 990 25");
+  it("never draws a shape backwards on night 6's beats", () => {
+    // Night 6's seven job beats, in time order, at offsets that crowd three pairs.
+    const path = tracePath([
+      beat("needs_human", 0.05, "J01"),
+      beat("merged", 0.07, "J02"),
+      beat("no_safe_fix", 0.07, "J04"),
+      beat("needs_human", 0.1, "J03"),
+      beat("needs_human", 0.1, "J07"),
+      beat("no_safe_fix", 0.17, "J05"),
+      beat("merged", 0.17, "J06"),
+    ]);
+    const xs = [...path.matchAll(/[ML] ([-\d.]+) [-\d.]+/g)].map((m) => Number(m[1]));
+    expect(xs.length).toBeGreaterThan(1);
+    expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+  });
+
+  it("keeps a beat at offset 1 inside the 1000-unit viewBox", () => {
+    // The merged shape's right edge (x+18) caps at 994, the dip's (x+6) too.
+    const merged = tracePath([beat("merged", 1, "J99")]);
+    expect(merged).toContain("L 976 25");
+    const dip = tracePath([beat("no_safe_fix", 1, "J98")]);
+    expect(dip).toContain("L 982 110 L 988 98 L 994 110");
+    for (const path of [merged, dip]) {
+      const xs = [...path.matchAll(/[ML] ([-\d.]+) [-\d.]+/g)].map((m) => Number(m[1]));
+      expect(Math.max(...xs)).toBeLessThanOrEqual(1000);
+    }
   });
 
   it("draws a handover as a dashed line and a label, never a shape", () => {

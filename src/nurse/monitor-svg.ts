@@ -16,10 +16,12 @@ import type { Beat, MonitorModel } from "./monitor.js";
 /** The trace's baseline y and the drawing's width in viewBox units. */
 const BASELINE = 110;
 const WIDTH = 1000;
-/** No beat is drawn past this x, so shapes stay inside the viewBox. */
+/** No handover line is drawn past this x, so it stays inside the viewBox. */
 const MAX_X = 990;
-/** Consecutive shapes start at least this many units apart. */
-const MIN_GAP = 24;
+/** No shape's right edge is drawn past this x, so shapes stay inside the viewBox. */
+const RIGHT_EDGE_LIMIT = 994;
+/** A shape's left edge sits at least this many units after the previous shape's right edge. */
+const MIN_EDGE_GAP = 6;
 
 /** A coordinate rounded to one decimal, without a trailing ".0". */
 function fmt(value: number): string {
@@ -28,29 +30,33 @@ function fmt(value: number): string {
 
 interface PositionedBeat {
   beat: Beat;
-  /** The beat's x in the viewBox, shifted right so shapes never overlap. */
+  /** The beat's x in the viewBox, shifted right so shapes never overlap or draw backwards. */
   x: number;
 }
 
 /**
- * Where each beat lands on the trace. Handovers sit at their offset; job
- * shapes start at least MIN_GAP units after the previous shape's start, and
- * no x passes MAX_X.
+ * Where each beat lands on the trace. Handovers sit at their offset. A job
+ * shape spans from its left edge (x - lead) to its right edge (x + trail):
+ * merged x-12 to x+18, no_safe_fix and needs_human x-6 to x+6. Each shape is
+ * moved right until its left edge is at least MIN_EDGE_GAP units after the
+ * previous shape's right edge, and x is capped so its right edge stays at or
+ * below RIGHT_EDGE_LIMIT, so the path never draws backwards.
  */
 function laidOut(beats: readonly Beat[]): PositionedBeat[] {
-  let lastStart: number | undefined;
+  let prevRight: number | undefined;
   return beats.map((beat) => {
     const raw = beat.offset * WIDTH;
     if (beat.kind === "handover") {
       return { beat, x: Math.min(raw, MAX_X) };
     }
     const lead = beat.kind === "merged" ? 12 : 6;
-    let start = raw - lead;
-    if (lastStart !== undefined && start < lastStart + MIN_GAP) {
-      start = lastStart + MIN_GAP;
+    const trail = beat.kind === "merged" ? 18 : 6;
+    let x = raw;
+    if (prevRight !== undefined && x - lead < prevRight + MIN_EDGE_GAP) {
+      x = prevRight + MIN_EDGE_GAP + lead;
     }
-    const x = Math.min(start + lead, MAX_X);
-    lastStart = x - lead;
+    x = Math.min(x, RIGHT_EDGE_LIMIT - trail);
+    prevRight = x + trail;
     return { beat, x };
   });
 }
