@@ -1,0 +1,12 @@
+All checks pass; the request forbids committing (the workflow commits), so the 8 changed files stay uncommitted for it. (`tirion/logs/available-models.txt` was already modified before I started; I did not touch `tirion/`.)
+
+**What changed** — the morning report now charts a whole night, not one log file:
+
+- `src/nurse/events.ts` — new pure helpers: `runIdOfNight` (the runId of `night.started`) and `mergeNightEvents` (concatenates files in run order, renumbered so time order and per-file tie order hold).
+- `src/nurse/morning.ts` — `writeMorningReport` reads the runId of the charted file, then reads every other `runs/*.jsonl` whose `night.started` carries the same runId and charts them together, events in time order (`readWholeNight`). No runId, or only one file → charted exactly as today. `latestRunStamp` split from a new `listRunStamps`; the private `loggedRunId` replaced by `runIdOfNight`.
+- `src/nurse/chart.ts` — model carries `logProofPaths` (all files, in order); a multi-file night ends at the last file's `night.finished`, or at its last event when no file wrote one (single-file unclosed nights stay "still on shift"). Start = first file's `night.started`, restarts/jobs/merges/needs-a-human/no-safe-fix/rounds/watches come from all files; before-vitals from the first file, after from the last file that re-measured; no re-measurement still shows "not re-measured" / "Not re-measured this night".
+- `src/nurse/markdown.ts` / `html.ts` — the proof section ("Chart source") names every log file of the night, in time order; a single file renders exactly as before.
+
+**Tests** (changed first, then whole suite): new fixture-file tests in `test/nurse/report.test.ts` (two same-runId files → one night, hours 6 spanning both legs, restarts 1, merges titled from the first file, both files named; a different-runId file kept out; single file identical to a direct `buildMorningModel` chart; multi-file unclosed closes at last event), plus pure tests in `chart.test.ts` and `coverage-branches.test.ts`. No tests skipped, no assertions weakened.
+
+**Checks**: changed tests 51/51 passed; `npm run test:coverage` exit 0 (whole suite, thresholds met); `npx tsc --noEmit` and `npm run build` clean. Coverage of touched files: events.ts 100%, morning.ts 93.93%, chart.ts 95.97%, markdown.ts 95.34%, html.ts 98.87% lines (bar for `src/nurse/**` is 85%). Nothing left undone; the one assumption I made: for a multi-file night the hours/restarts proof link and vitals log-link point at the night's first file.

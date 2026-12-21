@@ -6,8 +6,9 @@ import { CheckpointStore } from "../../src/state/checkpoint-store.js";
 import { readLessons } from "../../src/memory/lessons.js";
 import { latestRunStamp, reportDate, writeMorningReport } from "../../src/nurse/morning.js";
 import { runReportCli } from "../../src/cli-report.js";
+import { buildMorningModel } from "../../src/nurse/chart.js";
 import { parseNightEvents } from "../../src/nurse/events.js";
-import { line, NIGHT_START, nightJsonl, nurseEnv, sessionStoreJson } from "./fixtures.js";
+import { AFTER_VITALS, BEFORE_VITALS, line, NIGHT_START, nightJsonl, nurseEnv, sessionStoreJson } from "./fixtures.js";
 import { toRelativeLink } from "../../src/nurse/markdown.js";
 
 let tmpDir: string;
@@ -402,5 +403,157 @@ describe("report content rules", () => {
     expect(chartSourceLine).not.toMatch(/^\s*-\s*Chart source:\s*[A-Za-z]:\\/);
     // Should contain just the filename (or a relative link with the filename)
     expect(chartSourceLine).toContain("2026-12-19T21-04-11Z.jsonl");
+  });
+});
+
+describe("a night over several log files", () => {
+  const RUN_ID = "night-6";
+
+  /** Leg 1: opens, measures, merges J01 and J02 with titles, never closes. */
+  function legOneJsonl(): string {
+    return [
+      line("2026-12-20T20:00:00.000Z", "night", "night.started", { detail: { runId: RUN_ID } }),
+      line("2026-12-20T20:00:05.000Z", "triage", "triage.vitals", { job: "triage", detail: BEFORE_VITALS }),
+      line("2026-12-20T20:01:00.000Z", "night", "job.started", { job: "J01", detail: { title: "Fix the 34 failing tests", branch: "lazarus/job-J01" } }),
+      line("2026-12-20T20:02:00.000Z", "merge", "job.merged", { job: "J01", detail: { jobId: "J01", commitSha: "1111111111111111111111111111111111111111", status: "merged", passed: true, pushed: true } }),
+      line("2026-12-20T20:03:00.000Z", "night", "job.started", { job: "J02", detail: { title: "Update tough-cookie", branch: "lazarus/job-J02" } }),
+      line("2026-12-20T20:04:00.000Z", "merge", "job.merged", { job: "J02", detail: { jobId: "J02", commitSha: "2222222222222222222222222222222222222222", status: "merged", passed: true, pushed: true } }),
+    ].join("\n") + "\n";
+  }
+
+  /** Leg 2: resumes, re-measures, closes the night. */
+  function legTwoJsonl(): string {
+    return [
+      line("2026-12-21T01:30:00.000Z", "night", "night.started", { detail: { runId: RUN_ID } }),
+      line("2026-12-21T01:30:01.000Z", "night", "night.resumed", { detail: { message: "resumed at job 3 of 6, 60 steps skipped", job: 3, totalJobs: 6, stepsSkipped: 60 } }),
+      line("2026-12-21T01:30:05.000Z", "triage", "triage.vitals", { job: "triage", detail: AFTER_VITALS }),
+      line("2026-12-21T02:00:00.000Z", "night", "night.finished", { detail: { reason: "NIGHT_MAX_HOURS", jobsAttempted: 6, jobsMerged: 2, jobsNeedsHuman: 0, jobsSkipped: 0 } }),
+    ].join("\n") + "\n";
+  }
+
+  async function seedLegNight(): Promise<string> {
+    const runsDir = path.join(tmpDir, "runs");
+    await fs.mkdir(runsDir, { recursive: true });
+    await fs.writeFile(path.join(runsDir, "2026-12-20T20-00-00Z.jsonl"), legOneJsonl(), "utf8");
+    await fs.writeFile(path.join(runsDir, "2026-12-21T01-30-00Z.jsonl"), legTwoJsonl(), "utf8");
+    return runsDir;
+  }
+
+  it("charts both legs as one night: hours span both, restarts counted once, merges titled, both files named", async () => {
+    const runsDir = await seedLegNight();
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    const model = result.model;
+    // The night starts in the first file and ends with the last file's night.finished.
+    expect(model.admittedAt).toBe("2026-12-20T20:00:00.000Z");
+    expect(model.dischargedAt).toBe("2026-12-21T02:00:00.000Z");
+    expect(model.hoursOnShift).toBe(6);
+    // Restarts count the night.resumed events across the files.
+    expect(model.restarts).toBe(1);
+    // Merges come from every file, with their titles from the first file's job.started.
+    expect(model.treatments.map((treatment) => [treatment.jobId, treatment.title])).toEqual([
+      ["J01", "Fix the 34 failing tests"],
+      ["J02", "Update tough-cookie"],
+    ]);
+    // Before vitals from the first file, after from the last file that re-measured.
+    const coverage = model.vitalsRows.find((row) => row.label === "Line coverage");
+    expect(coverage?.before).toBe("12%");
+    expect(coverage?.after).toBe("91%");
+    // The report is named after the night's start, leg 1's.
+    expect(result.date).toBe("2026-12-20");
+    // The proof section names every log file of the night, in time order.
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    expect(report).toContain("- Chart source: 2026-12-20T20-00-00Z.jsonl, 2026-12-21T01-30-00Z.jsonl");
+    const html = await fs.readFile(result.htmlPath, "utf8");
+    expect(html).toContain("2026-12-20T20-00-00Z.jsonl");
+    expect(html).toContain("2026-12-21T01-30-00Z.jsonl");
+  });
+
+  it("charts the night from either leg's stamp and keeps another runId's file out", async () => {
+    const runsDir = await seedLegNight();
+    await fs.writeFile(
+      path.join(runsDir, "2026-12-20T19-00-00Z.jsonl"),
+      [
+        line("2026-12-20T19:00:00.000Z", "night", "night.started", { detail: { runId: "night-5" } }),
+        line("2026-12-20T19:05:00.000Z", "night", "job.started", { job: "J99", detail: { title: "Another night's job" } }),
+        line("2026-12-20T19:06:00.000Z", "merge", "job.merged", { job: "J99", detail: { commitSha: "3333333333333333333333333333333333333333" } }),
+        line("2026-12-20T19:07:00.000Z", "night", "night.finished", { detail: { reason: "NIGHT_MAX_HOURS" } }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    // Charting the second leg's stamp still charts the whole night.
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+      runStamp: "2026-12-21T01-30-00Z",
+    });
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    expect(result.model.admittedAt).toBe("2026-12-20T20:00:00.000Z");
+    expect(result.model.hoursOnShift).toBe(6);
+    expect(result.model.restarts).toBe(1);
+    expect(result.model.treatments.map((treatment) => treatment.jobId)).toEqual(["J01", "J02"]);
+    // The other night's file is not mixed in.
+    expect(report).not.toContain("J99");
+    expect(report).not.toContain("2026-12-20T19-00-00Z.jsonl");
+    expect(report).toContain("- Chart source: 2026-12-20T20-00-00Z.jsonl, 2026-12-21T01-30-00Z.jsonl");
+  });
+
+  it("charts a single file exactly as today", async () => {
+    const runsDir = path.join(tmpDir, "runs");
+    await fs.mkdir(runsDir, { recursive: true });
+    await fs.writeFile(path.join(runsDir, "2026-12-20T20-00-00Z.jsonl"), legOneJsonl(), "utf8");
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    const jsonlPath = path.join(runsDir, "2026-12-20T20-00-00Z.jsonl");
+    const direct = buildMorningModel({
+      events: parseNightEvents(legOneJsonl()),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: nurseEnv(),
+      jsonlPath,
+      runStamp: "2026-12-20T20-00-00Z",
+    });
+    expect(result.model.hoursOnShift).toBe(direct.hoursOnShift);
+    expect(result.model.restarts).toBe(direct.restarts);
+    expect(result.model.treatments).toEqual(direct.treatments);
+    expect(result.model.vitalsRows).toEqual(direct.vitalsRows);
+    expect(result.model.timeline).toBe(direct.timeline);
+    expect(result.model.logProofPaths).toEqual([jsonlPath]);
+    // No sibling file: the single-file report names only its own log.
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    expect(report).toContain("- Chart source: 2026-12-20T20-00-00Z.jsonl");
+    expect(report).not.toContain("2026-12-21T01-30-00Z.jsonl");
+  });
+
+  it("closes a multi-file night at its last event when no file wrote night.finished", async () => {
+    const runsDir = path.join(tmpDir, "runs");
+    await fs.mkdir(runsDir, { recursive: true });
+    await fs.writeFile(
+      path.join(runsDir, "2026-12-20T20-00-00Z.jsonl"),
+      `${line("2026-12-20T20:00:00.000Z", "night", "night.started", { detail: { runId: RUN_ID } })}\n`,
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(runsDir, "2026-12-21T01-30-00Z.jsonl"),
+      [
+        line("2026-12-21T01:30:00.000Z", "night", "night.started", { detail: { runId: RUN_ID } }),
+        line("2026-12-21T01:35:00.000Z", "night", "night.watch", { detail: { round: 2 } }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    expect(result.model.dischargedAt).toBe("2026-12-21T01:35:00.000Z");
+    expect(result.model.hoursOnShift).toBe(5.6);
   });
 });

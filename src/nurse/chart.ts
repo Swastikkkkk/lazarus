@@ -66,6 +66,8 @@ export interface MorningModel {
   restarts: number;
   /** Local proof path every count taken from the log links to. */
   logProofPath: string | null;
+  /** Every log file of the night, in the order the files ran; more than one when the night ran in several legs. */
+  logProofPaths?: string[];
   vitalsRows: VitalsRow[];
   timeline: string;
   treatments: TreatmentEntry[];
@@ -117,6 +119,8 @@ export interface ChartInput {
   env: NodeJS.ProcessEnv;
   /** Path of the JSONL log, for the "local file path" proof links. */
   jsonlPath: string | null;
+  /** Every log file of the night, in the order the files ran. Defaults to the one jsonlPath. */
+  logProofPaths?: readonly string[];
   runStamp: string | null;
   /** SonarQube base URL override, for tests only. */
   sonarBaseUrl?: string;
@@ -127,8 +131,17 @@ export function buildMorningModel(input: ChartInput): MorningModel {
   const ordered = eventsInOrder(input.events);
   const finish = nightFinish(ordered);
   const admittedAt = nightStartedAt(ordered, input.runStamp ?? undefined) ?? null;
-  // An unclosed log is a crash in itself: no night.finished, no discharge.
-  const dischargedAt = finish === undefined ? null : finish.ts;
+  const logProofPaths = resolveLogProofPaths(input);
+  // An unclosed log is a crash in itself: no night.finished, no discharge. A
+  // night that ran over several log files still ends at its last logged event
+  // when no file wrote night.finished, so the hours cover the whole night.
+  const lastEvent = ordered[ordered.length - 1];
+  const dischargedAt =
+    finish !== undefined
+      ? finish.ts
+      : logProofPaths.length > 1 && lastEvent !== undefined
+        ? lastEvent.ts
+        : null;
 
   const projectKey = input.env.SONAR_PROJECT_KEY_PATIENT?.trim() ?? "";
   const projectUrl = sonarDashboardUrl(projectKey, undefined, input.sonarBaseUrl);
@@ -176,6 +189,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     hoursOnShift: hoursBetween(admittedAt, dischargedAt),
     restarts: countRestarts(ordered),
     logProofPath: input.jsonlPath,
+    logProofPaths,
     vitalsRows,
     timeline: renderTimelineText(ordered),
     treatments,
@@ -193,6 +207,14 @@ export function buildMorningModel(input: ChartInput): MorningModel {
 /** The patient's name, from TARGET_REPO_URL — never hardcoded. */
 export function patientName(env: NodeJS.ProcessEnv): string {
   return repoNameFromUrl(env.TARGET_REPO_URL ?? "");
+}
+
+/** The night's log files: the given list when there is one, else the single jsonlPath. */
+function resolveLogProofPaths(input: ChartInput): string[] {
+  if (input.logProofPaths !== undefined) {
+    return [...input.logProofPaths];
+  }
+  return input.jsonlPath === null ? [] : [input.jsonlPath];
 }
 
 export interface VitalsPair {

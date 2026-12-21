@@ -12,9 +12,12 @@ import {
   detailNumber,
   detailString,
   detailStringArray,
+  eventsInOrder,
   hoursBetween,
+  mergeNightEvents,
   nightStartedAt,
   parseNightEvents,
+  runIdOfNight,
   utcDateFromStamp,
 } from "../../src/nurse/events.js";
 import type { NightEvent } from "../../src/nurse/events.js";
@@ -226,5 +229,47 @@ describe("vitals field tolerances", () => {
     });
     expect(malformed).toMatchObject({ buildOk: null, testsPassed: null, auditTotal: 3, outdatedCount: null });
     expect(toVitalsSnapshot({ audit: {} })).toMatchObject({ auditTotal: 0 });
+  });
+});
+
+describe("reading one night across its files", () => {
+  it("reads the shared run id from night.started's detail and nothing else", () => {
+    const night = parseNightEvents(
+      [
+        line("2026-12-20T20:00:00.000Z", "night", "night.started", { detail: { runId: "night-6" } }),
+        line("2026-12-20T20:01:00.000Z", "night", "night.resumed", { detail: {} }),
+      ].join("\n"),
+    );
+    expect(runIdOfNight(night)).toBe("night-6");
+    expect(runIdOfNight(parseNightEvents(line("2026-12-20T20:00:00.000Z", "night", "night.started", {})))).toBeUndefined();
+    expect(runIdOfNight([])).toBeUndefined();
+    expect(
+      runIdOfNight(parseNightEvents(line("2026-12-20T20:00:00.000Z", "night", "job.merged", { detail: { runId: "night-x" } }))),
+    ).toBeUndefined();
+  });
+
+  it("merges the files' events in time order, keeping each file's order inside equal timestamps", () => {
+    const first = parseNightEvents(
+      [
+        line("2026-12-20T20:00:00.000Z", "night", "night.started", { detail: { runId: "night-6" } }),
+        line("2026-12-20T20:01:00.000Z", "night", "job.merged", { job: "J01" }),
+      ].join("\n"),
+    );
+    const second = parseNightEvents(
+      [
+        line("2026-12-21T01:30:00.000Z", "night", "night.started", { detail: { runId: "night-6" } }),
+        line("2026-12-21T01:30:00.000Z", "night", "night.resumed", { detail: {} }),
+      ].join("\n"),
+    );
+    const merged = mergeNightEvents([first, second]);
+    expect(merged).toHaveLength(4);
+    expect(eventsInOrder(merged).map((event) => event.event)).toEqual([
+      "night.started",
+      "job.merged",
+      "night.started",
+      "night.resumed",
+    ]);
+    // Equal timestamps keep the file order: the resumed line stays after the second file's started line.
+    expect(merged[2]?.index).toBeLessThan(merged[3]?.index);
   });
 });

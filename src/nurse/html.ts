@@ -66,13 +66,11 @@ function renderHeader(model: MorningModel): string {
     ["Restarts survived", restarts],
     ["Planner", `trace ${escapeHtml(model.planner.traceId ?? "none")}, path ${escapeHtml(model.planner.path ?? "unknown")}`],
   ];
-  if (model.logProofPath !== null) {
-    const relative = toRelativeLink(model.logProofPath);
-    const fileName = model.logProofPath.split(/[\\/]/).pop() ?? model.logProofPath;
-    const sourceHtml = relative !== null
-      ? `<a href="${escapeAttribute(relative)}">${escapeHtml(fileName)}</a>`
-      : escapeHtml(fileName);
-    rows.push(["Chart source", sourceHtml]);
+  if (model.logProofPaths !== undefined && model.logProofPaths.length > 1) {
+    // A night that ran in several legs: name every one of its log files, in time order.
+    rows.push(["Chart source", model.logProofPaths.map(logSourceHtml).join(", ")]);
+  } else if (model.logProofPath !== null) {
+    rows.push(["Chart source", logSourceHtml(model.logProofPath)]);
   }
   const detail = rows
     .map(([label, value]) => `<div class="fact"><dt>${escapeHtml(label)}</dt><dd>${value}</dd></div>`)
@@ -236,6 +234,15 @@ function renderSection(title: string, body: string): string {
 }
 
 
+
+/** One log file's proof HTML: its file name, as a link when the report can reach it. */
+function logSourceHtml(filePath: string): string {
+  const relative = toRelativeLink(filePath);
+  const fileName = filePath.split(/[\\/]/).pop() ?? filePath;
+  return relative !== null
+    ? `<a href="${escapeAttribute(relative)}">${escapeHtml(fileName)}</a>`
+    : escapeHtml(fileName);
+}
 
 /** The value as a link when a proof exists, otherwise as plain text. */
 function linked(value: string | number, proofUrl: string | null): string {

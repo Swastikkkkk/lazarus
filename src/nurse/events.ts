@@ -77,6 +77,33 @@ export function nightStart(events: readonly NightEvent[]): NightEvent | undefine
   return events.find((event) => event.event === "night.started");
 }
 
+/**
+ * The run id the night's files share: the runId of the night.started event's
+ * detail. Undefined when the log names no run, so the nurse charts that file
+ * on its own, as a single-file night.
+ */
+export function runIdOfNight(events: readonly NightEvent[]): string | undefined {
+  const detail = nightStart(events)?.detail;
+  return typeof detail === "object" && detail !== null && typeof (detail as { runId?: unknown }).runId === "string"
+    ? (detail as { runId: string }).runId
+    : undefined;
+}
+
+/**
+ * Merges the event lists of one night's log files, given in the order the
+ * files ran, into one list. Events are renumbered so eventsInOrder sorts the
+ * whole night by time, keeping each file's own order inside equal timestamps.
+ */
+export function mergeNightEvents(files: readonly (readonly NightEvent[])[]): NightEvent[] {
+  const merged: NightEvent[] = [];
+  for (const events of files) {
+    for (const event of events) {
+      merged.push({ ...event, index: merged.length });
+    }
+  }
+  return merged;
+}
+
 /** The night.finished event, or undefined when the night never closed cleanly. */
 export function nightFinish(events: readonly NightEvent[]): NightEvent | undefined {
   return [...events].reverse().find((event) => event.event === "night.finished");

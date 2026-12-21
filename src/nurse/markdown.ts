@@ -77,11 +77,11 @@ function renderShiftSection(model: MorningModel): string {
   lines.push(
     `- Planner: trace ${model.planner.traceId ?? "none"}, path ${model.planner.path ?? "unknown"}`,
   );
-  if (model.logProofPath !== null) {
-    const relative = toRelativeLink(model.logProofPath);
-    const fileName = path.basename(model.logProofPath);
-    const sourceText = relative !== null ? `[${fileName}](${relative})` : fileName;
-    lines.push(`- Chart source: ${sourceText}`);
+  if (model.logProofPaths !== undefined && model.logProofPaths.length > 1) {
+    // A night that ran in several legs: name every one of its log files, in time order.
+    lines.push(`- Chart source: ${model.logProofPaths.map(logSourceText).join(", ")}`);
+  } else if (model.logProofPath !== null) {
+    lines.push(`- Chart source: ${logSourceText(model.logProofPath)}`);
   }
   return lines.join("\n");
 }
@@ -257,6 +257,13 @@ export function toRelativeLink(filePath: string | null): string | null {
   }
   // Relative paths get the ../../ prefix
   return `../../${filePath}`;
+}
+
+/** One log file's proof text: its file name, as a link when the report can reach it. */
+function logSourceText(filePath: string): string {
+  const relative = toRelativeLink(filePath);
+  const fileName = path.basename(filePath);
+  return relative !== null ? `[${fileName}](${relative})` : fileName;
 }
 
 function linkTarget(path: string | null): string {

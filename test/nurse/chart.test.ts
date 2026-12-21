@@ -137,3 +137,85 @@ describe("jobNoSafeFixEntries", () => {
     expect(model.complications).toEqual([]);
   });
 });
+
+describe("buildMorningModel over a night's several log files", () => {
+  const FIRST = "runs/2026-12-20T20-00-00Z.jsonl";
+  const SECOND = "runs/2026-12-21T01-30-00Z.jsonl";
+
+  it("keeps the one jsonlPath as the only proof file when no list is given", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(line("2026-12-20T20:00:00.000Z", "night", "night.started", { detail: { runId: "night-1" } })),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: FIRST,
+      runStamp: null,
+    });
+    expect(model.logProofPaths).toEqual([FIRST]);
+  });
+
+  it("closes at the last night.finished across the files, counting restarts across them", () => {
+    const events = parseNightEvents(
+      [
+        line("2026-12-20T20:00:00.000Z", "night", "night.started", { detail: { runId: "night-1" } }),
+        line("2026-12-21T01:30:00.000Z", "night", "night.started", { detail: { runId: "night-1" } }),
+        line("2026-12-21T01:30:01.000Z", "night", "night.resumed", { detail: { message: "resumed" } }),
+        line("2026-12-21T02:00:00.000Z", "night", "night.finished", { detail: { reason: "NIGHT_MAX_HOURS" } }),
+      ].join("\n"),
+    );
+    const model = buildMorningModel({
+      events,
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: FIRST,
+      logProofPaths: [FIRST, SECOND],
+      runStamp: null,
+    });
+    expect(model.logProofPaths).toEqual([FIRST, SECOND]);
+    expect(model.admittedAt).toBe("2026-12-20T20:00:00.000Z");
+    expect(model.dischargedAt).toBe("2026-12-21T02:00:00.000Z");
+    expect(model.hoursOnShift).toBe(6);
+    expect(model.restarts).toBe(1);
+  });
+
+  it("closes at the last event when no file of a multi-file night wrote night.finished", () => {
+    const events = parseNightEvents(
+      [
+        line("2026-12-20T20:00:00.000Z", "night", "night.started", { detail: { runId: "night-1" } }),
+        line("2026-12-21T01:35:00.000Z", "night", "night.watch", { detail: {} }),
+      ].join("\n"),
+    );
+    const model = buildMorningModel({
+      events,
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: FIRST,
+      logProofPaths: [FIRST, SECOND],
+      runStamp: null,
+    });
+    expect(model.dischargedAt).toBe("2026-12-21T01:35:00.000Z");
+    expect(model.hoursOnShift).toBe(5.6);
+  });
+
+  it("leaves a single-file night without night.finished still on shift, as today", () => {
+    const events = parseNightEvents(
+      [
+        line("2026-12-20T20:00:00.000Z", "night", "night.started", { detail: { runId: "night-1" } }),
+        line("2026-12-20T20:05:00.000Z", "night", "night.watch", { detail: {} }),
+      ].join("\n"),
+    );
+    const model = buildMorningModel({
+      events,
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: FIRST,
+      runStamp: null,
+    });
+    expect(model.logProofPaths).toEqual([FIRST]);
+    expect(model.dischargedAt).toBeNull();
+    expect(model.hoursOnShift).toBeNull();
+  });
+});

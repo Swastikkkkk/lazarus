@@ -3,7 +3,9 @@
  * report.
  *
  * Inputs, all from the night's run directory:
- * - runs/<run-start>.jsonl — the event log,
+ * - runs/<run-start>.jsonl — the event log. A night that ran in more than one
+ *   leg also includes every other runs/*.jsonl whose night.started carries the
+ *   same runId; those files are charted together as one night, in time order.
  * - runs/state/night.json — the checkpoint state,
  * - runs/state/tirion-sessions.json — which Tirion session did each job,
  * - runs/<run-start>/ — the Tirion answer files (their paths are cited).
@@ -16,7 +18,7 @@ import path from "node:path";
 import { CheckpointStore, type CheckpointRecord } from "../state/checkpoint-store.js";
 import { recordLessons, type Lesson, type LessonStage } from "../memory/lessons.js";
 import { buildMorningModel, type MorningModel } from "./chart.js";
-import { detailString, detailStringArray, nightStart, parseNightEvents, type NightEvent } from "./events.js";
+import { detailString, detailStringArray, mergeNightEvents, nightStart, parseNightEvents, runIdOfNight, type NightEvent } from "./events.js";
 import { renderChartHtml } from "./html.js";
 import { renderMorningMarkdown } from "./markdown.js";
 import { sessionIdsByJob } from "./sessions.js";
@@ -66,7 +68,13 @@ export async function writeMorningReport(options: MorningOptions = {}): Promise<
   }
   const jsonlPath = path.join(runsDir, `${runStamp}.jsonl`);
 
-  const events = parseNightEvents(await fs.readFile(jsonlPath, "utf8"));
+  const night = await readWholeNight(
+    runsDir,
+    runStamp,
+    jsonlPath,
+    parseNightEvents(await fs.readFile(jsonlPath, "utf8")),
+  );
+  const events = night.events;
   const checkpointRecords = await readCheckpointRecords(runsDir, events);
   const sessionIds = await readSessionIds(runsDir);
 
@@ -76,7 +84,8 @@ export async function writeMorningReport(options: MorningOptions = {}): Promise<
     checkpointRecords,
     sessionIds,
     env,
-    jsonlPath,
+    jsonlPath: night.files.at(0) ?? null,
+    logProofPaths: night.files,
     runStamp,
     ...(options.sonarBaseUrl === undefined ? {} : { sonarBaseUrl: options.sonarBaseUrl }),
   });
@@ -96,7 +105,7 @@ export async function writeMorningReport(options: MorningOptions = {}): Promise<
   await fs.writeFile(htmlPath, renderChartHtml(model, nurseResult.note, nurseResult.path, nurseResult.reason), "utf8");
   const lessonsRecorded = await recordNightLessons(
     events,
-    loggedRunId(events) ?? `night-${date}`,
+    runIdOfNight(events) ?? `night-${date}`,
     lessonsStateDir(env, runsDir),
   );
   return {
@@ -120,21 +129,82 @@ export function reportDate(events: ReturnType<typeof parseNightEvents>, runStamp
   return fromEvents ?? utcDateFromStamp(runStamp) ?? "unknown-date";
 }
 
-/** The newest run's stamp: runs/<YYYY-MM-DDTHH-MM-SSZ>.jsonl sorts by name. */
-export async function latestRunStamp(runsDir: string): Promise<string | undefined> {
-  const stamps: string[] = [];
+/** Every run stamp in runsDir, oldest first: runs/<YYYY-MM-DDTHH-MM-SSZ>.jsonl sorts by name. */
+export async function listRunStamps(runsDir: string): Promise<string[]> {
   let entries: string[];
   try {
     entries = await fs.readdir(runsDir);
   } catch {
-    return undefined;
+    return [];
   }
+  const stamps: string[] = [];
   for (const entry of entries) {
     if (/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.jsonl$/.test(entry)) {
       stamps.push(entry.slice(0, -".jsonl".length));
     }
   }
-  return stamps.sort((a, b) => a.localeCompare(b)).at(-1);
+  return stamps.sort((a, b) => a.localeCompare(b));
+}
+
+/** The newest run's stamp: runs/<YYYY-MM-DDTHH-MM-SSZ>.jsonl sorts by name. */
+export async function latestRunStamp(runsDir: string): Promise<string | undefined> {
+  return (await listRunStamps(runsDir)).at(-1);
+}
+
+/** One whole night: the events of every log file the night wrote, merged. */
+interface NightLog {
+  /** All the night's events in time order, from every file the night ran in. */
+  events: NightEvent[];
+  /** The night's log file paths, in the order the files ran. */
+  files: string[];
+}
+
+/**
+ * Reads one whole night: the charted file plus every other runs/*.jsonl whose
+ * night.started carries the same runId, merged into one event stream in time
+ * order. A log that names no runId, or the only file of its night, is charted
+ * on its own, exactly as a single-file night.
+ */
+async function readWholeNight(
+  runsDir: string,
+  runStamp: string,
+  chartedPath: string,
+  chartedEvents: NightEvent[],
+): Promise<NightLog> {
+  const runId = runIdOfNight(chartedEvents);
+  if (runId === undefined) {
+    return { events: chartedEvents, files: [chartedPath] };
+  }
+  const files: { stamp: string; path: string; events: NightEvent[] }[] = [];
+  for (const stamp of await listRunStamps(runsDir)) {
+    const filePath = path.join(runsDir, `${stamp}.jsonl`);
+    const events = filePath === chartedPath ? chartedEvents : await readNightEvents(filePath);
+    if (events !== undefined && runIdOfNight(events) === runId) {
+      files.push({ stamp, path: filePath, events });
+    }
+  }
+  // The charted file is part of the night by definition, even when the
+  // directory scan somehow missed it.
+  if (!files.some((file) => file.path === chartedPath)) {
+    files.push({ stamp: runStamp, path: chartedPath, events: chartedEvents });
+  }
+  files.sort((left, right) => left.stamp.localeCompare(right.stamp));
+  if (files.length === 1) {
+    return { events: files[0].events, files: [files[0].path] };
+  }
+  return {
+    events: mergeNightEvents(files.map((file) => file.events)),
+    files: files.map((file) => file.path),
+  };
+}
+
+/** One log file's events, or undefined when the file cannot be read. */
+async function readNightEvents(filePath: string): Promise<NightEvent[] | undefined> {
+  try {
+    return parseNightEvents(await fs.readFile(filePath, "utf8"));
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -148,7 +218,7 @@ async function readCheckpointRecords(
   events: ReturnType<typeof parseNightEvents>,
 ): Promise<CheckpointRecord[]> {
   const started = nightStart(events);
-  const runId = loggedRunId(events) ?? `night-${(started?.ts ?? new Date().toISOString()).slice(0, 10)}`;
+  const runId = runIdOfNight(events) ?? `night-${(started?.ts ?? new Date().toISOString()).slice(0, 10)}`;
   try {
     const store = await CheckpointStore.open({
       statePath: path.join(runsDir, "state", "night.json"),
@@ -169,14 +239,6 @@ async function readSessionIds(runsDir: string): Promise<Map<string, string>> {
   } catch {
     return new Map();
   }
-}
-
-/** The run id from the night.started event's detail, when it names one. */
-function loggedRunId(events: readonly NightEvent[]): string | undefined {
-  const detail = nightStart(events)?.detail;
-  return typeof detail === "object" && detail !== null && typeof (detail as { runId?: unknown }).runId === "string"
-    ? (detail as { runId: string }).runId
-    : undefined;
 }
 
 /** Where lessons live: LAZARUS_STATE_DIR when set, else the night's own state directory. */
