@@ -64,6 +64,15 @@ export function nextJobIds(existingIds: readonly string[], count: number): strin
   return ids;
 }
 
+/**
+ * The branch name the planner gives a job with this id: "lazarus/job-<id>".
+ * The planner builds the name from the id, so a renumbered job takes the
+ * same branch its new id would have been planned under.
+ */
+export function jobBranch(id: string): string {
+  return `lazarus/job-${id}`;
+}
+
 /** What a round's jobs ended up as, counted for the round's finished event. */
 export interface RoundOutcome {
   merged: number;
@@ -110,9 +119,62 @@ export interface FixRoundsResult {
   rounds: number;
 }
 
-/** Gives each job the id at its position, keeping every other field. */
+/** Escapes regex metacharacters so an id matches as plain text. */
+function escapeIdForPattern(id: string): string {
+  return id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * A global pattern matching any of the given ids as a whole token, longest
+ * id first so a longer id is never cut short by a shorter one.
+ */
+function idTokenPattern(ids: readonly string[]): RegExp {
+  const longestFirst = [...ids].sort((a, b) => b.length - a.length);
+  return new RegExp(`\\b(${longestFirst.map(escapeIdForPattern).join("|")})\\b`, "g");
+}
+
+/**
+ * Replaces every whole-token reference to a renamed id inside a value:
+ * strings map through the rename table, arrays and plain objects are walked
+ * as they are, everything else passes through unchanged. The pass reads the
+ * original values, so a rename never chains into another rename.
+ */
+function renameReferences(value: unknown, renamed: ReadonlyMap<string, string>, pattern: RegExp): unknown {
+  if (typeof value === "string") {
+    return value.replace(pattern, (token) => renamed.get(token) ?? token);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => renameReferences(item, renamed, pattern));
+  }
+  if (value !== null && typeof value === "object") {
+    const walked: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      walked[key] = renameReferences(item, renamed, pattern);
+    }
+    return walked;
+  }
+  return value;
+}
+
+/**
+ * Gives each job the id at its position: its branch becomes the planner's
+ * branch name for that id, and every reference to the planner's original id
+ * (a dependsOn entry, the prompt text, any other field) is renamed to the
+ * new id in the same pass. Nothing a renumbered job carries may still name
+ * the id it was planned under.
+ */
 function assignJobIds(jobs: readonly Job[], ids: readonly string[]): Job[] {
-  return jobs.map((job, index) => ({ ...job, id: ids[index] }));
+  const renamed = new Map<string, string>();
+  jobs.forEach((job, index) => {
+    if (job.id !== ids[index]) {
+      renamed.set(job.id, ids[index]);
+    }
+  });
+  const pattern = renamed.size === 0 ? undefined : idTokenPattern([...renamed.keys()]);
+  return jobs.map((job, index) => {
+    const renumbered = pattern === undefined ? job : (renameReferences(job, renamed, pattern) as Job);
+    return { ...renumbered, id: ids[index], branch: jobBranch(ids[index]) };
+  });
 }
 
 /**

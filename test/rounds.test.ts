@@ -3,6 +3,7 @@ import {
   DEFAULT_WATCH_MINUTES,
   ROUNDS_JOB_ID,
   dropAlreadyTried,
+  jobBranch,
   nextJobIds,
   normalizeDoneCondition,
   readWatchMinutes,
@@ -28,6 +29,11 @@ function makeJob(id: string, doneCondition = "npm run build exits 0"): Job {
     branch: `lazarus/job-${id}`,
     tirionPrompt: `Prompt for ${id}`,
   };
+}
+
+/** A job that also carries dependency ids, for the renumbering remap. */
+interface JobWithDependsOn extends Job {
+  dependsOn?: string[];
 }
 
 function vitalsFixture(): PatientVitals {
@@ -124,6 +130,14 @@ describe("nextJobIds", () => {
   });
 });
 
+describe("jobBranch", () => {
+  it("names the branch the planner gives a job with that id", () => {
+    expect(jobBranch("J03")).toBe("lazarus/job-J03");
+    expect(jobBranch("J07")).toBe("lazarus/job-J07");
+    expect(jobBranch("J100")).toBe("lazarus/job-J100");
+  });
+});
+
 describe("roundPlanCheckpoint helpers", () => {
   it("names the step round-<n> under the rounds jobId", () => {
     expect(ROUNDS_JOB_ID).toBe("rounds");
@@ -158,15 +172,132 @@ describe("runFixRounds", () => {
     expect(result).toEqual({ rounds: 1 });
     expect(mocks.triage).toHaveBeenCalledTimes(1);
     expect(mocks.plan).toHaveBeenCalledTimes(1);
-    // Renumbering gives each job the next free id and keeps every other field.
+    // Renumbering gives each job the next free id, the planner's branch for
+    // that id, and renames every reference to the planned id.
     expect(mocks.saveRound).toHaveBeenCalledWith(1, [
-      { ...makeJob("J01", "npm test exits 0"), id: "J15" },
-      { ...makeJob("J03", "npm audit reports no advisories"), id: "J16" },
+      {
+        ...makeJob("J01", "npm test exits 0"),
+        id: "J15",
+        title: "Fix J15",
+        branch: "lazarus/job-J15",
+        tirionPrompt: "Prompt for J15",
+      },
+      {
+        ...makeJob("J03", "npm audit reports no advisories"),
+        id: "J16",
+        title: "Fix J16",
+        branch: "lazarus/job-J16",
+        tirionPrompt: "Prompt for J16",
+      },
     ]);
     expect(mocks.runJob.mock.calls.map(([job]) => job.id)).toEqual(["J15", "J16"]);
     expect(mocks.secondPass).toHaveBeenCalledTimes(1);
     expect(mocks.log).toHaveBeenCalledWith("night.round.started", { round: 1, jobs: ["J15", "J16"] });
     expect(mocks.log).toHaveBeenCalledWith("night.round.finished", { round: 1, merged: 1, needsHuman: 1, noSafeFix: 0 });
+  });
+
+  it("gives a renumbered job the planner's branch for its new id", async () => {
+    const { deps, mocks } = makeDeps();
+    let room = true;
+    mocks.hasRoomForTry.mockImplementation(() => room);
+    // The night already used J01 to J06, so the planned J03 becomes J07 and
+    // must run on the branch the planner gives J07, not the one it came with.
+    mocks.plan.mockResolvedValue({ jobs: [makeJob("J03")] });
+    mocks.existingIds.mockReturnValue(["J01", "J02", "J03", "J04", "J05", "J06"]);
+    mocks.outcome.mockImplementation((): RoundOutcome => {
+      room = false;
+      return { merged: 1, needsHuman: 0, noSafeFix: 0 };
+    });
+
+    await runFixRounds(deps);
+
+    expect(mocks.saveRound).toHaveBeenCalledWith(1, [
+      {
+        ...makeJob("J03"),
+        id: "J07",
+        title: "Fix J07",
+        branch: "lazarus/job-J07",
+        tirionPrompt: "Prompt for J07",
+      },
+    ]);
+    expect(mocks.runJob.mock.calls.map(([job]) => job.branch)).toEqual(["lazarus/job-J07"]);
+  });
+
+  it("renames every reference to a renumbered job id, dependsOn included", async () => {
+    const { deps, mocks } = makeDeps();
+    let room = true;
+    mocks.hasRoomForTry.mockImplementation(() => room);
+    const dependent: JobWithDependsOn = {
+      ...makeJob("J01", "npm test exits 0"),
+      dependsOn: ["J03"],
+      sonarIssues: [
+        { file: "src/uuid.ts", rule: "typescript:S1234", line: 12 },
+        { file: "src/request.js", rule: "javascript:S6666", line: null },
+      ],
+    };
+    mocks.plan.mockResolvedValue({ jobs: [makeJob("J03"), dependent] });
+    mocks.existingIds.mockReturnValue(["J06"]);
+    mocks.outcome.mockImplementation((): RoundOutcome => {
+      room = false;
+      return { merged: 0, needsHuman: 0, noSafeFix: 0 };
+    });
+
+    await runFixRounds(deps);
+
+    // J03 becomes J07 and J01 becomes J08, so the dependency and every text
+    // reference move to the new ids; the sonar findings pass through as they are.
+    expect(mocks.saveRound).toHaveBeenCalledWith(1, [
+      {
+        ...makeJob("J03"),
+        id: "J07",
+        title: "Fix J07",
+        branch: "lazarus/job-J07",
+        tirionPrompt: "Prompt for J07",
+      },
+      {
+        ...dependent,
+        id: "J08",
+        title: "Fix J08",
+        branch: "lazarus/job-J08",
+        tirionPrompt: "Prompt for J08",
+        dependsOn: ["J07"],
+      },
+    ]);
+  });
+
+  it("never collides the new ids and branches with the night's earlier jobs", async () => {
+    const { deps, mocks } = makeDeps();
+    let room = true;
+    mocks.hasRoomForTry.mockImplementation(() => room);
+    const earlier = [
+      makeJob("J01"),
+      makeJob("J02"),
+      makeJob("J03"),
+      makeJob("J04"),
+      makeJob("J05"),
+      makeJob("J06"),
+    ];
+    mocks.existingIds.mockReturnValue(earlier.map((job) => job.id));
+    mocks.plan.mockResolvedValue({ jobs: [makeJob("J01"), makeJob("J02")] });
+    mocks.outcome.mockImplementation((): RoundOutcome => {
+      room = false;
+      return { merged: 2, needsHuman: 0, noSafeFix: 0 };
+    });
+
+    await runFixRounds(deps);
+
+    const saved = mocks.saveRound.mock.calls[0]![1];
+    const savedIds = saved.map((job) => job.id);
+    const savedBranches = saved.map((job) => job.branch);
+    expect(savedIds).toEqual(["J07", "J08"]);
+    expect(savedBranches).toEqual(["lazarus/job-J07", "lazarus/job-J08"]);
+    const serialized = JSON.stringify(saved);
+    for (const job of earlier) {
+      expect(savedIds).not.toContain(job.id);
+      expect(savedBranches).not.toContain(job.branch);
+      // Nothing in a renumbered job may still name the planner's original id.
+      expect(serialized).not.toContain(job.id);
+    }
   });
 
   it("logs night.round.none and stops when a round has no jobs left", async () => {
