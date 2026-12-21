@@ -1,0 +1,11 @@
+Done. The HTML morning report now carries the ICU monitor at the top.
+
+**Changed** (`src/nurse/html.ts`, `test/nurse/html.test.ts` only):
+- **Monitor section**: right after the header, when `model.monitor` exists — `<section class="monitor">` with `<h2>Patient monitor</h2>`, `monitorSvg` and `monitorTiles` from `src/nurse/monitor-svg.ts`.
+- **Monitor CSS**: dark panel (`#0d0f10` bg, `#e6e8e6` ink, `#23272a` border, 12px radius, 20px padding); `.monitor-tiles` 4-column grid (2 columns under 700px) with 12px gaps; `.tile`, `.tile-label` (12px `#9aa0a6`), `.tile-value` (26px/600), `.tile-trend-better` (`#8fd6a6`), `.tile-trend-worse` (`#d6c38f`). No gradients, shadows, keyframes or transitions.
+- **Head**: Google Fonts preconnect + Poppins stylesheet; body font stack now `-apple-system, BlinkMacSystemFont, "SF Pro Text", Poppins, "Segoe UI", sans-serif`.
+- **Scripts before `</body>`**: deferred GSAP 3.12.5 from jsDelivr plus one fixed inline script (no night data) that on DOMContentLoaded, if `window.gsap` exists, dash-animates `.monitor .trace` via `getTotalLength()` over 3.5s with `ease: "none"`, then `gsap.from` on `.beat-label` and `.tile` staggers. Nothing hidden in CSS, so the page is complete without JS.
+- **Top comment** updated to mention Poppins, GSAP and the fixed inline script.
+- **Tests**: monitor shown only when the model carries one (and omitted otherwise, placed after `</header>`); GSAP URL, Poppins links and the inline animation calls asserted, including that the inline script holds no night data; the `<script>`-in-title test now checks the escaped title appears and there are exactly two `<script` tags; asset test updated to exactly two script and two link tags; no `@keyframes`, no `transition`, no red colors; font-stack test updated to the new stack. No tests skipped or weakened.
+
+**Verification**: `npm run build` ✓, `npx tsc --noEmit` ✓, `npm test` ✓ — **1344 tests, 0 failed, 0 skipped** (38 files), `npm run test:coverage` ✓ with thresholds met. Coverage of touched files: `src/nurse/html.ts` 98.91% lines (100% functions); `src/nurse/monitor-svg.ts` (imported, unchanged) 100%.

@@ -24,8 +24,9 @@ describe("the patient chart HTML", () => {
   it("escapes a job title carrying <script> instead of rendering it", () => {
     const html = chartHtml('Replace <script>alert("x")</script> tough-cookie');
     expect(html).toContain("&lt;script&gt;");
-    expect(html).not.toContain("<script>");
-    expect(html).not.toContain("<script");
+    expect(html).toContain("Replace &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; tough-cookie");
+    // The page's only script tags are the fixed GSAP tag and the inline one.
+    expect(html.split("<script").length - 1).toBe(2);
   });
 
   it("escapes the commit message built from that same title", () => {
@@ -40,10 +41,10 @@ describe("the patient chart HTML", () => {
     expect(html).toContain("coverage 55% is below 80%");
   });
 
-  it("carries no script tags, external stylesheets, imports or network assets", () => {
+  it("carries exactly the two fixed script tags and the two font links, and no other network assets", () => {
     const html = chartHtml("Replace tough-cookie 2.x");
-    expect(html).not.toContain("<script");
-    expect(html).not.toContain("<link");
+    expect(html.split("<script").length - 1).toBe(2);
+    expect(html.split("<link").length - 1).toBe(2);
     expect(html).not.toContain("@import");
     expect(html).not.toContain("url(http");
     expect(html).toContain("<style>");
@@ -53,8 +54,58 @@ describe("the patient chart HTML", () => {
 
   it("styles itself with the system font stack and a neutral palette", () => {
     const html = chartHtml("Replace tough-cookie 2.x");
-    expect(html).toContain('-apple-system, "Segoe UI", Poppins, sans-serif');
+    expect(html).toContain('-apple-system, BlinkMacSystemFont, "SF Pro Text", Poppins, "Segoe UI", sans-serif');
     expect(html).not.toMatch(/gradient/i);
+  });
+
+  it("loads Poppins and GSAP and carries one fixed inline animation script", () => {
+    const html = chartHtml("Replace tough-cookie 2.x");
+    expect(html).toContain('<link rel="preconnect" href="https://fonts.googleapis.com">');
+    expect(html).toContain('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">');
+    expect(html).toContain('<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>');
+    expect(html).toContain("DOMContentLoaded");
+    expect(html).toContain('window.gsap.to(trace, { strokeDashoffset: 0, duration: 3.5, ease: "none" });');
+    expect(html).toContain('window.gsap.from(".monitor .beat-label", { opacity: 0, duration: 0.6, stagger: 0.05 });');
+    expect(html).toContain('window.gsap.from(".monitor .tile", { y: 12, opacity: 0, duration: 0.5, stagger: 0.06 });');
+    // The inline script is fixed: no night data of any kind goes into it.
+    const inlineStart = html.lastIndexOf("<script>");
+    const inlineScript = html.slice(inlineStart, html.indexOf("</script>", inlineStart));
+    expect(inlineScript).not.toContain("J01");
+    expect(inlineScript).not.toContain("tough-cookie");
+  });
+
+  it("shows the patient monitor right after the header when the model carries one", () => {
+    const html = chartHtml("Replace tough-cookie 2.x");
+    const monitorStart = html.indexOf('<section class="monitor">');
+    expect(monitorStart).toBeGreaterThan(-1);
+    expect(monitorStart).toBeGreaterThan(html.indexOf("</header>"));
+    expect(monitorStart).toBeLessThan(html.indexOf("Vitals before and after"));
+    expect(html).toContain("<h2>Patient monitor</h2>");
+    expect(html).toContain('class="monitor-svg"');
+    expect(html).toContain('<div class="monitor-tiles">');
+    expect(html).toContain("tile-trend-better");
+  });
+
+  it("omits the monitor section when the model carries no monitor", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(nightJsonl({ scriptTitle: "Replace tough-cookie 2.x" })),
+      checkpointRecords: [],
+      sessionIds: new Map([["J01", "sess-1J01-retry"]]),
+      env: ENV,
+      jsonlPath: "runs/2026-12-19T21-04-11Z.jsonl",
+      runStamp: "2026-12-19T21-04-11Z",
+    });
+    const html = renderChartHtml({ ...model, monitor: undefined });
+    expect(html).not.toContain('<section class="monitor">');
+    expect(html).not.toContain("Patient monitor");
+  });
+
+  it("keeps the page free of keyframes, transitions and red colors", () => {
+    const html = chartHtml("Replace tough-cookie 2.x");
+    expect(html).not.toContain("@keyframes");
+    expect(html).not.toContain("transition");
+    expect(html).not.toMatch(/\bred\b/i);
+    expect(html).not.toMatch(/#(?:f00|ff0000|e74c3c|c0392b|d64541|b71c1c|e53935|f5222d|ff4d4f)\b/i);
   });
 
   it("opens with the patient header block and admission details", () => {

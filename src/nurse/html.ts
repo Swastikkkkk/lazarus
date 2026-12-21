@@ -1,12 +1,15 @@
 /**
- * The morning chart as one self-contained HTML page.
+ * The morning chart as one HTML page.
  *
  * A hospital patient chart for the repo: a header block with the patient's
- * name and admission details, a vitals table with before/after columns and
- * arrows, the timeline, the treatment log and the complications. Inline CSS
- * only — no external assets, no scripts, no network — and a neutral palette
- * (no red, no gradients, no emoji). Every dynamic string goes through
- * escapeHtml, so a job title like "<script>" renders as text.
+ * name and admission details, the ICU monitor at the top of the page, a
+ * vitals table with before/after columns and arrows, the timeline, the
+ * treatment log and the complications. The page loads Poppins and GSAP from
+ * CDNs and carries one fixed inline script that animates the monitor's trace
+ * and tiles; nothing is hidden in CSS, so the page is complete without
+ * JavaScript. Inline CSS beyond those — and a neutral palette (no red, no
+ * gradients, no emoji). Every dynamic string goes through escapeHtml, so a
+ * job title like "<script>" renders as text.
  */
 
 import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry, SkippedNoSafeFixEntry, JobNoSafeFixEntry } from "./chart.js";
@@ -15,6 +18,8 @@ import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
 import { toRelativeLink } from "./markdown.js";
+import type { MonitorModel } from "./monitor.js";
+import { monitorSvg, monitorTiles } from "./monitor-svg.js";
 
 /** Renders the whole patient chart as one HTML document. */
 export function renderChartHtml(
@@ -24,18 +29,22 @@ export function renderChartHtml(
   nurseReason?: string,
 ): string {
   const nurseSection = nurseNote ? renderNurseSection(nurseNote, nursePath, nurseReason) : "";
+  const monitorSection = model.monitor === undefined ? "" : renderMonitorSection(model.monitor);
   return [
     "<!doctype html>",
     '<html lang="en">',
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<link rel="preconnect" href="https://fonts.googleapis.com">',
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">',
     `<title>Lazarus chart: ${escapeHtml(model.patientName)}</title>`,
     `<style>${chartCss()}</style>`,
     "</head>",
     "<body>",
     '<main class="chart">',
     renderHeader(model),
+    monitorSection,
     nurseSection,
     renderVitals(model.vitalsRows),
     renderSection("Timeline", `<pre class="timeline">${escapeHtml(model.timeline)}</pre>`),
@@ -44,9 +53,48 @@ export function renderChartHtml(
     renderNoSafeFix(model.noSafeFix, model.jobNoSafeFix ?? []),
     renderSkippedNoSafeFix(model.skippedNoSafeFix),
     "</main>",
+    monitorScripts(),
     "</body>",
     "</html>",
     "",
+  ].join("\n");
+}
+
+/** The ICU monitor section: the heartbeat trace and the at-a-glance tiles. */
+function renderMonitorSection(monitor: MonitorModel): string {
+  return [
+    '<section class="monitor">',
+    "<h2>Patient monitor</h2>",
+    monitorSvg(monitor),
+    monitorTiles(monitor),
+    "</section>",
+  ].join("\n");
+}
+
+/**
+ * The page's two script tags: GSAP from a CDN, then one fixed inline script
+ * that draws the monitor's trace and fades in its labels and tiles. No
+ * night data goes into it; without JavaScript the page is still complete.
+ */
+function monitorScripts(): string {
+  return [
+    '<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>',
+    "<script>",
+    'window.addEventListener("DOMContentLoaded", function () {',
+    "  if (!window.gsap) {",
+    "    return;",
+    "  }",
+    '  var trace = document.querySelector(".monitor .trace");',
+    "  if (trace) {",
+    "    var length = trace.getTotalLength();",
+    "    trace.style.strokeDasharray = String(length);",
+    "    trace.style.strokeDashoffset = String(length);",
+    '    window.gsap.to(trace, { strokeDashoffset: 0, duration: 3.5, ease: "none" });',
+    "  }",
+    '  window.gsap.from(".monitor .beat-label", { opacity: 0, duration: 0.6, stagger: 0.05 });',
+    '  window.gsap.from(".monitor .tile", { y: 12, opacity: 0, duration: 0.5, stagger: 0.06 });',
+    "});",
+    "</script>",
   ].join("\n");
 }
 
@@ -294,7 +342,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: -apple-system, "Segoe UI", Poppins, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Poppins, "Segoe UI", sans-serif;
   font-size: 15px;
   line-height: 1.55;
 }
@@ -366,6 +414,30 @@ pre.timeline {
 }
 .treatment-title { font-weight: 600; }
 .commit-message { color: var(--muted); font-size: 13px; }
+.monitor {
+  background: #0d0f10;
+  color: #e6e8e6;
+  border: 1px solid #23272a;
+  border-radius: 12px;
+  padding: 20px;
+}
+.monitor-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+@media (max-width: 700px) {
+  .monitor-tiles { grid-template-columns: repeat(2, 1fr); }
+}
+.tile {
+  border: 1px solid #23272a;
+  border-radius: 10px;
+  padding: 12px;
+}
+.tile-label { font-size: 12px; color: #9aa0a6; }
+.tile-value { font-size: 26px; font-weight: 600; }
+.tile-trend-better { color: #8fd6a6; }
+.tile-trend-worse { color: #d6c38f; }
 table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
 table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
 table.conditions thead th { background: #eef0ee; font-weight: 600; }
