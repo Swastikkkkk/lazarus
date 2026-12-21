@@ -24,6 +24,7 @@ import {
   type JobNoSafeFixEntry,
   type NightEvent,
 } from "./events.js";
+import { buildMonitor, type MonitorModel } from "./monitor.js";
 import { commitUrl, sonarDashboardUrl, workflowRunUrl } from "./proof.js";
 import { renderTimelineText } from "./timeline.js";
 import { diffVitals, toVitalsSnapshot, type VitalsRow, type VitalsSnapshot } from "./vitals.js";
@@ -85,6 +86,8 @@ export interface MorningModel {
   skippedNoSafeFix: SkippedNoSafeFixEntry[];
   /** Jobs the Surgeon refused as unsafe (job.no_safe_fix events): honest refusals, not failures. */
   jobNoSafeFix?: JobNoSafeFixEntry[];
+  /** The ICU monitor view's numbers for the night: its beats and its tiles. */
+  monitor?: MonitorModel;
 }
 
 /** A refused job's label: "J09 (its title)" when the log has a title, else the job id. */
@@ -181,13 +184,16 @@ export function buildMorningModel(input: ChartInput): MorningModel {
   const doctor = collectDoctor(ordered);
   const noSafeFix = extractNoSafeFix(ordered);
   const skippedNoSafeFix = extractSkippedNoSafeFix(ordered);
+  const hoursOnShift = hoursBetween(admittedAt, dischargedAt);
+  const restarts = countRestarts(ordered);
+  const monitor = buildMonitor(ordered, { admittedAt, dischargedAt, hoursOnShift, restarts });
 
   return {
     patientName: patientName(input.env),
     admittedAt,
     dischargedAt,
-    hoursOnShift: hoursBetween(admittedAt, dischargedAt),
-    restarts: countRestarts(ordered),
+    hoursOnShift,
+    restarts,
     logProofPath: input.jsonlPath,
     logProofPaths,
     vitalsRows,
@@ -201,6 +207,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     noSafeFix,
     skippedNoSafeFix,
     jobNoSafeFix: jobNoSafeFixEntries(ordered),
+    monitor,
   };
 }
 

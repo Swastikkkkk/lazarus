@@ -1,0 +1,13 @@
+Done. Everything passes; no commit made (the standing rules leave committing to the workflow).
+
+**What changed**
+- **`src/nurse/monitor.ts`** (new): `buildMonitor(ordered, model)` returns a `MonitorModel` with `startedAt`/`endedAt`, time-sorted `Beat[]` (one per `job.merged`, per `job.no_safe_fix`, the last `job.needs_human` per job with none for a job that merged later, and one `handover` per `night.resumed`; offsets clamped 0..1, 0 when either end is unknown/unreadable), and the eight `Tile[]` in the required order (critical/high/total warnings read from the first and last `triage.vitals` `audit.counts` — total summing low+moderate+high+critical — with lower-is-better trends, beat counts, hours with one decimal or "unknown", and handovers). Unreadable numbers show as "unknown" with no trend; nothing throws on missing/malformed fields.
+- **`src/nurse/chart.ts`**: added optional `monitor?: MonitorModel` to `MorningModel`; `buildMorningModel` now fills it from the ordered events plus `admittedAt`/`dischargedAt`/`hoursOnShift`/`restarts` (values hoisted so both the model fields and the monitor share them).
+- **`test/nurse/monitor.test.ts`** (new): 13 tests from event fixtures — night 6's shape (2 merged, 2 no-safe-fix, 3 needs-human, 1 handover beats in time order with offsets in 0..1; total tile before 24 / after 21 / trend better; critical and high 0→0 same), a job that needed a human and then merged giving only a merged beat, last-needs-human-per-job, needs-human kept when the merge came earlier, no-vitals nights giving "unknown" warning tiles, no-end nights clamping offsets to 0, events outside the window clamped, unreadable window/malformed vitals/hours/restarts showing "unknown" without throwing, and `buildMorningModel` setting `model.monitor`.
+
+**Checks** (all green, no skipped tests)
+- `npx vitest run test/nurse/monitor.test.ts`: 13/13 passed.
+- `npm run test:coverage`: 35/35 test files passed; overall 97.18% lines (bar 80%), `src/nurse/**` 97.15% (bar 85%). Touched files: `monitor.ts` 97.46% lines / 96.29% branches, `chart.ts` 96.93% lines.
+- `npx tsc --noEmit`: clean. (`npm run build` is the same `tsc` emit; not re-run separately to stay inside the time limit.)
+
+Note: `tirion/logs/available-models.txt` shows as modified in `git status`, but I did not touch anything under `tirion/` — it was already dirty before my edits. The vitest GitHub reporter's EROFS error writing to the runner's step-summary path is environmental, not a test failure (npm exited 0).
