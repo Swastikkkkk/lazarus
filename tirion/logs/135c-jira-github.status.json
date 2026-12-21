@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/135c-jira-github.md",
+  "model": "nvidia/qwen/qwen4-35b-a3b",
+  "started": "2026-12-21T16:15:35Z",
+  "finished": "2026-12-21T16:34:08Z",
+  "exit": 0,
+  "run_id": "50841633241"
+}
