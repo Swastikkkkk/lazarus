@@ -165,21 +165,22 @@ code {
 <div class="monitor-tiles"><div class="tile"><span class="tile-label">Critical warnings</span><span class="tile-value">0</span><span class="tile-change">before 0 after 0</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">High warnings</span><span class="tile-value">0</span><span class="tile-change">before 0 after 0</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">All warnings</span><span class="tile-value">21</span><span class="tile-change">before 24 after 21</span><span class="tile-trend tile-trend-better">better</span></div><div class="tile"><span class="tile-label">Merged</span><span class="tile-value">2</span></div><div class="tile"><span class="tile-label">No safe fix</span><span class="tile-value">2</span></div><div class="tile"><span class="tile-label">Needs a person</span><span class="tile-value">3</span></div><div class="tile"><span class="tile-label">Hours on shift</span><span class="tile-value">6.2</span></div><div class="tile"><span class="tile-label">Shift handovers</span><span class="tile-value">1</span></div></div>
 </section>
 <section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
-<p class="attribution">(written by the model)</p>
-<p><strong>Headline:</strong> Quiet shift: 2 merged, 3 handed to a human, 2 correctly left unchanged. No code was wrongly rejected.</p>
+<p class="attribution">(written without the model: each note must be a string of at most 200 characters)</p>
+<p><strong>Headline:</strong> Night closed: 2 merged, 0 rejected, 3 need a human, 2 no safe fix</p>
 <strong>Notes:</strong>
 <ul>
-<li>J02 merged after all gate checks passed, including 100 percent hotspots reviewed. It pins uuid in npm overrides to clear the advisories.</li>
-<li>J06 merged with six of six gates green, coverage at 80.0 and zero duplicated lines, so it needed no follow up.</li>
-<li>J01 and J03 need a human after 2 attempts each. J01 fails at npm test exit code 1, and J03 shows 40 new failing tests not in baseline around body transport_method.</li>
-<li>J07 is blocked by an environment fault, not its own change: git worktree add failed because the branch lazarus/job-J03 is already checked out by an existing worktree.</li>
-<li>J04 and J05 are correctly left unchanged per protocol. The flagged S4790 hashing in lib/helpers.js and lib/oauth.js is required by HTTP Digest Authentication and the OAuth 1.0 body hash draft.</li>
+<li>npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http o</li>
+<li>policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN ENCRYPTED PRIVATE KEY-----</li>
+<li>policy:diff-budget: Diff has 552 changed lines, exceeding budget of 400</li>
+<li>npm test exited with code 1</li>
+<li>git worktree add failed with code 128: Preparing worktree (checking out &#39;lazarus/job-J03&#39;)
+fatal: &#39;lazarus/job-J03&#39; is already used by worktree at &#39;/home/runner/work/lazarus/lazarus/workspace/worktree</li>
 </ul>
 <strong>Next night:</strong>
 <ul>
-<li>Remove or prune the stale lazarus/job-J03 worktree, then retry J07 so it can be re-evaluated on a clean checkout.</li>
-<li>Triage J01 and J03 together since both fail tests. Check whether J03&#39;s 40 new failures share a root cause with J01.</li>
-<li>Record J04 and J05 exceptions in the security review notes so the required S4790 findings are not re-reported each night.</li>
+<li>Investigate unknown failures</li>
+<li>Investigate verification failures</li>
+<li>Investigate policy failures</li>
 </ul></section>
 <section class="block"><h2>Vitals before and after</h2><table class="vitals">
 <thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
