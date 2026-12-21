@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/129b-jira-sync.md",
+  "model": "nvidia2/z-ai/glm-5.3-flash",
+  "started": "2026-12-21T11:29:01Z",
+  "finished": "2026-12-21T12:09:14Z",
+  "exit": 0,
+  "run_id": "50789162978"
+}

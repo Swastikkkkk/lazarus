@@ -1,0 +1,205 @@
+import { describe, expect, it, vi } from "vitest";
+import { createJiraSync } from "../../src/jira/sync.js";
+import type { JiraClient, JiraIssueSummary } from "../../src/jira/client.js";
+import type { LogEvent } from "../../src/log/jsonl-logger.js";
+
+const NIGHT = "night-50683476196";
+const LABEL_J01 = `lz-${NIGHT}-j01`;
+const LABEL_J02 = `lz-${NIGHT}-j02`;
+
+/** A fake JiraClient that records every call and answers from simple settings. */
+function fakeClient(settings: {
+  found?: Record<string, JiraIssueSummary>;
+  transitions?: Record<string, boolean>;
+  failOn?: (method: string, arg: string) => Error | undefined;
+}) {
+  const calls: string[] = [];
+  let created = 0;
+  const client: JiraClient = {
+    findIssueByLabel: vi.fn(async (label: string) => {
+      calls.push(`find ${label}`);
+      const failure = settings.failOn?.("find", label);
+      if (failure) throw failure;
+      return settings.found?.[label] ?? null;
+    }),
+    createIssue: vi.fn(async (input: { summary: string }) => {
+      calls.push(`create ${input.summary}`);
+      const failure = settings.failOn?.("create", input.summary);
+      if (failure) throw failure;
+      created += 1;
+      return `LAZ-${created}`;
+    }),
+    transitionTo: vi.fn(async (key: string, statusName: string) => {
+      calls.push(`transition ${key} ${statusName}`);
+      const failure = settings.failOn?.("transition", `${key} ${statusName}`);
+      if (failure) throw failure;
+      return settings.transitions?.[statusName] ?? true;
+    }),
+    setLabels: vi.fn(async (key: string, labels: string[]) => {
+      calls.push(`labels ${key} ${labels.join(",")}`);
+      const failure = settings.failOn?.("labels", key);
+      if (failure) throw failure;
+    }),
+    addComment: vi.fn(async (key: string, text: string) => {
+      calls.push(`comment ${key} ${JSON.stringify(text)}`);
+      const failure = settings.failOn?.("comment", key);
+      if (failure) throw failure;
+    }),
+  };
+  return { client, calls };
+}
+
+function makeSync(client: JiraClient) {
+  const warns: string[] = [];
+  const sync = createJiraSync(client, { warn: vi.fn((message: string) => warns.push(message)) });
+  return { sync, warns };
+}
+
+function planEvent(jobs: unknown): LogEvent {
+  return { agent: "planner", event: "planner.plan", detail: { jobs } };
+}
+
+const J01 = { id: "J01", title: "Fix build", concern: "build", doneCondition: "npm run build exits 0" };
+const J02 = { id: "J02", title: "Patch deps", concern: "deps", doneCondition: "npm audit reports 0" };
+
+/** Feeds one whole small night, the way the logger would write it. */
+async function runSmallNight(sync: { onEvent(event: LogEvent): Promise<void> }): Promise<void> {
+  await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+  await sync.onEvent(planEvent([J01, J02]));
+  await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+  await sync.onEvent({ agent: "verifier", event: "tests.result", job: "J01", detail: {} });
+  await sync.onEvent({ agent: "gate", event: "gate.result", job: "J01", detail: {} });
+  await sync.onEvent({ agent: "merge", event: "job.merged", job: "J01", detail: { commitSha: "abc1234def5678" } });
+  await sync.onEvent({ agent: "night", event: "job.started", job: "J02", detail: { title: J02.title } });
+  await sync.onEvent({ agent: "verifier", event: "job.rejected", job: "J02", detail: { stage: "tests", reasons: ["npm test exited 1 for /home/runner/work/patient/src/night.ts"] } });
+  await sync.onEvent({ agent: "night", event: "job.started", job: "J02", detail: { title: J02.title } });
+  await sync.onEvent({ agent: "night", event: "job.needs_human", job: "J02", detail: { reasons: ["gate failed twice\ndetail line"] } });
+}
+
+describe("createJiraSync", () => {
+  it("runs one small night into exact create, transition, label and comment calls", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync } = makeSync(client);
+    await runSmallNight(sync);
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `find ${LABEL_J02}`,
+      `create [J01] Fix build`,
+      `create [J02] Patch deps`,
+      `transition LAZ-1 In Progress`,
+      `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
+      `transition LAZ-1 Gate`,
+      `labels LAZ-1 lazarus,agent-sonarqube,${LABEL_J01}`,
+      `transition LAZ-1 Gate`,
+      `transition LAZ-1 Done`,
+      `labels LAZ-1 lazarus,agent-omega,${LABEL_J01}`,
+      `comment LAZ-1 "Merged: abc1234"`,
+      `transition LAZ-2 In Progress`,
+      `labels LAZ-2 lazarus,agent-tirion,${LABEL_J02}`,
+      `comment LAZ-2 "Attempt rejected at tests: npm test exited 1 for src/night.ts"`,
+      `transition LAZ-2 In Progress`,
+      `transition LAZ-2 Needs a person`,
+      `labels LAZ-2 lazarus,agent-human,${LABEL_J02}`,
+      `comment LAZ-2 "gate failed twice"`,
+    ]);
+  });
+
+  it("replays the same night after a restart, finding every ticket and creating none", async () => {
+    const { client, calls } = fakeClient({
+      found: {
+        [LABEL_J01]: { key: "LAZ-1", status: "Done", labels: ["lazarus", "agent-omega", LABEL_J01] },
+        [LABEL_J02]: { key: "LAZ-9", status: "Needs a person", labels: ["lazarus", "agent-human", LABEL_J02] },
+      },
+    });
+    const { sync } = makeSync(client);
+    await runSmallNight(sync);
+    expect(calls.filter((call) => call.startsWith("create"))).toEqual([]);
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `find ${LABEL_J02}`,
+      `transition LAZ-1 In Progress`,
+      `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
+      `transition LAZ-1 Gate`,
+      `labels LAZ-1 lazarus,agent-sonarqube,${LABEL_J01}`,
+      `transition LAZ-1 Gate`,
+      `transition LAZ-1 Done`,
+      `labels LAZ-1 lazarus,agent-omega,${LABEL_J01}`,
+      `comment LAZ-1 "Merged: abc1234"`,
+      `transition LAZ-9 In Progress`,
+      `labels LAZ-9 lazarus,agent-tirion,${LABEL_J02}`,
+      `comment LAZ-9 "Attempt rejected at tests: npm test exited 1 for src/night.ts"`,
+      `transition LAZ-9 In Progress`,
+      `transition LAZ-9 Needs a person`,
+      `labels LAZ-9 lazarus,agent-human,${LABEL_J02}`,
+      `comment LAZ-9 "gate failed twice"`,
+    ]);
+  });
+
+  it("comments instead of moving when the board lacks the status, warning once per status", async () => {
+    const { client, calls } = fakeClient({ transitions: { Gate: false } });
+    const { sync, warns } = makeSync(client);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "verifier", event: "tests.result", job: "J01", detail: {} });
+    await sync.onEvent({ agent: "gate", event: "gate.result", job: "J01", detail: {} });
+    expect(warns).toEqual([`Jira board has no status "Gate"`]);
+    expect(calls.filter((call) => call.startsWith("comment"))).toEqual([
+      `comment LAZ-1 "Status: Gate"`,
+      `comment LAZ-1 "Status: Gate"`,
+    ]);
+    // The agent label is set once; the second event changes nothing.
+    expect(calls.filter((call) => call.startsWith("labels"))).toEqual([
+      `labels LAZ-1 lazarus,agent-sonarqube,${LABEL_J01}`,
+    ]);
+  });
+
+  it("cuts comments to their first line and 300 characters, with paths shortened", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync } = makeSync(client);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    const long = `x/${"y".repeat(400)}`;
+    await sync.onEvent({
+      agent: "night",
+      event: "job.no_safe_fix",
+      job: "J01",
+      detail: { reason: `Unsafe: /very/long/path/that/keeps/going/src/night.ts\nsecond line\n${long}` },
+    });
+    const comment = calls.find((call) => call.startsWith("comment")) ?? "";
+    const text = JSON.parse(comment.slice(comment.indexOf("\""))) as string;
+    expect(text).toBe("Unsafe: src/night.ts");
+    expect(text.length).toBeLessThanOrEqual(300);
+  });
+
+  it("warns instead of throwing when the client fails, and the job chain keeps working", async () => {
+    const { client, calls } = fakeClient({
+      failOn: (method) => (method === "create" ? new Error("Jira API POST /rest/api/3/issue failed with status 500") : undefined),
+    });
+    const { sync, warns } = makeSync(client);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Fix build" } });
+    expect(warns).toEqual(["Jira API POST /rest/api/3/issue failed with status 500"]);
+    expect(calls).toEqual([`find ${LABEL_J01}`, `create Fix build`]);
+    // A later event on the same job still runs: the failed call did not poison the chain.
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Fix build" } });
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `create Fix build`,
+      `find ${LABEL_J01}`,
+      `create Fix build`,
+    ]);
+  });
+
+  it("ignores jira.* events and everything before night.started", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync } = makeSync(client);
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Too early" } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "sync", event: "jira.comment.added", job: "J01", detail: {} });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "sync", event: "jira.sync.done", detail: {} });
+    expect(calls).toEqual([]);
+    // And the night id only counts from night.started onwards.
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Fix build" } });
+    expect(calls).toEqual([`find ${LABEL_J01}`, `create Fix build`, `transition LAZ-1 In Progress`]);
+  });
+});
