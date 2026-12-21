@@ -293,7 +293,7 @@ describe("the report command writes the card", () => {
       const card = await fs.readFile(path.join(reportsDir, "morning-2026-12-20.txt"), "utf8");
       const cardText = buildChatCard(model, { reportUrl: "https://example.com/report", runUrl: "https://example.com/run" }).text;
       expect(card.startsWith(cardText)).toBe(true);
-      expect(card.split("\n").at(-1)).toBe("Future AGI: 4 of 4 ticket checks passed");
+      expect(card.split("\n").at(-1)).toBe("Future AGI: 5 of 5 offline checks passed, cloud scores off (no Future AGI keys)");
       expect(card).toContain("🫀 Lazarus night on request");
       expect(card).toContain("📄 Report: https://example.com/report");
     } finally {
@@ -327,13 +327,13 @@ describe("the report command and Future AGI", () => {
       expect(results.local).toHaveLength(5);
       expect(results.local.every((check: { passed: boolean }) => check.passed)).toBe(true);
       expect(results.cloud).toEqual([]);
-      expect(results.summary.text).toBe("Future AGI: 4 of 4 ticket checks passed");
+      expect(results.summary.text).toBe("Future AGI: 5 of 5 offline checks passed, cloud scores off (no Future AGI keys)");
       const serialized = JSON.stringify(results);
       expect(serialized).not.toContain("fiApiKey");
       expect(serialized).not.toContain("fiSecretKey");
 
       const card = await fs.readFile(path.join(reportsDir, "morning-2026-12-20.txt"), "utf8");
-      expect(card.split("\n").at(-1)).toBe("Future AGI: 4 of 4 ticket checks passed");
+      expect(card.split("\n").at(-1)).toBe("Future AGI: 5 of 5 offline checks passed, cloud scores off (no Future AGI keys)");
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
@@ -368,7 +368,7 @@ describe("the report command and Future AGI", () => {
       expect(markdown).toContain("| handover | length_less_than | 1.00 | passed |");
 
       const message = vi.mocked(postDiscordMessage).mock.calls[0]?.[0].message;
-      expect(message?.content.endsWith("Future AGI: 4 of 4 ticket checks passed")).toBe(true);
+      expect(message?.content.endsWith("Future AGI: 5 of 5 offline checks passed, cloud scores off (no Future AGI keys)")).toBe(true);
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
@@ -430,12 +430,12 @@ describe("the report command and Future AGI", () => {
         { name: "handover", metric: "Factual Accuracy", score: null, reason: "not scored" },
       ]);
       expect(results.summary.text).toBe(
-        "Future AGI: handover grounded not scored, facts not scored, 4 of 4 ticket checks passed",
+        "Future AGI: handover grounded not scored, facts not scored, 5 of 5 offline checks passed, cloud not scored",
       );
       expect(JSON.stringify(results)).not.toContain("fi-test-key");
       const card = await fs.readFile(path.join(reportsDir, "morning-2026-12-20.txt"), "utf8");
       expect(card.split("\n").at(-1)).toBe(
-        "Future AGI: handover grounded not scored, facts not scored, 4 of 4 ticket checks passed",
+        "Future AGI: handover grounded not scored, facts not scored, 5 of 5 offline checks passed, cloud not scored",
       );
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });

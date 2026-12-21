@@ -226,14 +226,26 @@ function formatScore(score: number | null): string {
   return score === null ? "not scored" : score.toFixed(2);
 }
 
+/** The two cloud metrics; every other result is a local (offline) check. */
+const CLOUD_METRICS: readonly string[] = ["Groundedness", "Factual Accuracy"];
+
+function isCloudResult(result: ScoredResult): boolean {
+  return CLOUD_METRICS.includes(result.metric);
+}
+
 /**
  * Summarizes a batch of results: how many scored, how many passed, the lowest
- * score, and the one-line text, e.g.
- * "Future AGI: handover grounded 0.92, facts 0.88, 6 of 6 ticket checks passed".
+ * score, and the one-line text, which always says something. The segments,
+ * in order: "handover grounded <score>" and "facts <score>" when cloud
+ * results exist, "<passed> of <total> offline checks passed" for every local
+ * check (handover and tickets together), then "cloud scores off (no Future
+ * AGI keys)" when no cloud results were given at all, or "cloud not scored"
+ * when cloud results exist but none scored, e.g.
+ * "Future AGI: handover grounded 0.92, facts 0.88, 5 of 5 offline checks passed".
  */
 export function summarize(results: readonly ScoredResult[]): EvalSummary {
   // "Scored" counts cloud metrics that produced a score; local pass/fail
-  // checks carry no score of their own and are reported in the ticket count.
+  // checks carry no score of their own and are reported in the offline count.
   const scored = results.filter((result) => result.score !== null && result.reason !== undefined).length;
   const passed = results.filter((result) => result.passed === true).length;
   const scores = results
@@ -250,10 +262,16 @@ export function summarize(results: readonly ScoredResult[]): EvalSummary {
   if (facts !== undefined) {
     segments.push(`facts ${formatScore(facts.score)}`);
   }
-  const ticketResults = results.filter((result) => result.name.startsWith("ticket:"));
-  if (ticketResults.length > 0) {
-    const passedTickets = ticketResults.filter((result) => result.passed === true).length;
-    segments.push(`${passedTickets} of ${ticketResults.length} ticket checks passed`);
+  const offlineResults = results.filter((result) => !isCloudResult(result));
+  if (offlineResults.length > 0) {
+    const passedOffline = offlineResults.filter((result) => result.passed === true).length;
+    segments.push(`${passedOffline} of ${offlineResults.length} offline checks passed`);
+  }
+  const cloudResults = results.filter(isCloudResult);
+  if (cloudResults.length === 0) {
+    segments.push("cloud scores off (no Future AGI keys)");
+  } else if (!cloudResults.some((result) => result.score !== null)) {
+    segments.push("cloud not scored");
   }
   return { scored, passed, lowest, text: `Future AGI: ${segments.join(", ")}` };
 }

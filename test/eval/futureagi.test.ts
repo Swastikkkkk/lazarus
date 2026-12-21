@@ -12,6 +12,7 @@ import {
   runLocalChecks,
   summarize,
   type CloudEvaluator,
+  type ScoredResult,
 } from "../../src/eval/futureagi.js";
 
 const KEY = "fi-test-key-abc123";
@@ -218,8 +219,73 @@ describe("summarize", () => {
       scored: 2,
       passed: 6,
       lowest: 0.88,
-      text: "Future AGI: handover grounded 0.92, facts 0.88, 6 of 6 ticket checks passed",
+      text: "Future AGI: handover grounded 0.92, facts 0.88, 6 of 6 offline checks passed",
     });
+  });
+
+  it("prints the no-keys example exactly", () => {
+    const offlineChecks: ScoredResult[] = [
+      { name: "handover", metric: "length_less_than", score: 1, passed: true },
+      { name: "ticket:J01", metric: "one_line", score: 1, passed: true },
+      { name: "ticket:J01", metric: "length_less_than", score: 1, passed: true },
+      { name: "ticket:J02", metric: "one_line", score: 1, passed: true },
+      { name: "ticket:J02", metric: "length_less_than", score: 0, passed: false },
+    ];
+    const summary = summarize(offlineChecks);
+
+    expect(summary.text).toBe("Future AGI: 4 of 5 offline checks passed, cloud scores off (no Future AGI keys)");
+  });
+
+  it("prints the with-keys example exactly", () => {
+    const offlineChecks: ScoredResult[] = [
+      { name: "handover", metric: "length_less_than", score: 1, passed: true },
+      { name: "ticket:J01", metric: "one_line", score: 1, passed: true },
+      { name: "ticket:J01", metric: "length_less_than", score: 1, passed: true },
+      { name: "ticket:J02", metric: "one_line", score: 1, passed: true },
+      { name: "ticket:J02", metric: "length_less_than", score: 1, passed: true },
+    ];
+    const summary = summarize([
+      { name: "handover", metric: "Groundedness", score: 0.92, reason: "grounded" },
+      { name: "handover", metric: "Factual Accuracy", score: 0.88, reason: "accurate" },
+      ...offlineChecks,
+    ]);
+
+    expect(summary.text).toBe("Future AGI: handover grounded 0.92, facts 0.88, 5 of 5 offline checks passed");
+  });
+
+  it("counts the handover local check as an offline check", () => {
+    const summary = summarize([{ name: "handover", metric: "length_less_than", score: 1, passed: true }]);
+
+    expect(summary.text).toBe("Future AGI: 1 of 1 offline checks passed, cloud scores off (no Future AGI keys)");
+  });
+
+  it("says cloud not scored when the cloud results all failed", () => {
+    const summary = summarize([
+      { name: "handover", metric: "Groundedness", score: null, reason: "not scored" },
+      { name: "handover", metric: "Factual Accuracy", score: null, reason: "not scored" },
+      { name: "handover", metric: "length_less_than", score: 1, passed: true },
+    ]);
+
+    expect(summary.text).toBe(
+      "Future AGI: handover grounded not scored, facts not scored, 1 of 1 offline checks passed, cloud not scored",
+    );
+  });
+
+  it("never leaves the text empty", () => {
+    const batches: Array<readonly ScoredResult[]> = [
+      [],
+      [{ name: "handover", metric: "length_less_than", score: 1, passed: true }],
+      [{ name: "handover", metric: "Groundedness", score: null, reason: "not scored" }],
+      [
+        { name: "handover", metric: "Groundedness", score: 0.9, reason: "grounded" },
+        { name: "handover", metric: "Factual Accuracy", score: 0.8, reason: "accurate" },
+      ],
+    ];
+    for (const batch of batches) {
+      const text = summarize(batch).text;
+      expect(text).not.toBe("Future AGI: ");
+      expect(text.length).toBeGreaterThan("Future AGI: ".length);
+    }
   });
 
   it("counts failures and keeps no key text anywhere", () => {
@@ -231,7 +297,7 @@ describe("summarize", () => {
     expect(summary.scored).toBe(0);
     expect(summary.passed).toBe(1);
     expect(summary.lowest).toBeNull();
-    expect(summary.text).toBe("Future AGI: handover grounded not scored, 1 of 2 ticket checks passed");
+    expect(summary.text).toBe("Future AGI: handover grounded not scored, 1 of 2 offline checks passed, cloud not scored");
     expect(JSON.stringify(summary)).not.toContain(KEY);
     expect(JSON.stringify(summary)).not.toContain(SECRET);
   });
