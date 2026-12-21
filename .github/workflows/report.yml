@@ -50,6 +50,8 @@ jobs:
         run: |
           mkdir -p "reports/${{ inputs.folder }}"
           for f in reports/morning-*; do [ -f "$f" ] && mv "$f" "reports/${{ inputs.folder }}/"; done
+          git config user.name "Lazarus night crew (via GitHub Actions)"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A reports
           s=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]')
           if [ -n "$s" ] && git diff --cached -z --name-only | xargs -0 -r grep -lzF -- "$s" 2>/dev/null | grep -q .; then
