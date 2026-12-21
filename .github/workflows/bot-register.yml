@@ -1,0 +1,31 @@
+# Registers the Discord slash commands (status, report, goodnight, wakeup) for the Lazarus Night Crew app.
+name: bot-register
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_id:
+        description: "Discord application ID"
+        default: "1584502732977348620"
+
+permissions:
+  contents: read
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run build
+      - name: Register the slash commands
+        env:
+          DISCORD_APP_ID: ${{ inputs.app_id }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+        run: |
+          DISCORD_BOT_TOKEN=$(printf '%s' "$DISCORD_BOT_TOKEN" | tr -d '[:space:]'); export DISCORD_BOT_TOKEN
+          npm run bot:register
