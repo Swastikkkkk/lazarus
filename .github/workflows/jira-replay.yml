@@ -1,0 +1,61 @@
+name: jira-replay
+
+# Plays a finished night's log through the real Jira sync, slowly, so the board
+# fills and moves the way it does during a night. Demo only: it reads runs/ and
+# touches nothing but Jira.
+on:
+  workflow_dispatch:
+    inputs:
+      run_stamps:
+        description: "Night log stamps under runs/, comma separated, in order"
+        required: true
+        default: "2026-12-20T21-42-27Z,2026-12-21T03-16-10Z"
+      delay_seconds:
+        description: "Pause after each job event, in seconds"
+        required: false
+        default: "4"
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Replay the night into Jira
+        env:
+          JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ vars.JIRA_EMAIL }}
+          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
+          JIRA_AGENT_ACCOUNTS: ${{ vars.JIRA_AGENT_ACCOUNTS }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          STAMPS: ${{ inputs.run_stamps }}
+          DELAY: ${{ inputs.delay_seconds }}
+        run: |
+          JIRA_API_TOKEN=$(printf '%s' "$JIRA_API_TOKEN" | tr -d '[:space:]'); export JIRA_API_TOKEN
+          node --input-type=module -e '
+          import fs from "node:fs";
+          const { createJiraClient } = await import("./dist/jira/client.js");
+          const { createJiraSync, parseAgentAccounts } = await import("./dist/jira/sync.js");
+          const client = createJiraClient({ env: process.env, fetch });
+          if (!client) { console.log("No Jira settings"); process.exit(1); }
+          const sync = createJiraSync(client, { warn: (m) => console.log("warn:", m), agentAccounts: parseAgentAccounts(process.env.JIRA_AGENT_ACCOUNTS ?? "") });
+          const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
+          const delay = Number(process.env.DELAY) || 4;
+          for (const stamp of process.env.STAMPS.split(",").map((s) => s.trim()).filter(Boolean)) {
+            const lines = fs.readFileSync(`runs/${stamp}.jsonl`, "utf8").split("\n").filter(Boolean);
+            for (const line of lines) {
+              let e; try { e = JSON.parse(line); } catch { continue; }
+              await sync.onEvent(e);
+              if (/^(job\.|surgeon\.started|tests\.result|gate\.result|planner\.plan)/.test(e.event)) { console.log(e.event, e.job ?? ""); await wait(delay); }
+            }
+          }
+          console.log("replay done");
+          '
