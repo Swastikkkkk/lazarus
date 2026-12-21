@@ -1,0 +1,8 @@
+All checks pass. Per the standing rules I did not commit (the workflow commits); the 4 new files are the uncommitted paths.
+
+**What changed** (only the 4 files asked for):
+- `src/bot/github.ts` — `createGithubClient({ fetch, env })`: tiny GitHub REST client for one repo (`LAZARUS_REPO`, default `Swastikkkkk/lazarus`), token from `LAZARUS_GITHUB_TOKEN` sent only as a Bearer header; `latestNightRun()`, `dispatchNight()` (ref `main`), `cancelRun()`, `latestReportText()` (highest numeric folder → newest `morning-*.txt`, base64-decoded). Every non-2xx throws an Error with status and path only.
+- `src/bot/commands.ts` — `runCommand(name, args, ctx)` → `{ text }` clipped to 1900 chars with `...`; `status`/`report` open to all, `goodnight` (1–7 h, default 7; >5.5 h → minutes 330/legs_left 1/night_hours, else minutes hours×60+12, legs_left 0) and `wakeup` owner-only; exact night.yml inputs per spec; GitHub failures answer "GitHub didn't answer just now, try again in a minute." with no token or error text.
+- `test/bot/github.test.ts`, `test/bot/commands.test.ts` — fake fetch + fixed clock: happy paths, edges (no run/no report, bad hours, busy night, stranger owner-check with zero fetch calls), exact 7 h and 3 h dispatch inputs, 1900-char cut, error masking, token never in returned text or thrown errors.
+
+**Verification**: `npx tsc --noEmit` clean; `npm run build` exit 0; `npm run test:coverage` exit 0 — 30 files, 1242 tests passed, 0 skipped. Coverage of touched files: `src/bot` 96.8% stmts, 85.9% branches, 100% funcs, 99.1% lines (overall thresholds met). Nothing remains; no commits made, as required.

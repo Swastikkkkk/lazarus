@@ -1,0 +1,174 @@
+/**
+ * The chat bot's commands, with no Discord or Slack code in sight.
+ *
+ * runCommand turns one command name and its arguments into a plain-text reply
+ * (at most 1900 characters). "goodnight" and "wakeup" are reserved for the
+ * night's owner; "status" and "report" are open to everyone. A GitHub failure
+ * never leaks its text or the token: the reply is always the same gentle line.
+ */
+
+import type { GithubClient } from "./github.js";
+
+/** Everything runCommand needs beyond the command itself. */
+export interface CommandContext {
+  /** The id of the user who sent the command. */
+  userId: string;
+  /** The user ids allowed to start or stop a night. */
+  allowedUserIds: Set<string>;
+  /** The GitHub client the commands talk through. */
+  github: GithubClient;
+  /** The clock: when "now" is, for the age of a run. */
+  now: () => Date;
+}
+
+/** The reply of runCommand: plain text, at most 1900 characters. */
+export interface CommandResult {
+  text: string;
+}
+
+const MAX_TEXT = 1900;
+const DEFAULT_HOURS = 7;
+const MIN_HOURS = 1;
+const MAX_HOURS = 7;
+/** Above this the night runs in legs: one 330-minute leg, then more. */
+const LONG_NIGHT_THRESHOLD = 5.5;
+
+const OWNER_MESSAGE = "Only the night's owner can start or stop a night.";
+const GITHUB_MESSAGE = "GitHub didn't answer just now, try again in a minute.";
+const UNKNOWN_MESSAGE = "Unknown command. Available: status, report, goodnight [hours], wakeup.";
+const NO_RUN_MESSAGE = "No night has run yet.";
+const NO_REPORT_MESSAGE = "No morning report yet.";
+const BAD_HOURS_MESSAGE = "Pick 1 to 7 hours.";
+const NOTHING_RUNNING_MESSAGE = "No night is running.";
+
+/** Statuses that mean a night is queued or running right now. */
+const ACTIVE_STATUSES = new Set(["queued", "in_progress", "waiting", "requested"]);
+
+/** Runs one chat command and returns its plain-text reply. */
+export async function runCommand(
+  name: string,
+  args: string[],
+  ctx: CommandContext,
+): Promise<CommandResult> {
+  const command = name.trim().toLowerCase();
+  try {
+    switch (command) {
+      case "status":
+        return { text: clip(await statusText(ctx)) };
+      case "report":
+        return { text: clip(await reportText(ctx)) };
+      case "goodnight":
+        if (!isOwner(ctx)) return { text: OWNER_MESSAGE };
+        return { text: clip(await goodnightText(ctx, args)) };
+      case "wakeup":
+        if (!isOwner(ctx)) return { text: OWNER_MESSAGE };
+        return { text: clip(await wakeupText(ctx)) };
+      default:
+        return { text: UNKNOWN_MESSAGE };
+    }
+  } catch {
+    // A GitHub failure (or anything else) never leaks its text or the token.
+    return { text: GITHUB_MESSAGE };
+  }
+}
+
+function isOwner(ctx: CommandContext): boolean {
+  return ctx.allowedUserIds.has(ctx.userId);
+}
+
+/** Keeps a reply at most 1900 characters, marked with "..." when cut. */
+function clip(text: string): string {
+  if (text.length <= MAX_TEXT) return text;
+  return `${text.slice(0, MAX_TEXT - 3)}...`;
+}
+
+function isActive(run: { status: string }): boolean {
+  return ACTIVE_STATUSES.has(run.status);
+}
+
+function ageInMinutes(startedAt: string, now: Date): number {
+  const started = Date.parse(startedAt);
+  if (!Number.isFinite(started)) return 0;
+  return Math.max(0, Math.round((now.getTime() - started) / 60_000));
+}
+
+function ageInHours(startedAt: string, now: Date): number {
+  const started = Date.parse(startedAt);
+  if (!Number.isFinite(started)) return 0;
+  return Math.max(0, Math.round((now.getTime() - started) / 3_600_000));
+}
+
+async function statusText(ctx: CommandContext): Promise<string> {
+  const run = await ctx.github.latestNightRun();
+  if (!run) return NO_RUN_MESSAGE;
+  if (isActive(run)) {
+    const minutes = ageInMinutes(run.startedAt, ctx.now());
+    return `Night ${run.id} is running, started ${minutes} minutes ago\n${run.htmlUrl}`;
+  }
+  const conclusion = run.conclusion ?? run.status;
+  const hours = ageInHours(run.startedAt, ctx.now());
+  return `Last night ${run.id} ended ${conclusion} ${hours} hours ago\n${run.htmlUrl}`;
+}
+
+async function reportText(ctx: CommandContext): Promise<string> {
+  const text = await ctx.github.latestReportText();
+  if (text === null) return NO_REPORT_MESSAGE;
+  return text;
+}
+
+/** Parses the optional hours argument; null means "pick 1 to 7 hours.". */
+function parseHours(arg: string | undefined): number | null {
+  if (arg === undefined) return DEFAULT_HOURS;
+  const value = Number(arg);
+  if (!Number.isFinite(value) || value < MIN_HOURS || value > MAX_HOURS) return null;
+  return value;
+}
+
+/** The exact inputs night.yml gets for a requested night length. */
+function dispatchInputs(hours: number): Record<string, string> {
+  const inputs: Record<string, string> = {
+    target_repo_url: "https://github.com/Swastikkkkk/request.git",
+    target_branch: "master",
+    sonar_project_key: "Swastikkkkk_request",
+    push_patient: "false",
+    runner: "ubuntu-latest",
+    max_jobs: "60",
+    surgeon_minutes: "20",
+    fresh: "true",
+    plan_concerns: "security,deps,smells,bugs,tests",
+    sonar_sources: "index.js,request.js,lib",
+    sonar_tests: "tests",
+    nvidia_key: "1",
+    surgeon_first: "nvidia",
+  };
+  if (hours > LONG_NIGHT_THRESHOLD) {
+    // A long night runs in legs: this leg stops at 330 minutes and the next
+    // one continues with the whole night's budget.
+    inputs.minutes = "330";
+    inputs.legs_left = "1";
+    inputs.night_hours = String(hours);
+  } else {
+    inputs.minutes = String(Math.round(hours * 60 + 12));
+    inputs.legs_left = "0";
+    inputs.night_hours = "";
+  }
+  return inputs;
+}
+
+async function goodnightText(ctx: CommandContext, args: string[]): Promise<string> {
+  const hours = parseHours(args[0]);
+  if (hours === null) return BAD_HOURS_MESSAGE;
+  const run = await ctx.github.latestNightRun();
+  if (run && isActive(run)) {
+    return `Night ${run.id} is already queued or running; nothing new was started.`;
+  }
+  await ctx.github.dispatchNight(dispatchInputs(hours));
+  return `Good night. Lazarus starts a ${hours}-hour night on request now.`;
+}
+
+async function wakeupText(ctx: CommandContext): Promise<string> {
+  const run = await ctx.github.latestNightRun();
+  if (!run || !isActive(run)) return NOTHING_RUNNING_MESSAGE;
+  await ctx.github.cancelRun(run.id);
+  return `Waking the crew: night ${run.id} is stopping; its logs and report still get saved.`;
+}
