@@ -39,6 +39,8 @@ jobs:
           TARGET_REPO_URL: ${{ inputs.target_repo_url }}
           DISCORD_WEBHOOK_URL: ${{ inputs.post && secrets.DISCORD_WEBHOOK_URL || '' }}
           LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/main/reports/${{ inputs.folder }}
+          FI_API_KEY: ${{ secrets.FI_API_KEY }}
+          FI_SECRET_KEY: ${{ secrets.FI_SECRET_KEY }}
         run: |
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
           export LAZARUS_AGENT_MODEL="qwen/qwen4-35b-a3b"

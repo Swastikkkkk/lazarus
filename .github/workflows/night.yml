@@ -306,6 +306,8 @@ jobs:
           DISCORD_BOT_TOKEN: ${{ (steps.night.outcome == 'success' || ((inputs.legs_left == '0' || inputs.legs_left == '') && (steps.night.outcome == 'failure' || steps.night.outcome == 'cancelled'))) && secrets.DISCORD_BOT_TOKEN || '' }}
           DISCORD_CHANNEL_ID: ${{ (steps.night.outcome == 'success' || ((inputs.legs_left == '0' || inputs.legs_left == '') && (steps.night.outcome == 'failure' || steps.night.outcome == 'cancelled'))) && secrets.DISCORD_CHANNEL_ID || '' }}
           LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/main/reports/${{ github.run_id }}
+          FI_API_KEY: ${{ secrets.FI_API_KEY }}
+          FI_SECRET_KEY: ${{ secrets.FI_SECRET_KEY }}
         run: |
           # The Nurse writes its note with the model; without the key it falls back to a plain note.
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY

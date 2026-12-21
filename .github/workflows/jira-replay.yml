@@ -2,7 +2,7 @@ name: jira-replay
 
 # Plays a finished night's log through the real Jira sync, slowly, so the board
 # fills and moves the way it does during a night. Demo only: it reads runs/ and
-# touches nothing but Jira.
+# touches only Jira, the chat webhooks and this repo's issues.
 on:
   workflow_dispatch:
     inputs:
@@ -14,9 +14,18 @@ on:
         description: "Pause after each job event, in seconds"
         required: false
         default: "4"
+      chat:
+        description: "Post each ticket move to Slack and Discord"
+        required: false
+        default: "true"
+      issues:
+        description: "Open and update a GitHub issue per ticket on this repo"
+        required: false
+        default: "true"
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   replay:
@@ -38,15 +47,25 @@ jobs:
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
           STAMPS: ${{ inputs.run_stamps }}
           DELAY: ${{ inputs.delay_seconds }}
+          JIRA_CHAT_UPDATES: ${{ inputs.chat == 'true' && '1' || '' }}
+          DISCORD_WEBHOOK_URL: ${{ inputs.chat == 'true' && secrets.DISCORD_WEBHOOK_URL || '' }}
+          SLACK_WEBHOOK_URL: ${{ inputs.chat == 'true' && secrets.SLACK_WEBHOOK_URL || '' }}
+          LAZARUS_ISSUES_REPO: ${{ inputs.issues == 'true' && github.repository || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           JIRA_API_TOKEN=$(printf '%s' "$JIRA_API_TOKEN" | tr -d '[:space:]'); export JIRA_API_TOKEN
           node --input-type=module -e '
           import fs from "node:fs";
           const { createJiraClient } = await import("./dist/jira/client.js");
           const { createJiraSync, parseAgentAccounts } = await import("./dist/jira/sync.js");
+          const { createJiraNotifier } = await import("./dist/jira/notify.js");
+          const { createIssueTracker } = await import("./dist/jira/issues.js");
+          const notifier = createJiraNotifier({ env: process.env, fetch });
+          const issues = createIssueTracker({ env: process.env, fetch });
+          console.log("chat lines:", notifier ? "on" : "off", "| GitHub issues:", issues ? "on" : "off");
           const client = createJiraClient({ env: process.env, fetch });
           if (!client) { console.log("No Jira settings"); process.exit(1); }
-          const sync = createJiraSync(client, { warn: (m) => console.log("warn:", m), agentAccounts: parseAgentAccounts(process.env.JIRA_AGENT_ACCOUNTS ?? "") });
+          const sync = createJiraSync(client, { warn: (m) => console.log("warn:", m), agentAccounts: parseAgentAccounts(process.env.JIRA_AGENT_ACCOUNTS ?? ""), notifier, issues });
           const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
           const delay = Number(process.env.DELAY) || 4;
           for (const stamp of process.env.STAMPS.split(",").map((s) => s.trim()).filter(Boolean)) {
