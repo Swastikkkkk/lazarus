@@ -246,7 +246,13 @@ jobs:
           NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          # Jira tickets per job; with any of these empty the night skips Jira.
+          JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ vars.JIRA_EMAIL }}
+          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
         run: |
+          JIRA_API_TOKEN=$(printf '%s' "$JIRA_API_TOKEN" | tr -d '[:space:]'); export JIRA_API_TOKEN
           NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
           NVIDIA_API_KEY_2=$(printf '%s' "$NVIDIA_API_KEY_2" | tr -d '[:space:]'); export NVIDIA_API_KEY_2
           GROQ_API_KEY=$(printf '%s' "$GROQ_API_KEY" | tr -d '[:space:]'); export GROQ_API_KEY
