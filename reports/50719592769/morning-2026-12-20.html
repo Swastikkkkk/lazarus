@@ -98,6 +98,10 @@ pre.timeline {
   border-radius: 12px;
   padding: 20px;
 }
+.monitor h2 {
+  color: #9aa0a6;
+  border-bottom: none;
+}
 .monitor-tiles {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -107,12 +111,17 @@ pre.timeline {
   .monitor-tiles { grid-template-columns: repeat(2, 1fr); }
 }
 .tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   border: 1px solid #23272a;
   border-radius: 10px;
   padding: 12px;
 }
-.tile-label { font-size: 12px; color: #9aa0a6; }
-.tile-value { font-size: 26px; font-weight: 600; }
+.tile-label { display: block; font-size: 12px; color: #9aa0a6; }
+.tile-value { display: block; font-size: 26px; font-weight: 600; line-height: 1.1; }
+.tile-change { display: block; font-size: 12px; color: #9aa0a6; }
+.tile-trend { display: block; font-size: 12px; font-weight: 500; }
 .tile-trend-better { color: #8fd6a6; }
 .tile-trend-worse { color: #d6c38f; }
 table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
@@ -142,14 +151,14 @@ code {
 <section class="monitor">
 <h2>Patient monitor</h2>
 <svg class="monitor-svg" viewBox="0 0 1000 180" preserveAspectRatio="none" width="100%" height="180">
-<path class="trace" d="M 0 110 L 42.1 110 L 48.1 128 L 54.1 110 L 66.1 110 L 70.1 102 L 74.1 110 L 76.1 120 L 78.1 25 L 81.1 135 L 84.1 110 L 90.1 100 L 96.1 110 L 90.1 110 L 96.1 98 L 102.1 110 L 114.1 110 L 118.1 102 L 122.1 110 L 124.1 120 L 126.1 25 L 129.1 135 L 132.1 110 L 138.1 100 L 144.1 110 L 138.1 110 L 144.1 98 L 150.1 110 L 164.3 110 L 170.3 128 L 176.3 110 L 188.3 110 L 194.3 128 L 200.3 110 L 1000 110" fill="none" stroke="#8fd6a6" stroke-width="2"/>
+<path class="trace" d="M 0 110 L 42.1 110 L 48.1 128 L 54.1 110 L 60.1 110 L 64.1 102 L 68.1 110 L 70.1 120 L 72.1 25 L 75.1 135 L 78.1 110 L 84.1 100 L 90.1 110 L 96.1 110 L 102.1 98 L 108.1 110 L 114.1 110 L 118.1 102 L 122.1 110 L 124.1 120 L 126.1 25 L 129.1 135 L 132.1 110 L 138.1 100 L 144.1 110 L 150.1 110 L 156.1 98 L 162.1 110 L 168.1 110 L 174.1 128 L 180.1 110 L 186.1 110 L 192.1 128 L 198.1 110 L 1000 110" fill="none" stroke="#8fd6a6" stroke-width="2"/>
 <text class="beat-label" x="48.1" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J03</text>
-<text class="beat-label" x="78.1" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J02</text>
-<text class="beat-label" x="96.1" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J05</text>
+<text class="beat-label" x="72.1" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J02</text>
+<text class="beat-label" x="102.1" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J05</text>
 <text class="beat-label" x="126.1" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J06</text>
-<text class="beat-label" x="144.1" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J04</text>
-<text class="beat-label" x="170.3" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J01</text>
-<text class="beat-label" x="194.3" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J07</text>
+<text class="beat-label" x="156.1" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J04</text>
+<text class="beat-label" x="174.1" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J01</text>
+<text class="beat-label" x="192.1" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J07</text>
 <line x1="891.2" y1="20" x2="891.2" y2="160" stroke="#5b6166" stroke-dasharray="4 4"/>
 <text class="beat-label" x="891.2" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">handover</text>
 </svg>
@@ -157,20 +166,20 @@ code {
 </section>
 <section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
 <p class="attribution">(written by the model)</p>
-<p><strong>Headline:</strong> 2 merged, 3 need a human, 2 correctly left unchanged. One restart on shift.</p>
+<p><strong>Headline:</strong> Quiet shift: 2 merged, 3 handed to a human, 2 correctly left unchanged. No code was wrongly rejected.</p>
 <strong>Notes:</strong>
 <ul>
-<li>J02 merged after all gate checks passed, including 100 percent hotspot review for the uuid override in package.json.</li>
-<li>J06 merged with coverage at 80 and zero duplication; it fixed one bug in lib/oauth.js.</li>
-<li>J01 and J03 need a human: J01 fails at npm test, J03 has 40 new failing tests in the transport_method suites after 2 attempts each.</li>
-<li>J07 is blocked by a stale git worktree: branch lazarus/job-J03 is already checked out, so the surgeon could not start.</li>
-<li>J04 and J05 are correctly left unchanged, since the S4790 hashing warnings are required by OAuth 1.0 body hash and Digest Auth.</li>
+<li>J02 merged after all gate checks passed, including 100 percent hotspots reviewed. It pins uuid in npm overrides to clear the advisories.</li>
+<li>J06 merged with six of six gates green, coverage at 80.0 and zero duplicated lines, so it needed no follow up.</li>
+<li>J01 and J03 need a human after 2 attempts each. J01 fails at npm test exit code 1, and J03 shows 40 new failing tests not in baseline around body transport_method.</li>
+<li>J07 is blocked by an environment fault, not its own change: git worktree add failed because the branch lazarus/job-J03 is already checked out by an existing worktree.</li>
+<li>J04 and J05 are correctly left unchanged per protocol. The flagged S4790 hashing in lib/helpers.js and lib/oauth.js is required by HTTP Digest Authentication and the OAuth 1.0 body hash draft.</li>
 </ul>
 <strong>Next night:</strong>
 <ul>
-<li>Clear the stale lazarus/job-J03 worktree so J07 can start a fresh one.</li>
-<li>Hand J01 and J03 to a human; share the failing transport_method test names to speed review.</li>
-<li>Log J04 and J05 as intentional exceptions so future shifts skip them early.</li>
+<li>Remove or prune the stale lazarus/job-J03 worktree, then retry J07 so it can be re-evaluated on a clean checkout.</li>
+<li>Triage J01 and J03 together since both fail tests. Check whether J03&#39;s 40 new failures share a root cause with J01.</li>
+<li>Record J04 and J05 exceptions in the security review notes so the required S4790 findings are not re-reported each night.</li>
 </ul></section>
 <section class="block"><h2>Vitals before and after</h2><table class="vitals">
 <thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
