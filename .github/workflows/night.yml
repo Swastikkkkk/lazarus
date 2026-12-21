@@ -74,6 +74,8 @@ on:
 
 permissions:
   contents: write
+  # issues: write lets the night open one GitHub issue per Jira ticket in this repo.
+  issues: write
   # actions: read restores the previous leg's state, actions: write starts the next leg.
   actions: write
 
@@ -251,6 +253,13 @@ jobs:
           JIRA_EMAIL: ${{ vars.JIRA_EMAIL }}
           JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
           JIRA_AGENT_ACCOUNTS: ${{ vars.JIRA_AGENT_ACCOUNTS }}
+          JIRA_MAX_TICKETS: ${{ vars.JIRA_MAX_TICKETS || '4' }}
+          # Each ticket move also posts one line to Slack and Discord, and links a GitHub issue here.
+          JIRA_CHAT_UPDATES: '1'
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          LAZARUS_ISSUES_REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
         run: |
           JIRA_API_TOKEN=$(printf '%s' "$JIRA_API_TOKEN" | tr -d '[:space:]'); export JIRA_API_TOKEN
