@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">
+<title>Lazarus chart: request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Poppins, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+.monitor {
+  background: #0d0f10;
+  color: #e6e8e6;
+  border: 1px solid #23272a;
+  border-radius: 12px;
+  padding: 20px;
+}
+.monitor h2 {
+  color: #9aa0a6;
+  border-bottom: none;
+}
+.monitor-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+@media (max-width: 700px) {
+  .monitor-tiles { grid-template-columns: repeat(2, 1fr); }
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid #23272a;
+  border-radius: 10px;
+  padding: 12px;
+}
+.tile-label { display: block; font-size: 12px; color: #9aa0a6; }
+.tile-value { display: block; font-size: 26px; font-weight: 600; line-height: 1.1; }
+.tile-change { display: block; font-size: 12px; color: #9aa0a6; }
+.tile-trend { display: block; font-size: 12px; font-weight: 500; }
+.tile-trend-better { color: #8fd6a6; }
+.tile-trend-worse { color: #d6c38f; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-21T18:54:01.473Z</dd></div><div class="fact"><dt>Discharged</dt><dd>2026-12-21T20:46:23.351Z</dd></div><div class="fact"><dt>Hours on shift</dt><dd><a href="../../runs/2026-12-21T18-54-01Z.jsonl">1.9</a></dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="../../runs/2026-12-21T18-54-01Z.jsonl">0</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace trace_1cdd57dc-3c58-478b-a88f-8bbf0b3bd05e, path agent</dd></div><div class="fact"><dt>Chart source</dt><dd><a href="../../runs/2026-12-21T18-54-01Z.jsonl">2026-12-21T18-54-01Z.jsonl</a></dd></div></dl>
+</header>
+<section class="monitor">
+<h2>Patient monitor</h2>
+<svg class="monitor-svg" viewBox="0 0 1000 180" preserveAspectRatio="none" width="100%" height="180">
+<path class="trace" d="M 0 110 L 554.5 110 L 560.5 128 L 566.5 110 L 596.7 110 L 602.7 98 L 608.7 110 L 621.5 110 L 627.5 98 L 633.5 110 L 982 110 L 988 128 L 994 110 L 1000 110" fill="none" stroke="#8fd6a6" stroke-width="2"/>
+<text class="beat-label" x="560.5" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J01</text>
+<text class="beat-label" x="602.7" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J04</text>
+<text class="beat-label" x="627.5" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J05</text>
+<text class="beat-label" x="988" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J02</text>
+</svg>
+<div class="monitor-tiles"><div class="tile"><span class="tile-label">Critical warnings</span><span class="tile-value">0</span><span class="tile-change">before 0 after 0</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">High warnings</span><span class="tile-value">0</span><span class="tile-change">before 0 after 0</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">All warnings</span><span class="tile-value">8</span><span class="tile-change">before 8 after 8</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">Merged</span><span class="tile-value">0</span></div><div class="tile"><span class="tile-label">No safe fix</span><span class="tile-value">2</span></div><div class="tile"><span class="tile-label">Needs a person</span><span class="tile-value">2</span></div><div class="tile"><span class="tile-label">Hours on shift</span><span class="tile-value">1.9</span></div><div class="tile"><span class="tile-label">Shift handovers</span><span class="tile-value">0</span></div></div>
+</section>
+<section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
+<p class="attribution">(written by the model)</p>
+<p><strong>Headline:</strong> Quiet night: 2 jobs await humans after failed attempts, 2 correctly left unchanged by protocol, 0 merged.</p>
+<strong>Notes:</strong>
+<ul>
+<li>J01 needs a human at the surgeon stage after 2 attempts: npm test exited with code 1.</li>
+<li>J02 needs a human at the surgeon stage after 2 attempts: npm run test-cov has 40 new failing tests not in baseline, covering body transport_method and form options.</li>
+<li>J04 was correctly left unchanged: the javascript:S4790 finding in lib/helpers.js is required by HTTP Digest authentication in lib/auth.js.</li>
+<li>J05 was correctly left unchanged: the javascript:S4790 finding in lib/oauth.js is required by OAuth 1.0 body hash signing.</li>
+<li>Totals for the night: 0 merged, 2 needs_human, 2 no_safe_fix, 1.9 hours on shift, no restarts.</li>
+</ul>
+<strong>Next night:</strong>
+<ul>
+<li>Have a human review J01 failing tests and J02 coverage failures, starting with the transport_method test group.</li>
+<li>Keep J04 and J05 flagged as expected no_safe_fix items so they are not reprocessed nightly.</li>
+</ul></section>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="../../runs/2026-12-21T18-54-01Z.jsonl">passing</a></td><td><a href="../../runs/2026-12-21T18-54-01Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="../../runs/2026-12-21T18-54-01Z.jsonl">1476</a></td><td><a href="../../runs/2026-12-21T18-54-01Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.5%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="../../runs/2026-12-21T18-54-01Z.jsonl">8</a></td><td><a href="../../runs/2026-12-21T18-54-01Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="../../runs/2026-12-21T18-54-01Z.jsonl">2</a></td><td><a href="../../runs/2026-12-21T18-54-01Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">18:54:01 night    night.started night opened for master
+18:54:01 triage   triage.step.started [triage] admission step install started
+18:54:15 triage   triage.step.finished [triage] admission step install done
+18:54:15 triage   triage.step.started [triage] admission step build started
+18:54:15 triage   triage.step.finished [triage] admission step build done
+18:54:15 triage   triage.step.started [triage] admission step tests started
+18:54:21 triage   triage.step.finished [triage] admission step tests done
+18:54:21 triage   triage.step.started [triage] admission step audit started
+18:54:23 triage   triage.step.finished [triage] admission step audit done
+18:54:23 triage   triage.step.started [triage] admission step outdated started
+18:54:24 triage   triage.step.finished [triage] admission step outdated done
+18:54:24 triage   triage.step.started [triage] admission step sonar started
+18:54:24 triage   triage.step.finished [triage] admission step sonar done
+18:54:24 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 8 findings, 2 outdated deps
+18:54:59 triage   triage.diagnosis {&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model diagnosis accepted&quot;,&quot;summary&quot;:&quot;34 of 1510 tests fail (npm run test-cov exits 1), conc...
+18:56:57 planner  planner.lessons {&quot;count&quot;:0,&quot;demoted&quot;:[]}
+18:56:57 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;droppedJobs&quot;:[],&quot;traceId&quot;...
+18:56:57 planner  planner.plan {&quot;jobs&quot;:[{&quot;id&quot;:&quot;J01&quot;,&quot;title&quot;:&quot;Fix the 34 failing tests&quot;,&quot;concern&quot;:&quot;tests&quot;,&quot;doneCondition&quot;:&quot;npm test exits 0 and repor...
+18:56:57 night    job.started [J01] started: Fix the 34 failing tests
+18:56:57 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+18:57:00 jira     jira.warn {&quot;message&quot;:&quot;GitHub API POST /repos/Swastikkkkk/lazarus/issues failed with status 422&quot;}
+19:26:59 surgeon  tirion.finished [J01] CRASH: Tirion exited with code 1
+19:26:59 surgeon  tirion.incomplete [J01] {&quot;exitCode&quot;:1,&quot;reason&quot;:null}
+19:26:59 surgeon  surgeon.committed [J01] {&quot;commitSha&quot;:&quot;bb7798efa60a5ef9d461c947b6cb9006e35bb2bb&quot;}
+19:26:59 verifier job.rejected [J01] REJECTED at policy: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN ENCRYPTED PRIVATE KEY-----; policy:diff-budget: Diff has 612 changed lines, exceeding budget of 400
+19:26:59 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+19:56:53 surgeon  tirion.finished [J01] Tirion finished in 1794s
+19:56:53 surgeon  surgeon.committed [J01] {&quot;commitSha&quot;:&quot;e3cb1e3374b6d5d01d006308b6f109225ce1ddd1&quot;}
+19:57:00 verifier tests.result [J01] tests FAILED: npm test exited with code 1
+19:57:00 verifier job.rejected [J01] REJECTED at verification: npm test exited with code 1
+19:57:00 night    job.needs_human [J01] NEEDS HUMAN after 2 attempts: npm test exited with code 1
+19:57:00 night    job.started [J04] started: Fix 1 SonarQube vulnerability in lib/helpers.js
+19:57:00 surgeon  surgeon.started [J04] worktree on branch lazarus/job-J04
+20:01:44 surgeon  tirion.finished [J04] Tirion finished in 284s
+20:01:44 surgeon  surgeon.no_change [J04] {&quot;commitSha&quot;:null}
+20:01:44 night    job.no_safe_fix [J04] {&quot;jobId&quot;:&quot;J04&quot;,&quot;reason&quot;:&quot;No safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication (R...
+20:01:44 night    job.started [J05] started: Fix 1 SonarQube vulnerability in lib/oauth.js
+20:01:44 surgeon  surgeon.started [J05] worktree on branch lazarus/job-J05
+20:04:31 surgeon  tirion.finished [J05] Tirion finished in 167s
+20:04:31 surgeon  surgeon.no_change [J05] {&quot;commitSha&quot;:null}
+20:04:31 night    job.no_safe_fix [J05] {&quot;jobId&quot;:&quot;J05&quot;,&quot;reason&quot;:&quot;no safe fix: javascript:S4790 in lib/oauth.js is required by OAuth 1.0 (body hash signing)&quot;}
+20:04:33 night    job.started [J02] started: Update tape to the latest version
+20:04:33 surgeon  surgeon.started [J02] worktree on branch lazarus/job-J02
+20:19:52 surgeon  tirion.finished [J02] Tirion finished in 918s
+20:19:52 surgeon  surgeon.committed [J02] {&quot;commitSha&quot;:&quot;10fb2cc73b2f205f413750ba38856cadf864f542&quot;}
+20:20:00 verifier verifier.tests.retry [J02] {&quot;firstRunFailed&quot;:40,&quot;newFailures&quot;:40}
+20:20:05 verifier verifier.tests.retry [J02] {&quot;secondRunFailed&quot;:40,&quot;newFailures&quot;:40}
+20:20:05 verifier verifier.flaky_tests [J02] {&quot;names&quot;:[&quot;body transport_method + form option + url params &gt; should be deeply equivalent&quot;,&quot;body transport_method &gt; s...
+20:20:06 verifier tests.result [J02] tests FAILED: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+20:20:06 verifier job.rejected [J02] REJECTED at verification: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+20:20:06 surgeon  surgeon.started [J02] worktree on branch lazarus/job-J02
+20:46:10 surgeon  tirion.finished [J02] Tirion finished in 1564s
+20:46:11 surgeon  surgeon.no_change [J02] {&quot;commitSha&quot;:null}
+20:46:11 night    job.reverify_existing [J02] {&quot;jobId&quot;:&quot;J02&quot;,&quot;attempt&quot;:2,&quot;commits&quot;:1}
+20:46:17 verifier verifier.tests.retry [J02] {&quot;firstRunFailed&quot;:40,&quot;newFailures&quot;:40}
+20:46:22 verifier verifier.tests.retry [J02] {&quot;secondRunFailed&quot;:40,&quot;newFailures&quot;:40}
+20:46:22 verifier verifier.flaky_tests [J02] {&quot;names&quot;:[&quot;body transport_method + form option + url params &gt; should be deeply equivalent&quot;,&quot;body transport_method &gt; s...
+20:46:23 verifier tests.result [J02] tests FAILED: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+20:46:23 verifier job.rejected [J02] REJECTED at verification: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+20:46:23 night    job.needs_human [J02] NEEDS HUMAN after 2 attempts: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...
+20:46:23 night    night.finished night closed: NIGHT_MAX_JOBS, 0 merged, 2 needs-human</pre></section>
+<section class="block"><h2>Treatment log</h2><li>No jobs merged tonight.</li></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">rejected fix</span> J01 was rejected at policy: policy:no-secrets: Added line contains secret pattern &quot;-----BEGIN&quot;: -----BEGIN ENCRYPTED PRIVATE KEY-----; policy:diff-budget: Diff has 612 changed lines, exceeding budget of 400</li>
+<li><span class="kind">rejected fix</span> J01 was rejected at verification: npm test exited with code 1</li>
+<li><span class="kind">rejected fix</span> J02 was rejected at verification (after 2 attempts): npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...</li>
+<li><span class="kind">needs a human</span> J01 needs a human after 2 attempts: npm test exited with code 1</li>
+<li><span class="kind">needs a human</span> J02 needs a human after 2 attempts: npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, http over https, tunnel=default &gt; should be deeply equivalent, http over https, tunnel=false &gt; should be deeply equivalent, http over https, tunnel=true &gt; should be deeply equivalent ...</li>
+<li><span class="kind">crash</span> J01: Tirion exited with code 1</li></ul></section>
+<section class="block"><h2>No safe fix</h2><ul><li><strong>J04 (Fix 1 SonarQube vulnerability in lib/helpers.js)</strong>: No safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication (RFC 2617 MD5 / MD5-sess digest response computation in lib/auth.js).</li>
+<li><strong>J05 (Fix 1 SonarQube vulnerability in lib/oauth.js)</strong>: no safe fix: javascript:S4790 in lib/oauth.js is required by OAuth 1.0 (body hash signing)</li></ul></section>
+
+<section id="futureagi">
+<h2>Checked by Future AGI</h2>
+<p>Future AGI: 1 of 1 offline checks passed, cloud scores off (no Future AGI keys)</p>
+<table>
+<tr><th>Check</th><th>Metric</th><th>Score</th><th>Result</th></tr>
+<tr><td>handover</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
+</table>
+</section>
+</main>
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script>
+window.addEventListener("DOMContentLoaded", function () {
+  if (!window.gsap) {
+    return;
+  }
+  var trace = document.querySelector(".monitor .trace");
+  if (trace) {
+    var length = trace.getTotalLength();
+    trace.style.strokeDasharray = String(length);
+    trace.style.strokeDashoffset = String(length);
+    window.gsap.to(trace, { strokeDashoffset: 0, duration: 3.5, ease: "none" });
+  }
+  window.gsap.from(".monitor .beat-label", { opacity: 0, duration: 0.6, stagger: 0.05 });
+  window.gsap.from(".monitor .tile", { y: 12, opacity: 0, duration: 0.5, stagger: 0.06 });
+});
+</script>
+</body>
+</html>

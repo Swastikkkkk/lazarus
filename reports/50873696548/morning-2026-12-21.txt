@@ -1,0 +1,14 @@
+🫀 Lazarus night on request
+⏱ 1.9 h on shift · 🔁 0 handovers
+✅ 0 merged · 🛑 2 no safe fix · 🙋 2 need you
+
+🙋 Needs you
+• J01 npm test exited with code 1
+• J02 npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + fo...
+🛑 No safe fix
+• J04 Fix 1 SonarQube vulnerability in lib/helpers.js
+• J05 Fix 1 SonarQube vulnerability in lib/oauth.js
+
+📄 Report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50873696548
+🔗 Run: https://github.com/Swastikkkkk/lazarus/actions/runs/50873696548
+Future AGI: 1 of 1 offline checks passed, cloud scores off (no Future AGI keys)
