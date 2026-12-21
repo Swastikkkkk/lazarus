@@ -1,21 +1,17 @@
-Quiet night: 2 merged clean, 3 handed to a human, 2 correctly left unchanged by protocol.
-Lazarus is a night crew of AI agents that looks after an abandoned open-source library while you sleep. Last night it worked on request for 6.2 hours.
+🫀 Lazarus night on request
+⏱ 6.2 h on shift · 🔁 1 handover
+✅ 2 merged · 🛑 2 no safe fix · 🙋 3 need you
+🩺 Warnings 24 → 21
 
-What changed:
-bugs found by SonarQube: 1 to 0 (better)
-known security warnings in its packages: 24 to 21 (better)
-packages behind their latest version: 1 to 2 (worse)
+✅ Merged
+• J02 Add an npm overrides entry in package.json that pins uuid to the lo...
+• J06 Fix 1 SonarQube bug in lib/oauth.js
+🙋 Needs you
+• J03 npm run test-cov has 40 new failing test(s) not in baseline: body transport_method + fo...
+• J01 npm test exited with code 1
+• J07 git worktree add failed with code 128: Preparing worktree (checking out 'lazarus/job-J03')
+🛑 No safe fix
+• J05 Fix 1 SonarQube vulnerability in lib/oauth.js
+• J04 Fix 1 SonarQube vulnerability in lib/helpers.js
 
-Fixed:
-2 fixes were merged after passing the tests and the SonarQube quality gate:
-- Add an npm overrides entry in package.json that pins uuid to the lowest version that clears the advisories, then install
-and 1 more
-
-What went wrong:
-- J07 (Update uuid to the latest version) failed: J07 was rejected at surgeon (after 3 attempts): git worktree add failed with code 128: Preparing worktree (checking out 'lazarus/job-J03')
-fatal: 'lazarus/job-J03' is already used by worktree at '/home/runner/work/lazarus/lazarus/workspace/worktrees/J03'; J07 needs a human after 2 attempts: git worktree add failed with code 128: Preparing worktree (checking out 'lazarus/job-J03')
-fatal: 'lazarus/job-J03' is already used by worktree at '/home/runner/work/lazarus/lazarus/workspace/worktrees/J03'; J07 needs a human after 2 attempts: git worktree add failed with code 128: Preparing worktree (checking out 'lazarus/job-J03')
-fatal: 'lazarus/job-J03' is already used by worktree at '/home/runner/work/lazarus/lazarus/workspace/worktrees/J03'.
-and 3 more
-
-Needs you:
+📄 Report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/50719592769
