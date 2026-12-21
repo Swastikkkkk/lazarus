@@ -9,7 +9,26 @@ vi.mock("../../src/nurse/morning.js", () => ({
   writeMorningReport: vi.fn(),
 }));
 
+vi.mock("@future-agi/ai-evaluation", () => ({
+  /** The fake SDK client: the constructor fails on the marker key, every call fails. */
+  Evaluator: class {
+    constructor(options: { fiApiKey?: string }) {
+      if (options.fiApiKey === "fi-marker-throw") {
+        throw new Error("the SDK client cannot be built");
+      }
+    }
+    async evaluate(): Promise<never> {
+      throw new Error("the SDK call failed");
+    }
+  },
+}));
+
+vi.mock("../../src/handover/discord.js", () => ({
+  postDiscordMessage: vi.fn(async () => ({ posted: false, reason: "no webhook in the test" })),
+}));
+
 import { writeMorningReport } from "../../src/nurse/morning.js";
+import { postDiscordMessage } from "../../src/handover/discord.js";
 import { runReportCli } from "../../src/cli-report.js";
 
 function makeVitalsRow(overrides: Partial<VitalsRow> = {}): VitalsRow {
@@ -229,22 +248,33 @@ describe("buildChatCard", () => {
   });
 });
 
+/** Seeds the mocked morning report: its model plus the .md and .html files the CLI updates. */
+async function seedMockedMorning(reportsDir: string, model: MorningModel): Promise<void> {
+  vi.mocked(writeMorningReport).mockResolvedValue({
+    runStamp: "2026-12-20T20-00-00Z",
+    date: "2026-12-20",
+    markdownPath: path.join(reportsDir, "morning-2026-12-20.md"),
+    htmlPath: path.join(reportsDir, "morning-2026-12-20.html"),
+    model,
+    lessonsRecorded: 0,
+    nurse: { note: { headline: "A quiet night.", notes: [], nextNight: [] }, path: "fallback", reason: "test" },
+  });
+  await fs.writeFile(path.join(reportsDir, "morning-2026-12-20.md"), "# Morning report: request\n", "utf8");
+  await fs.writeFile(
+    path.join(reportsDir, "morning-2026-12-20.html"),
+    "<!doctype html><html><body><main><p>chart</p></main></body></html>",
+    "utf8",
+  );
+}
+
 describe("the report command writes the card", () => {
-  it("writes the card text to the .txt file", async () => {
+  it("writes the card text to the .txt file, the Future AGI line last", async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-card-"));
     try {
       const reportsDir = path.join(tmpDir, "reports");
       await fs.mkdir(reportsDir, { recursive: true });
       const model = night6Model();
-      vi.mocked(writeMorningReport).mockResolvedValue({
-        runStamp: "2026-12-20T20-00-00Z",
-        date: "2026-12-20",
-        markdownPath: path.join(reportsDir, "morning-2026-12-20.md"),
-        htmlPath: path.join(reportsDir, "morning-2026-12-20.html"),
-        model,
-        lessonsRecorded: 0,
-        nurse: { note: { headline: "A quiet night.", notes: [], nextNight: [] }, path: "fallback", reason: "test" },
-      });
+      await seedMockedMorning(reportsDir, model);
       const stdout: string[] = [];
       const exit = await runReportCli(
         {
@@ -261,9 +291,152 @@ describe("the report command writes the card", () => {
       );
       expect(exit).toBe(0);
       const card = await fs.readFile(path.join(reportsDir, "morning-2026-12-20.txt"), "utf8");
-      expect(card).toBe(buildChatCard(model, { reportUrl: "https://example.com/report", runUrl: "https://example.com/run" }).text);
+      const cardText = buildChatCard(model, { reportUrl: "https://example.com/report", runUrl: "https://example.com/run" }).text;
+      expect(card.startsWith(cardText)).toBe(true);
+      expect(card.split("\n").at(-1)).toBe("Future AGI: 4 of 4 ticket checks passed");
       expect(card).toContain("🫀 Lazarus night on request");
       expect(card).toContain("📄 Report: https://example.com/report");
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the report command and Future AGI", () => {
+  it("writes the .eval.json with the local results and the summary line without FI keys", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-eval-"));
+    try {
+      const reportsDir = path.join(tmpDir, "reports");
+      await fs.mkdir(reportsDir, { recursive: true });
+      await seedMockedMorning(reportsDir, night6Model());
+      const stderr: string[] = [];
+      const exit = await runReportCli(
+        {
+          env: {},
+          runsDir: path.join(tmpDir, "runs"),
+          reportsDir,
+          stdout: { write: () => {} },
+          stderr: { write: (text: string) => stderr.push(text) },
+        },
+        [],
+      );
+      expect(exit).toBe(0);
+      expect(stderr.join("")).toBe("");
+
+      const results = JSON.parse(await fs.readFile(path.join(reportsDir, "morning-2026-12-20.eval.json"), "utf8"));
+      expect(results.local).toHaveLength(5);
+      expect(results.local.every((check: { passed: boolean }) => check.passed)).toBe(true);
+      expect(results.cloud).toEqual([]);
+      expect(results.summary.text).toBe("Future AGI: 4 of 4 ticket checks passed");
+      const serialized = JSON.stringify(results);
+      expect(serialized).not.toContain("fiApiKey");
+      expect(serialized).not.toContain("fiSecretKey");
+
+      const card = await fs.readFile(path.join(reportsDir, "morning-2026-12-20.txt"), "utf8");
+      expect(card.split("\n").at(-1)).toBe("Future AGI: 4 of 4 ticket checks passed");
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("adds the section to the HTML and markdown reports and the line to the Discord message", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-eval-"));
+    try {
+      const reportsDir = path.join(tmpDir, "reports");
+      await fs.mkdir(reportsDir, { recursive: true });
+      await seedMockedMorning(reportsDir, night6Model());
+      vi.mocked(postDiscordMessage).mockClear();
+      const exit = await runReportCli(
+        {
+          env: {},
+          runsDir: path.join(tmpDir, "runs"),
+          reportsDir,
+          stdout: { write: () => {} },
+          stderr: { write: () => {} },
+        },
+        [],
+      );
+      expect(exit).toBe(0);
+
+      const html = await fs.readFile(path.join(reportsDir, "morning-2026-12-20.html"), "utf8");
+      expect(html).toContain('<section id="futureagi">');
+      expect(html).toContain("Checked by Future AGI");
+      expect(html.indexOf('<section id="futureagi">')).toBeLessThan(html.indexOf("</main>"));
+
+      const markdown = await fs.readFile(path.join(reportsDir, "morning-2026-12-20.md"), "utf8");
+      expect(markdown).toContain("## Checked by Future AGI");
+      expect(markdown).toContain("| handover | length_less_than | 1.00 | passed |");
+
+      const message = vi.mocked(postDiscordMessage).mock.calls[0]?.[0].message;
+      expect(message?.content.endsWith("Future AGI: 4 of 4 ticket checks passed")).toBe(true);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the report and exits 0 when the Future AGI client cannot be built", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-eval-"));
+    try {
+      const reportsDir = path.join(tmpDir, "reports");
+      await fs.mkdir(reportsDir, { recursive: true });
+      await seedMockedMorning(reportsDir, night6Model());
+      const stderr: string[] = [];
+      const exit = await runReportCli(
+        {
+          env: { FI_API_KEY: "fi-marker-throw", FI_SECRET_KEY: "fi-marker-secret" },
+          runsDir: path.join(tmpDir, "runs"),
+          reportsDir,
+          stdout: { write: () => {} },
+          stderr: { write: (text: string) => stderr.push(text) },
+        },
+        [],
+      );
+      expect(exit).toBe(0);
+      expect(stderr.join("")).toContain("Future AGI: not scored");
+      const card = await fs.readFile(path.join(reportsDir, "morning-2026-12-20.txt"), "utf8");
+      expect(card.startsWith("🫀 Lazarus night on request")).toBe(true);
+      expect(card).not.toContain("Future AGI:");
+      await expect(fs.readFile(path.join(reportsDir, "morning-2026-12-20.eval.json"), "utf8")).rejects.toThrow();
+      const html = await fs.readFile(path.join(reportsDir, "morning-2026-12-20.html"), "utf8");
+      expect(html).not.toContain("futureagi");
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("carries not scored cloud results when the SDK call throws, and exits 0", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lazarus-eval-"));
+    try {
+      const reportsDir = path.join(tmpDir, "reports");
+      await fs.mkdir(reportsDir, { recursive: true });
+      await seedMockedMorning(reportsDir, night6Model());
+      const stderr: string[] = [];
+      const exit = await runReportCli(
+        {
+          env: { FI_API_KEY: "fi-test-key", FI_SECRET_KEY: "fi-test-secret" },
+          runsDir: path.join(tmpDir, "runs"),
+          reportsDir,
+          stdout: { write: () => {} },
+          stderr: { write: (text: string) => stderr.push(text) },
+        },
+        [],
+      );
+      expect(exit).toBe(0);
+      expect(stderr.join("")).toBe("");
+
+      const results = JSON.parse(await fs.readFile(path.join(reportsDir, "morning-2026-12-20.eval.json"), "utf8"));
+      expect(results.cloud).toEqual([
+        { name: "handover", metric: "Groundedness", score: null, reason: "not scored" },
+        { name: "handover", metric: "Factual Accuracy", score: null, reason: "not scored" },
+      ]);
+      expect(results.summary.text).toBe(
+        "Future AGI: handover grounded not scored, facts not scored, 4 of 4 ticket checks passed",
+      );
+      expect(JSON.stringify(results)).not.toContain("fi-test-key");
+      const card = await fs.readFile(path.join(reportsDir, "morning-2026-12-20.txt"), "utf8");
+      expect(card.split("\n").at(-1)).toBe(
+        "Future AGI: handover grounded not scored, facts not scored, 4 of 4 ticket checks passed",
+      );
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }

@@ -13,6 +13,16 @@ import { writeMorningReport, type MorningOptions, type MorningResult } from "./n
 import { buildChatCard } from "./handover/card.js";
 import { summaryDiscordMessage } from "./handover/summary.js";
 import { postDiscordMessage } from "./handover/discord.js";
+import {
+  buildEvalCases,
+  createFutureAgiEvaluator,
+  runLocalChecks,
+  summarize,
+  type CloudCheckResult,
+  type EvalSummary,
+  type LocalCheckResult,
+} from "./eval/futureagi.js";
+import { evalSectionHtml, evalSectionMarkdown, insertEvalSection } from "./eval/report-section.js";
 
 interface Output {
   write(text: string): unknown;
@@ -51,18 +61,52 @@ export async function runReportCli(options: ReportCliOptions = {}, args: readonl
 
     const summary = buildChatCard(morning.model, { reportUrl, runUrl });
 
-    // Write summary text file next to markdown report
+    // Future AGI scores for the card and the ticket titles. Nothing here may
+    // fail the report: any error becomes one stderr line and the report goes on.
+    let localResults: LocalCheckResult[] = [];
+    let cloudResults: CloudCheckResult[] = [];
+    let evalSummary: EvalSummary | null = null;
+    try {
+      const cases = buildEvalCases(morning.model, summary.text);
+      localResults = runLocalChecks(cases);
+      cloudResults = (await createFutureAgiEvaluator({ env })?.runCloud(cases)) ?? [];
+      evalSummary = summarize([...localResults, ...cloudResults]);
+    } catch {
+      stderr.write("Future AGI: not scored\n");
+    }
+
+    // Write summary text file next to markdown report, the eval line last.
     const summaryPath = morning.markdownPath.replace(/\.md$/, ".txt");
-    await fs.writeFile(summaryPath, summary.text, "utf8");
+    const cardText = evalSummary === null ? summary.text : `${summary.text}\n${evalSummary.text}`;
+    await fs.writeFile(summaryPath, cardText, "utf8");
+
+    // The scores as JSON next to the markdown report, and as report sections.
+    if (evalSummary !== null) {
+      const evalPath = morning.markdownPath.replace(/\.md$/, ".eval.json");
+      const results = { local: localResults, cloud: cloudResults, summary: evalSummary };
+      await fs.writeFile(evalPath, `${JSON.stringify(results, null, 2)}\n`, "utf8");
+      const html = await fs.readFile(morning.htmlPath, "utf8");
+      await fs.writeFile(
+        morning.htmlPath,
+        insertEvalSection(html, evalSectionHtml(evalSummary, localResults, cloudResults)),
+        "utf8",
+      );
+      const markdown = await fs.readFile(morning.markdownPath, "utf8");
+      await fs.writeFile(
+        morning.markdownPath,
+        `${markdown.trimEnd()}\n\n${evalSectionMarkdown(evalSummary, localResults, cloudResults)}\n`,
+        "utf8",
+      );
+    }
 
     stdout.write(`Morning report for run ${morning.runStamp} written:\n`);
     stdout.write(`  ${morning.markdownPath}\n`);
     stdout.write(`  ${morning.htmlPath}\n`);
     stdout.write(`  ${summaryPath}\n`);
 
-    // Post to Discord if configured
+    // Post to Discord if configured; the eval line rides the message so chat shows it.
     const discordResult = await postDiscordMessage({
-      message: summaryDiscordMessage(summary),
+      message: summaryDiscordMessage({ subject: summary.subject, text: cardText }),
       env,
     });
 
