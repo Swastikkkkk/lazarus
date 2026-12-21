@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "night": "node dist/cli.js",
-    "report": "node dist/cli-report.js"
+    "report": "node dist/cli-report.js",
+    "bot:register": "node dist/bot/register-discord.js"
   },
   "dependencies": {
     "@future-agi/omega-core": "^1.4.2",
