@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ticketDescription, ticketSummary, ticketTitle } from "../../src/jira/titles.js";
+import {
+  guessConcern,
+  ticketDescription,
+  ticketSummary,
+  ticketTitle,
+} from "../../src/jira/titles.js";
 
 /** The night id of night 6, the run these real titles come from. */
 const NIGHT = "night-50683476196";
@@ -83,9 +88,39 @@ describe("ticketTitle", () => {
   });
 
   it("uses a generic name for a concern it does not know", () => {
-    expect(ticketTitle({ id: "J01", title: "Fix the 34 failing tests", concern: "" })).toBe("Fix a flagged issue");
+    expect(ticketTitle({ id: "J01", title: "Rename the helper", concern: "" })).toBe("Fix a flagged issue");
     expect(ticketTitle({ id: "J01", title: "Fix the 34 failing tests", concern: "nonsense" })).toBe(
       "Fix a flagged issue",
+    );
+  });
+
+  it("guesses the concern of a job the plan never named", () => {
+    expect(ticketTitle({ id: "J03", title: "Update tape to the latest version", concern: "" })).toBe(
+      "Upgrade tape safely",
+    );
+    expect(
+      ticketTitle({
+        id: "J02",
+        title: "Update braces to the latest version",
+        concern: "",
+        doneCondition: "npm audit reports no advisories for braces",
+      }),
+    ).toBe("Close the braces security advisory");
+    expect(ticketTitle({ id: "J01", title: "Fix the 34 failing tests", concern: "" })).toBe(
+      "Get the test suite passing",
+    );
+  });
+
+  it("keeps the generic name for a job the plan never named whose words imply no concern", () => {
+    expect(ticketTitle({ id: "J09", title: "Rename the helper", concern: "" })).toBe("Fix a flagged issue");
+  });
+
+  it("never lets a guess override a known concern", () => {
+    expect(ticketTitle({ id: "J03", title: "Update tape to the latest version", concern: "smells" })).toBe(
+      "Tidy up flagged code",
+    );
+    expect(ticketTitle({ id: "J01", title: "Fix the 34 failing tests", concern: "build" })).toBe(
+      "Make the build pass again",
     );
   });
 
@@ -127,6 +162,52 @@ describe("ticketSummary", () => {
     expect(ticketSummary({ id: "J02", title: "Patch deps", concern: "deps" })).toBe(
       "Upgrade an outdated package (J02)",
     );
+  });
+
+  it("names a job the plan never named by the concern its words imply", () => {
+    expect(ticketSummary({ id: "J03", title: "Update tape to the latest version", concern: "" })).toBe(
+      "Upgrade tape safely (J03)",
+    );
+    expect(ticketSummary({ id: "J09", title: "Rename the helper", concern: "" })).toBe(
+      "Fix a flagged issue (J09)",
+    );
+  });
+});
+
+describe("guessConcern", () => {
+  it("guesses deps from a title that opens with update or upgrade", () => {
+    expect(guessConcern("Update tape to the latest version")).toBe("deps");
+    expect(guessConcern("Upgrade tape to 2.0.0")).toBe("deps");
+    expect(guessConcern("updated tape")).toBe("");
+  });
+
+  it("guesses deps from a done condition about npm outdated", () => {
+    expect(guessConcern("Patch the dependency tree", "npm outdated exits 0")).toBe("deps");
+  });
+
+  it("guesses security from either side mentioning audit, advisory, CVE or vulnerab", () => {
+    expect(guessConcern("Clear the vulnerabilities", "")).toBe("security");
+    expect(guessConcern("Bump the package", "npm audit reports no advisories for braces")).toBe("security");
+    expect(guessConcern("Close CVE-2024-1234")).toBe("security");
+    expect(guessConcern("Pin the package", "the advisory is cleared")).toBe("security");
+  });
+
+  it("guesses tests, build, bugs and smells from the words they carry", () => {
+    expect(guessConcern("Fix the 34 failing tests")).toBe("tests");
+    expect(guessConcern("Steady the night", "the test suite is green")).toBe("tests");
+    expect(guessConcern("Make npm run build exit 0")).toBe("build");
+    expect(guessConcern("Steady the night", "the project compiles cleanly")).toBe("build");
+    expect(guessConcern("Fix issue #3: the tunnel hangs")).toBe("");
+    expect(guessConcern("Fix 1 SonarQube bug in lib/oauth.js")).toBe("bugs");
+    expect(guessConcern("Clear the 12 SonarQube code smells")).toBe("smells");
+    expect(guessConcern("Tidy up the parser")).toBe("smells");
+    expect(guessConcern("Refactor the planner")).toBe("smells");
+    expect(guessConcern("Fix code in request.js")).toBe("smells");
+  });
+
+  it("guesses no concern for words that carry none", () => {
+    expect(guessConcern("Rename the helper")).toBe("");
+    expect(guessConcern("")).toBe("");
   });
 });
 

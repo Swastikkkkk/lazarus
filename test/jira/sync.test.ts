@@ -208,14 +208,14 @@ describe("createJiraSync", () => {
     await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
     await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Fix build" } });
     expect(warns).toEqual(["Jira API POST /rest/api/3/issue failed with status 500"]);
-    expect(calls).toEqual([`find ${LABEL_J01}`, `create Fix a flagged issue (J01)`]);
+    expect(calls).toEqual([`find ${LABEL_J01}`, `create Make the build pass again (J01)`]);
     // A later event on the same job still runs: the failed call did not poison the chain.
     await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Fix build" } });
     expect(calls).toEqual([
       `find ${LABEL_J01}`,
-      `create Fix a flagged issue (J01)`,
+      `create Make the build pass again (J01)`,
       `find ${LABEL_J01}`,
-      `create Fix a flagged issue (J01)`,
+      `create Make the build pass again (J01)`,
     ]);
   });
 
@@ -270,7 +270,7 @@ describe("createJiraSync", () => {
     expect(calls).toEqual([]);
     // And the night id only counts from night.started onwards.
     await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: "Fix build" } });
-    expect(calls).toEqual([`find ${LABEL_J01}`, `create Fix a flagged issue (J01)`, `transition LAZ-1 In Progress`]);
+    expect(calls).toEqual([`find ${LABEL_J01}`, `create Make the build pass again (J01)`, `transition LAZ-1 In Progress`]);
   });
 
   const ACCOUNTS = {

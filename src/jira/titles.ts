@@ -5,7 +5,9 @@
  * characters) picked by the job's concern; ticketSummary wraps that name
  * with the job id, the form every crew ticket summary carries.
  * ticketDescription spells out the job and the four crew roles on the
- * ticket, so a reader of Jira alone knows who does what.
+ * ticket, so a reader of Jira alone knows who does what. The three name the
+ * job by concernFor, which falls back to guessConcern when the plan named no
+ * concern, so a job event of a planless leg still reads like its work.
  */
 
 /** Longest a readable ticket name may grow; longer names fall back to the generic one. */
@@ -22,6 +24,9 @@ export interface TicketJob {
   /** The concrete check the Verifier runs; absent for jobs the plan never named. */
   doneCondition?: string;
 }
+
+/** Matches a title that opens with an update or upgrade word. */
+const TITLE_OPENS_UPDATE = /^(?:update|upgrade)\b/i;
 
 /** Matches a package name right after an update or upgrade word. */
 const UPDATED_PACKAGE = /\b(?:update|upgrade)\s+(\S+)/i;
@@ -60,9 +65,51 @@ function genericTitle(concern: string): string {
   }
 }
 
+/** A concern a job can carry, or "" when its own words imply none. */
+export type Concern = "deps" | "security" | "tests" | "build" | "bugs" | "smells" | "";
+
+/**
+ * The concern a job's own words imply, for the nights whose log carries no
+ * planner.plan and so no concern of their own. "" when they imply none.
+ */
+export function guessConcern(title: string, doneCondition = ""): Concern {
+  const done = doneCondition.toLowerCase();
+  if (done.includes("npm outdated")) return "deps";
+  const text = `${title} ${done}`.toLowerCase();
+  if (
+    text.includes("npm audit") ||
+    text.includes("advisory") ||
+    text.includes("cve") ||
+    text.includes("vulnerab")
+  ) {
+    return "security";
+  }
+  if (text.includes("failing test") || text.includes("test suite")) return "tests";
+  if (text.includes("build") || text.includes("compile")) return "build";
+  if (text.includes("bug")) return "bugs";
+  if (
+    text.includes("smell") ||
+    text.includes("tidy") ||
+    text.includes("refactor") ||
+    /\bcode\s+in\s+\S/.test(text)
+  ) {
+    return "smells";
+  }
+  if (TITLE_OPENS_UPDATE.test(title)) return "deps";
+  return "";
+}
+
+/**
+ * The concern a ticket names by: the plan's own concern when it has one, a
+ * known concern always winning over what the job's words imply.
+ */
+function concernFor(job: TicketJob): string {
+  return job.concern === "" ? guessConcern(job.title, job.doneCondition) : job.concern;
+}
+
 /** The concern rule for one job title; never longer than the generic form. */
 function titleForConcern(job: TicketJob): string {
-  switch (job.concern) {
+  switch (concernFor(job)) {
     case "tests":
       return "Get the test suite passing";
     case "build":
@@ -94,7 +141,7 @@ function titleForConcern(job: TicketJob): string {
 /** The short readable name of a job, at most 60 characters, by its concern. */
 export function ticketTitle(job: TicketJob): string {
   const name = titleForConcern(job);
-  return name.length > TITLE_MAX_LENGTH ? genericTitle(job.concern) : name;
+  return name.length > TITLE_MAX_LENGTH ? genericTitle(concernFor(job)) : name;
 }
 
 /** The Jira summary of a job: its readable name with the id in parentheses. */
