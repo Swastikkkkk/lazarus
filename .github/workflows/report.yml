@@ -1,0 +1,51 @@
+# Writes the morning report again for a night that already ran, from its committed logs.
+# Used when a report needs to be redone, for example after the report code changed.
+name: report
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_stamp:
+        description: "Run stamp of a night log under runs/ (the file name without .jsonl)"
+        required: true
+      folder:
+        description: "Folder under reports/ to write it to (usually the night's last run id)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run build
+      - name: Write the morning report
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/main/reports/${{ inputs.folder }}
+        run: |
+          NVIDIA_API_KEY=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]'); export NVIDIA_API_KEY
+          export LAZARUS_AGENT_MODEL="qwen/qwen4-35b-a3b"
+          export OMEGA_MODEL_FIRST_BYTE_TIMEOUT_MS=60000
+          npm run report -- "${{ inputs.run_stamp }}"
+      - name: Commit the report
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          mkdir -p "reports/${{ inputs.folder }}"
+          for f in reports/morning-*; do [ -f "$f" ] && mv "$f" "reports/${{ inputs.folder }}/"; done
+          git add -A reports
+          s=$(printf '%s' "$NVIDIA_API_KEY" | tr -d '[:space:]')
+          if [ -n "$s" ] && git diff --cached -z --name-only | xargs -0 -r grep -lzF -- "$s" 2>/dev/null | grep -q .; then
+            echo "a secret is in the report, not committing"; git reset -q; exit 1
+          fi
+          git -c user.name="Lazarus night crew (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "report: morning report for ${{ inputs.run_stamp }} redone" || { echo "no change"; exit 0; }
+          git pull -q --rebase --autostash origin main && git push -q origin HEAD:main
