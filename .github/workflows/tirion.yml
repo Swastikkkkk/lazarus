@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 300
     env:
       TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
-      MODELS: "qwen/qwen4-35b-a3b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b stepfun-ai/step-5-preview nvidia/nemotron-3.5-lightning-30b-a3b"
+      MODELS: "qwen/qwen4-35b-a3b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b stepfun-ai/step-5-preview"
       # Groq models in order of preference; when none of these is offered, any gpt-oss, kimi, qwen or llama model is tried.
       GROQ_MODELS: "moonshotai/kimi-k2-instruct-0905 openai/gpt-oss-120b qwen/qwen3-32b llama-3.3-70b-versatile"
     steps:
