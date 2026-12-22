@@ -172,6 +172,23 @@ jobs:
                 code=$?
               fi
             fi
+            # A throttled endpoint ends the run early with the work half done. Wait for the quota to
+            # come back and continue the same session, twice at most.
+            for pause in 120 300; do
+              [ "$code" != "0" ] && grep -q '"recovery_exhausted"' "/tmp/$NAME.jsonl" || break
+              tail -n 5 "/tmp/$NAME.jsonl" | grep -q '"recovery_exhausted"' || break
+              sess=$(grep -o 'sess_[a-z0-9]*' "/tmp/$NAME.stderr" | tail -n 1)
+              [ -n "$sess" ] || break
+              echo "$MODEL was throttled; waiting $pause s, then resuming $sess"
+              sleep "$pause"
+              tirion --resume "$sess" --prompt "Continue the task. Finish it and make the build, tests and coverage pass." \
+                --build-provider-profile "$PROFILE" --build-base-model "$MODEL" \
+                --mode build --access auto --allow-network \
+                --prompt-permission-mode allow-and-record \
+                --timeout 3000 --format jsonl \
+                -o "tirion/logs/$NAME.answer.md" >> "/tmp/$NAME.jsonl" 2>> "/tmp/$NAME.stderr"
+              code=$?
+            done
             # Exit 0 is Tirion's word, not proof. Build and test here too; when that fails, hand the
             # failures back to the same session once, and never commit work that is still red.
             if [ "$code" = "0" ]; then
@@ -250,6 +267,10 @@ jobs:
             echo "::error::rebase onto $REF failed; Tirion's work is on branch $branch"
             exit 1
           fi
+
+      - name: Say so when no model finished the prompt
+        if: steps.run.outputs.exit != '0'
+        run: echo "::error::no model finished this prompt; only its logs were committed"; exit 1
 
       - name: Keep the work as a patch when the commit did not land
         if: failure() && steps.pick.outputs.name != ''
