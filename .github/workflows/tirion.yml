@@ -257,7 +257,13 @@ jobs:
           # A patch of this run's work, kept as an artifact, so a conflict can never lose it.
           git format-patch -1 --stdout HEAD > "/tmp/tirion-$NAME.patch"
           if git pull -q --rebase origin "$REF"; then
-            git push -q origin "HEAD:$REF"
+            # Another run can push in the same second: pull and try again.
+            pushed=no
+            for try in 1 2 3 4 5; do
+              if git push -q origin "HEAD:$REF"; then pushed=yes; break; fi
+              sleep $((try * 3)); git pull -q --rebase origin "$REF" || break
+            done
+            [ "$pushed" = yes ] || { echo "::error::could not push to $REF"; exit 1; }
             gh workflow run ci.yml --ref "$REF" || echo "::warning::could not start CI"
           else
             # Keep Tirion's work on a branch rather than losing it to a conflict.

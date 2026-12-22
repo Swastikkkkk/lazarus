@@ -400,7 +400,11 @@ jobs:
             commit -q -m "night: logs from run ${{ github.run_id }}" || { echo "no new logs"; exit 0; }
           # Commit back to the branch this night ran on, so a test night on a branch never reaches main.
           REF="${{ github.ref_name }}"
-          git pull -q --rebase --autostash origin "$REF" && git push -q origin "HEAD:$REF"
+          for try in 1 2 3 4 5; do
+            git pull -q --rebase --autostash origin "$REF" && git push -q origin "HEAD:$REF" && exit 0
+            sleep $((try * 5))
+          done
+          echo "::error::could not push the night's logs to $REF"; exit 1
 
       - name: Check the night's files for secrets
         id: scan
