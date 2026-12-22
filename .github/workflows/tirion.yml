@@ -96,13 +96,22 @@ jobs:
               cand=""
               for m in $want; do grep -qx "$m" /tmp/models.txt && cand="$cand $m"; done
               if [ -z "$cand" ] && [ "$prof" = "groq" ]; then cand=$(grep -E 'gpt-oss|kimi|qwen|llama' /tmp/models.txt | head -n 3 | tr '\n' ' '); fi
+              # Ping every model at once, then keep the ones that answered in the order of preference.
+              rm -f /tmp/ping.*
+              i=0
               for m in $cand; do
-                case " $pairs " in *" $prof|$m "*) continue ;; esac
-                code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' "$base/chat/completions" \
+                i=$((i+1))
+                ( curl -s --max-time 60 -o /dev/null -w '%{http_code}' "$base/chat/completions" \
                   -H "Authorization: Bearer $key" -H "Content-Type: application/json" \
-                  -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}") || code="000"
+                  -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}" > "/tmp/ping.$i" || echo 000 > "/tmp/ping.$i" ) &
+              done
+              wait
+              i=0
+              for m in $cand; do
+                i=$((i+1)); code=$(cat "/tmp/ping.$i")
                 echo "$prof $m answered $code"
-                [ "$code" = "200" ] && pairs="$pairs $prof|$m"
+                case " $pairs " in *" $prof|$m "*) continue ;; esac
+                if [ "$code" = "200" ]; then pairs="$pairs $prof|$m"; fi
               done
             done
             [ -n "$pairs" ] && break
