@@ -2767,6 +2767,92 @@ describe("parseFailedTestGroups", () => {
     ]);
   });
 
+  it("reads a stack line whose path, line and column sit in brackets", () => {
+    const output = [
+      "not ok 1 parenthesised",
+      "  ---",
+      "    stack: |-",
+      "      Error: should work",
+      "          at Test.<anonymous> (/repo/tests/test-stack.js:12:3)",
+      "  ...",
+      "not ok 2 square brackets",
+      "  ---",
+      "    at: Test.<anonymous> [/repo/tests/test-stack.js:7:1]",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "tests/test-stack.js", names: ["parenthesised", "square brackets"], errors: [] },
+    ]);
+  });
+
+  it("reads an at: line holding a Windows-style backslash path", () => {
+    const output = [
+      "not ok 1 windows path",
+      "  ---",
+      "    at: Test.<anonymous> (tests\\test-windows.js:10:5)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "tests\\test-windows.js", names: ["windows path"], errors: [] },
+    ]);
+  });
+
+  it("takes the first test-file token when a line holds two paths", () => {
+    const output = [
+      "not ok 1 two paths",
+      "  ---",
+      "    at: exports.parse (/repo/lib/parser.js:10:5) called from /repo/tests/test-two-paths.js:3:3",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "tests/test-two-paths.js", names: ["two paths"], errors: [] },
+    ]);
+  });
+
+  it("ignores stack lines that hold no path", () => {
+    const output = [
+      "not ok 1 crash",
+      "  ---",
+      "    actual: boom",
+      "    at: Test.<anonymous>",
+      "    stack: |-",
+      "      Error: boom",
+      "          at <anonymous>",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "", names: ["crash"], errors: ["boom"] },
+    ]);
+  });
+
+  it("reads an actual value, skips an empty one and reads a |- block", () => {
+    const output = [
+      "not ok 1 valued",
+      "  ---",
+      "    actual:   the value",
+      "    at: Test.<anonymous> (/repo/tests/test-actual.js:1:1)",
+      "  ...",
+      "not ok 2 empty",
+      "  ---",
+      "    actual:",
+      "    at: Test.<anonymous> (/repo/tests/test-actual.js:2:2)",
+      "  ...",
+      "not ok 3 block",
+      "  ---",
+      "    actual: |-",
+      "      { [Error: block value] code: 'X' }",
+      "    at: Test.<anonymous> (/repo/tests/test-actual.js:3:3)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      {
+        file: "tests/test-actual.js",
+        names: ["valued", "empty", "block"],
+        errors: ["the value", "{ [Error: block value] code: 'X' }"],
+      },
+    ]);
+  });
+
   it("returns no groups for empty output and for output without failures", () => {
     expect(parseFailedTestGroups("", REPO)).toEqual([]);
     expect(parseFailedTestGroups("TAP version 13\nok 1 passes\n1..1\n", REPO)).toEqual([]);

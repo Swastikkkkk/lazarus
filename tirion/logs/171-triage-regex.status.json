@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/171-triage-regex.md",
+  "model": "nvidia2/qwen/qwen4-35b-a3b",
+  "started": "2026-12-22T14:43:23Z",
+  "finished": "2026-12-22T15:26:06Z",
+  "exit": 0,
+  "run_id": "51085169185"
+}

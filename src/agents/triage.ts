@@ -1060,11 +1060,23 @@ const MAX_GROUP_ERRORS = 3;
 const GROUP_ERROR_CHARS = 160;
 
 /**
- * A stack-trace path token: a run of path characters holding at least one
- * separator, stopping before the ":line:col" suffix and before whitespace,
- * brackets, quotes and commas.
+ * The characters a stack-trace path token stops at: whitespace, brackets,
+ * quotes, comma, semicolon and colon. A token never holds one of them, so a
+ * ":line:col" suffix stays outside the token.
  */
-const STACK_PATH_TOKEN = /[^\s()[\]{},:;'"]*[\\/][^\s()[\]{},:;'"]*/g;
+const STACK_PATH_BREAK = /[\s()[\]{},:;'"]+/;
+
+/**
+ * The path tokens of one stack-trace line, in order: the line split at the
+ * characters above, keeping the parts that hold a "/" or a backslash. One
+ * split pass over the line and a single quantifier, so the scan cannot
+ * backtrack super-linearly.
+ */
+function stackPathTokens(line: string): string[] {
+  return line
+    .split(STACK_PATH_BREAK)
+    .filter((part) => part.includes("/") || part.includes("\\"));
+}
 
 /** The "  ..." line that ends a TAP YAML diagnostic block. */
 const TAP_BLOCK_END = /^\s*\.\.\.\s*$/;
@@ -1152,9 +1164,11 @@ export function parseFailedTestGroups(output: string, repoPath: string): FailedT
     }
     group.names.push(failedTestName(currentHeader, assertion));
     for (let lineIndex = 0; lineIndex < block.length; lineIndex++) {
-      const actual = /^\s*actual:\s*(.*)$/.exec(block[lineIndex]);
-      if (actual === null) continue;
-      const value = actual[1].trim();
+      // Plain string match for the "actual:" record: a line that does not
+      // start with "actual:" is ignored, as is an empty value.
+      const actualLine = block[lineIndex].trimStart();
+      if (!actualLine.startsWith("actual:")) continue;
+      const value = actualLine.slice("actual:".length).trim();
       if (value === "") continue;
       if (!TAP_BLOCK_SCALAR.test(value)) {
         rawErrors.get(file)?.push(value);
@@ -1203,8 +1217,8 @@ function startsTapRecord(line: string): boolean {
  */
 function testFileInBlock(block: readonly string[], repoRoot: string): string | undefined {
   for (const line of block) {
-    for (const match of line.matchAll(STACK_PATH_TOKEN)) {
-      const file = testFileFromToken(match[0], repoRoot);
+    for (const token of stackPathTokens(line)) {
+      const file = testFileFromToken(token, repoRoot);
       if (file !== undefined) {
         return file;
       }
