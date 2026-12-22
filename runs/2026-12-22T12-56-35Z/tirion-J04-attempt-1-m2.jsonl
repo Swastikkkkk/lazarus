@@ -1,0 +1,1562 @@
+{"type":"stream_header","data":{"schema_version":1,"session_id":"sess_a45839d9f365aa93","provider":"openai_compatible","model":"qwen/qwen4-35b-a3b","permission_mode":"allow-and-record","session_mode":"build","effective_configuration":{"requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","served_identity_unavailable_reason":"not_available_before_first_provider_response","wire_protocol":"open_ai_chat_completions","sampling":{"requested":{},"effective":{}},"reasoning":{"summary":"auto","display_reasoning":true},"limits":{"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","effective_output_tokens":32000,"output_limit_unavailable_reason":"no_authoritative_model_output_limit"},"restrictions":{"no_subagents":false,"no_memory_auto_save":false,"offline":false,"output_schema_required":false}},"capabilities":["text_delta","reasoning_delta","tool_events","approval_events","interaction_declined_events","warning_events","cache_waste_details","mcp_status_events","background_drain_events","background_drain_details","todo_list_events","command_events","provider_retry","gateway_response_diagnostics","pricing_status","provider_retry_historical","provider_retry_protocol_fallback","provider_retry_refusal","turn_routed","sandbox_warning","recovery_events","service_recovery_events","subagent_events","subagent_tool_execution_signature","effective_configuration","cost","turn_timing_opt_in","context_compaction_events","session_usage_outcome","steers_deferred","run_outcome","terminal_event"]},"ts_unix_ms":1797944311428}
+{"type":"accepted","ts_unix_ms":1797944311430}
+{"type":"tool_call_started","data":{"call_id":"planner_symbol_overview","name":"symbol_overview","arguments":{"query":"err tunneling socket could not be established, cause=certificate has expired","max_results":32,"max_references":12}},"ts_unix_ms":1797944311515}
+{"type":"tool_call_started","data":{"call_id":"planner_test_glob","name":"glob","arguments":{"pattern":"**/*{test,Test,spec,Spec}*","max_paths":50}},"ts_unix_ms":1797944311515}
+{"type":"tool_call_completed","data":{"call_id":"planner_test_glob","tool_name":"glob","status":"Success","content":{"paths":["tests/browser/test.js","tests/ssl/test.crt","tests/ssl/test.key","tests/test-agent.js","tests/test-agentOptions.js","tests/test-api.js","tests/test-aws.js","tests/test-baseUrl.js","tests/test-basic-auth.js","tests/test-bearer-auth.js","tests/test-body.js","tests/test-cookies.js","tests/test-defaults.js","tests/test-digest-auth.js","tests/test-emptyBody.js","tests/test-errors.js","tests/test-event-forwarding.js","tests/test-follow-all-303.js","tests/test-follow-all.js","tests/test-form-data-error.js","tests/test-form-data.js","tests/test-form-urlencoded.js","tests/test-form.js","tests/test-gzip.js","tests/test-har.js","tests/test-hawk.js","tests/test-headers.js","tests/test-http-signature.js","tests/test-httpModule.js","tests/test-https.js","tests/test-isUrl.js","tests/test-json-request.js","tests/test-localAddress.js","tests/test-multipart-encoding.js","tests/test-multipart.js","tests/test-node-debug.js","tests/test-oauth.js","tests/test-onelineproxy.js","tests/test-option-reuse.js","tests/test-options-convenience-method.js","tests/test-params.js","tests/test-piped-redirect.js","tests/test-pipes.js","tests/test-pool.js","tests/test-promise.js","tests/test-proxy-connect.js","tests/test-proxy.js","tests/test-qs.js","tests/test-redirect-auth.js","tests/test-redirect-complex.js"],"metadata":{"pattern":"**/*{test,Test,spec,Spec}*","path":".","include_ignored":false,"diff_only":false,"offset":0,"skipped_secret_files":0,"symlinks_not_followed":true,"symlink_skipped_count":0,"walk_errors":0,"dirs_visited":10,"entries_scanned":125,"elapsed_ms":2,"truncated":true,"max_paths":50,"max_scan_entries":100000,"output_byte_cap":20904,"truncation_reasons":["max_paths"],"next_offset":50,"truncated_hint":"the listing stopped at max_paths -- raise it (up to 1000) or page forward with `offset`; more matches may exist","message":null}},"cost_hint":{"files_scanned":112,"bytes_read":0,"matches_returned":50,"output_bytes":1855,"redactions":0,"truncated":true,"tool_execution_attempts":1,"native_progress":"mixed"},"receipt":{"output_sha256":"81e94e6afbb9b93df3184ebaa4a253bc3622d39971d89666b9bba06648b7ce57"}},"ts_unix_ms":1797944311532}
+{"type":"tool_call_completed","data":{"call_id":"planner_symbol_overview","tool_name":"symbol_overview","status":"Success","content":{"tool":"symbol_overview","graph_available":true,"freshness_mode":"watcher","query":"err tunneling socket could not be established, cause=certificate has expired","symbol_id":null,"diff_baseline":"worktree","diff_only":false,"offset":0,"packets":[],"fallback":{"status":"no_graph_evidence","reason":"no_path_scope","hint":"try a different query, or drop `path`/`language` if either is set; this tool has no `kind` argument","message":"No graph evidence found: try a different query, or drop `path`/`language` if either is set; this tool has no `kind` argument.","next_action":{"tool":"code_body_search","arguments":{"query":"err tunneling socket could not be established, cause=certificate has expired"},"reason":"Search indexed behavior while preserving the requested path, language and test scope"},"parse_coverage":{"status":"partial","scope_file_count":108,"partial_file_count":1,"partial_files":["tests/test-proxy.js"],"omitted_partial_files":0,"note":"Syntax extraction is partial in these files. Inspect source before treating missing declarations as absent; returned facts retain their own confidence.","next_action":{"tool":"read_slice","arguments":{"path":"tests/test-proxy.js"},"reason":"Inspect the exact source behind known partial parser coverage"}},"path":null,"language":null},"truncated":false,"total_matches":0,"returned_matches":0,"total_matches_exact":true,"matched_span_bytes_total":0,"bytes_returned":1428},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":1428,"redactions":0,"truncated":false,"tool_execution_attempts":1,"native_progress":"no_narrowing","graph_refresh_breakdown":{"queue_and_coordination_ms":0,"build_refresh_ms":0,"discovery_ms":0,"validation_ms":0,"unattributed_ms":0}},"receipt":{"output_sha256":"5bdf3c69a1fbd8f3d03e8dcfaa86f4b014d17d896d1bb9fb1ce88b94c5b503d5"}},"ts_unix_ms":1797944311538}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944311711}
+{"type":"started","ts_unix_ms":1797944314026}
+{"type":"reasoning_delta","data":"Let's start ","ts_unix_ms":1797944328283}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797944328440}
+{"type":"reasoning_delta","data":"first ","ts_unix_ms":1797944328595}
+{"type":"reasoning_delta","data":"understanding ","ts_unix_ms":1797944328912}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944329073}
+{"type":"reasoning_delta","data":"task. ","ts_unix_ms":1797944329234}
+{"type":"reasoning_delta","data":"I'm a ","ts_unix_ms":1797944329394}
+{"type":"reasoning_delta","data":"Surgeon ","ts_unix_ms":1797944329562}
+{"type":"reasoning_delta","data":"on ","ts_unix_ms":1797944329717}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944329883}
+{"type":"reasoning_delta","data":"Lazarus ","ts_unix_ms":1797944330041}
+{"type":"reasoning_delta","data":"night ","ts_unix_ms":1797944330364}
+{"type":"reasoning_delta","data":"crew. Task ","ts_unix_ms":1797944330538}
+{"type":"reasoning_delta","data":"J04: Fix ","ts_unix_ms":1797944330855}
+{"type":"reasoning_delta","data":"the 20 ","ts_unix_ms":1797944331026}
+{"type":"reasoning_delta","data":"failing ","ts_unix_ms":1797944331530}
+{"type":"reasoning_delta","data":"tests in ","ts_unix_ms":1797944331699}
+{"type":"reasoning_delta","data":"tests/test-tunnel.js. ","ts_unix_ms":1797944331868}
+{"type":"reasoning_delta","data":"The error ","ts_unix_ms":1797944332039}
+{"type":"reasoning_delta","data":"mentions ","ts_unix_ms":1797944332210}
+{"type":"reasoning_delta","data":"\"certificate has ","ts_unix_ms":1797944332384}
+{"type":"reasoning_delta","data":"expired\" — ","ts_unix_ms":1797944332555}
+{"type":"reasoning_delta","data":"probably the ","ts_unix_ms":1797944332738}
+{"type":"reasoning_delta","data":"TLS ","ts_unix_ms":1797944332901}
+{"type":"reasoning_delta","data":"certificate fixture ","ts_unix_ms":1797944333074}
+{"type":"reasoning_delta","data":"has expired. ","ts_unix_ms":1797944333250}
+{"type":"reasoning_delta","data":"I need ","ts_unix_ms":1797944333425}
+{"type":"reasoning_delta","data":"to sign ","ts_unix_ms":1797944333601}
+{"type":"reasoning_delta","data":"a new ","ts_unix_ms":1797944333777}
+{"type":"reasoning_delta","data":"certificate ","ts_unix_ms":1797944333954}
+{"type":"reasoning_delta","data":"with the ","ts_unix_ms":1797944334130}
+{"type":"reasoning_delta","data":"keys already ","ts_unix_ms":1797944334308}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944334487}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944334663}
+{"type":"reasoning_delta","data":"repo (not ","ts_unix_ms":1797944334842}
+{"type":"reasoning_delta","data":"create ","ts_unix_ms":1797944335023}
+{"type":"reasoning_delta","data":"new private ","ts_unix_ms":1797944335381}
+{"type":"reasoning_delta","data":"keys).\n\nLet's ","ts_unix_ms":1797944335566}
+{"type":"reasoning_delta","data":"start ","ts_unix_ms":1797944335747}
+{"type":"reasoning_delta","data":"by first ","ts_unix_ms":1797944335927}
+{"type":"reasoning_delta","data":"reproducing ","ts_unix_ms":1797944336112}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944337035}
+{"type":"reasoning_delta","data":"failure ","ts_unix_ms":1797944337224}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944337412}
+{"type":"reasoning_delta","data":"LAZARUS_PATIENT_TEST_COMMAND ","ts_unix_ms":1797944337599}
+{"type":"reasoning_delta","data":"(if set), ","ts_unix_ms":1797944337791}
+{"type":"reasoning_delta","data":"or ","ts_unix_ms":1797944337979}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944338170}
+{"type":"reasoning_delta","data":"npm ","ts_unix_ms":1797944338357}
+{"type":"reasoning_delta","data":"test. First, ","ts_unix_ms":1797944338546}
+{"type":"reasoning_delta","data":"let's look ","ts_unix_ms":1797944338730}
+{"type":"reasoning_delta","data":"at the ","ts_unix_ms":1797944338932}
+{"type":"reasoning_delta","data":"test ","ts_unix_ms":1797944339104}
+{"type":"reasoning_delta","data":"file and ","ts_unix_ms":1797944339491}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944339678}
+{"type":"reasoning_delta","data":"what's going ","ts_unix_ms":1797944340049}
+{"type":"reasoning_delta","data":"on.\n\n","ts_unix_ms":1797944340238}
+{"type":"reasoning_delta","data":"Let's ","ts_unix_ms":1797944340431}
+{"type":"reasoning_delta","data":"do this ","ts_unix_ms":1797944340621}
+{"type":"reasoning_delta","data":"efficiently: first ","ts_unix_ms":1797944340878}
+{"type":"reasoning_delta","data":"run the ","ts_unix_ms":1797944341007}
+{"type":"reasoning_delta","data":"test ","ts_unix_ms":1797944341393}
+{"type":"reasoning_delta","data":"suite to ","ts_unix_ms":1797944341590}
+{"type":"reasoning_delta","data":"reproduce, and ","ts_unix_ms":1797944341784}
+{"type":"reasoning_delta","data":"check the tests directory.","ts_unix_ms":1797944354421}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944354424}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-b43c1a4d43be28d8","name":"shell","arguments":{"command":"echo \"CMD=${LAZARUS_PATIENT_TEST_COMMAND:-<unset>}\"; ls tests/; git status --short | head","description":"Check test command env and list tests","workdir":".","yield_time_ms":10000,"run_in_background":false,"sandbox_permissions":"use_default","sandbox_write_paths":[],"justification":"Inspect worktree state before reproducing failures"}},"ts_unix_ms":1797944354508}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-b43c1a4d43be28d8","tool_name":"shell","status":"Success","content":{"command":"echo \"CMD=${LAZARUS_PATIENT_TEST_COMMAND:-<unset>}\"; ls tests/; git status --short | head","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"CMD=npm run test-cov\nbrowser\nfixtures\ngoogledoodle.jpg\nserver.js\nsquid.conf\nssl\ntest-agent.js\ntest-agentOptions.js\ntest-api.js\ntest-aws.js\ntest-baseUrl.js\ntest-basic-auth.js\ntest-bearer-auth.js\ntest-body.js\ntest-cookies.js\ntest-defaults.js\ntest-digest-auth.js\ntest-emptyBody.js\ntest-errors.js\ntest-event-forwarding.js\ntest-follow-all-303.js\ntest-follow-all.js\ntest-form-data-error.js\ntest-form-data.js\ntest-form-urlencoded.js\ntest-form.js\ntest-gzip.js\ntest-har.js\ntest-hawk.js\ntest-headers.js\ntest-http-signature.js\ntest-httpModule.js\ntest-https.js\ntest-isUrl.js\ntest-json-request.js\ntest-localAddress.js\ntest-multipart-encoding.js\ntest-multipart.js\ntest-node-debug.js\ntest-oauth.js\ntest-onelineproxy.js\ntest-option-reuse.js\ntest-options-convenience-method.js\ntest-params.js\ntest-piped-redirect.js\ntest-pipes.js\ntest-pool.js\ntest-promise.js\ntest-proxy-connect.js\ntest-proxy.js\ntest-qs.js\ntest-redirect-auth.js\ntest-redirect-complex.js\ntest-redirect.js\ntest-rfc3986.js\ntest-stream.js\ntest-timeout.js\ntest-timing.js\ntest-toJSON.js\ntest-tunnel.js\ntest-unix.js\nunicycle.jpg\n","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":6285},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":1722,"process_output_bytes":1070,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"026f26995a0caa9117dae0a1c73a10ab16af6cfa7d7b608ca8c1bf23700c3149"}},"ts_unix_ms":1797944354646}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944354672}
+{"type":"started","ts_unix_ms":1797944363573}
+{"type":"reasoning_delta","data":"Let's ","ts_unix_ms":1797944381404}
+{"type":"reasoning_delta","data":"check the ","ts_unix_ms":1797944381422}
+{"type":"reasoning_delta","data":"test ","ts_unix_ms":1797944381441}
+{"type":"reasoning_delta","data":"file ","ts_unix_ms":1797944381461}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944381479}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944381498}
+{"type":"reasoning_delta","data":"ssl ","ts_unix_ms":1797944381516}
+{"type":"reasoning_delta","data":"fixture ","ts_unix_ms":1797944381591}
+{"type":"reasoning_delta","data":"directory. First, ","ts_unix_ms":1797944381595}
+{"type":"reasoning_delta","data":"I'll ","ts_unix_ms":1797944381598}
+{"type":"reasoning_delta","data":"reproduce the ","ts_unix_ms":1797944381601}
+{"type":"reasoning_delta","data":"failure. The ","ts_unix_ms":1797944381613}
+{"type":"reasoning_delta","data":"test ","ts_unix_ms":1797944381632}
+{"type":"reasoning_delta","data":"command ","ts_unix_ms":1797944381651}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944381704}
+{"type":"reasoning_delta","data":"`npm run ","ts_unix_ms":1797944381711}
+{"type":"reasoning_delta","data":"test-cov`. ","ts_unix_ms":1797944381737}
+{"type":"reasoning_delta","data":"Let's run ","ts_unix_ms":1797944381747}
+{"type":"reasoning_delta","data":"it while ","ts_unix_ms":1797944381768}
+{"type":"reasoning_delta","data":"writing the ","ts_unix_ms":1797944381790}
+{"type":"reasoning_delta","data":"output ","ts_unix_ms":1797944381810}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797944381843}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797944381863}
+{"type":"reasoning_delta","data":"file.\n\nFirst, ","ts_unix_ms":1797944381882}
+{"type":"reasoning_delta","data":"I'll take ","ts_unix_ms":1797944381901}
+{"type":"reasoning_delta","data":"a look ","ts_unix_ms":1797944381921}
+{"type":"reasoning_delta","data":"at the ","ts_unix_ms":1797944381940}
+{"type":"reasoning_delta","data":"test ","ts_unix_ms":1797944381959}
+{"type":"reasoning_delta","data":"file and the fixtures.","ts_unix_ms":1797944384189}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944384191}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-b0b1d8dec42999f0","name":"shell","arguments":{"command":"ls tests/ssl/; head -50 tests/test-tunnel.js","description":"List ssl fixtures and view test-tunnel header","workdir":".","yield_time_ms":10000,"run_in_background":false,"sandbox_permissions":"use_default","sandbox_write_paths":[],"justification":"Inspect tunnel test and fixtures"}},"ts_unix_ms":1797944384216}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-b0b1d8dec42999f0","tool_name":"shell","status":"Success","content":{"command":"ls tests/ssl/; head -50 tests/test-tunnel.js","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"ca\nnpm-ca.crt\ntest.crt\ntest.key\n'use strict'\n\nvar server = require('./server')\nvar tape = require('tape')\nvar request = require('../index')\nvar https = require('https')\nvar net = require('net')\nvar fs = require('fs')\nvar path = require('path')\nvar util = require('util')\nvar url = require('url')\nvar destroyable = require('server-destroy')\n\nvar events = []\nvar caFile = path.resolve(__dirname, 'ssl/ca/ca.crt')\nvar ca = fs.readFileSync(caFile)\nvar clientCert = fs.readFileSync(path.resolve(__dirname, 'ssl/ca/client.crt'))\nvar clientKey = fs.readFileSync(path.resolve(__dirname, 'ssl/ca/client-enc.key'))\nvar clientPassword = 'password'\nvar sslOpts = {\n  key: path.resolve(__dirname, 'ssl/ca/localhost.key'),\n  cert: path.resolve(__dirname, 'ssl/ca/localhost.crt')\n}\n\nvar mutualSSLOpts = {\n  key: path.resolve(__dirname, 'ssl/ca/localhost.key'),\n  cert: path.resolve(__dirname, 'ssl/ca/localhost.crt'),\n  ca: caFile,\n  requestCert: true,\n  rejectUnauthorized: true\n}\n\n// this is needed for 'https over http, tunnel=false' test\n// from https://github.com/coolaj86/node-ssl-root-cas/blob/v1.1.9-beta/ssl-root-cas.js#L4267-L4281\nvar httpsOpts = https.globalAgent.options\nhttpsOpts.ca = httpsOpts.ca || []\nhttpsOpts.ca.push(ca)\n\nvar s = server.createServer()\nvar ss = server.createSSLServer(sslOpts)\nvar ss2 = server.createSSLServer(mutualSSLOpts)\n\n// XXX when tunneling https over https, connections get left open so the server\n// doesn't want to close normally (and same issue with http server on v0.8.x)\ndestroyable(s)\ndestroyable(ss)\ndestroyable(ss2)\n\nfunction event () {\n  events.push(util.format.apply(null, arguments))\n","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":6285},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":2218,"process_output_bytes":1622,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"294404fc3a1992b4a7e9afec791d8544117bb7fb502aa090a56284a95b8a2af7"}},"ts_unix_ms":1797944384301}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944384329}
+{"type":"started","ts_unix_ms":1797944392838}
+{"type":"reasoning_delta","data":"First, ","ts_unix_ms":1797944397550}
+{"type":"reasoning_delta","data":"let's run ","ts_unix_ms":1797944397580}
+{"type":"reasoning_delta","data":"the test ","ts_unix_ms":1797944397594}
+{"type":"reasoning_delta","data":"suite ","ts_unix_ms":1797944397608}
+{"type":"reasoning_delta","data":"to reproduce ","ts_unix_ms":1797944397624}
+{"type":"reasoning_delta","data":"it, and ","ts_unix_ms":1797944397643}
+{"type":"reasoning_delta","data":"also ","ts_unix_ms":1797944397664}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944397685}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944397701}
+{"type":"reasoning_delta","data":"certificate's expiration ","ts_unix_ms":1797944397727}
+{"type":"reasoning_delta","data":"date. Let's ","ts_unix_ms":1797944397745}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944397765}
+{"type":"reasoning_delta","data":"the certificate in tests/ssl/ca/.","ts_unix_ms":1797944399802}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944399804}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-bec2aa94bcb209ed","name":"shell","arguments":{"command":"ls -la tests/ssl/ca/ 2>/dev/null; for f in tests/ssl/ca/*.crt tests/ssl/*.crt; do [ -f \"$f\" ] && echo \"== $f\" && openssl x509 -in \"$f\" -noout -enddate -subject 2>/dev/null; done","description":"List CA fixtures and check certificate dates","workdir":".","yield_time_ms":10000,"run_in_background":false,"sandbox_permissions":"use_default","sandbox_write_paths":[],"justification":"Check certificate expiry"}},"ts_unix_ms":1797944399843}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-bec2aa94bcb209ed","tool_name":"shell","status":"Success","content":{"command":"ls -la tests/ssl/ca/ 2>/dev/null; for f in tests/ssl/ca/*.crt tests/ssl/*.crt; do [ -f \"$f\" ] && echo \"== $f\" && openssl x509 -in \"$f\" -noout -enddate -subject 2>/dev/null; done","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"total 108\ndrwxr-xr-x 2 runner runner 4096 Dec 22 12:57 .\ndrwxr-xr-x 3 runner runner 4096 Dec 22 12:57 ..\n-rw-r--r-- 1 runner runner  237 Dec 22 12:57 README.md\n-rw-r--r-- 1 runner runner  580 Dec 22 12:57 ca.cnf\n-rw-r--r-- 1 runner runner    0 Dec 22 12:57 ca.crl\n-rw-r--r-- 1 runner runner 1009 Dec 22 12:57 ca.crt\n-rw-r--r-- 1 runner runner  777 Dec 22 12:57 ca.csr\n-rw-r--r-- 1 runner runner  963 Dec 22 12:57 ca.key\n-rw-r--r-- 1 runner runner   17 Dec 22 12:57 ca.srl\n-rw-r--r-- 1 runner runner 1766 Dec 22 12:57 client-enc.key\n-rw-r--r-- 1 runner runner  561 Dec 22 12:57 client.cnf\n-rw-r--r-- 1 runner runner 1164 Dec 22 12:57 client.crt\n-rw-r--r-- 1 runner runner 1106 Dec 22 12:57 client.csr\n-rw-r--r-- 1 runner runner 1679 Dec 22 12:57 client.key\n-rwxr-xr-x 1 runner runner   70 Dec 22 12:57 gen-all-certs.sh\n-rwxr-xr-x 1 runner runner  688 Dec 22 12:57 gen-client.sh\n-rwxr-xr-x 1 runner runner  601 Dec 22 12:57 gen-localhost.sh\n-rwxr-xr-x 1 runner runner  385 Dec 22 12:57 gen-server.sh\n-rw-r--r-- 1 runner runner  560 Dec 22 12:57 localhost.cnf\n-rw-r--r-- 1 runner runner 1164 Dec 22 12:57 localhost.crt\n-rw-r--r-- 1 runner runner 1106 Dec 22 12:57 localhost.csr\n-rw-r--r-- 1 runner runner  768 Dec 22 12:57 localhost.js\n-rw-r--r-- 1 runner runner 1679 Dec 22 12:57 localhost.key\n-rw-r--r-- 1 runner runner  547 Dec 22 12:57 server.cnf\n-rw-r--r-- 1 runner runner 1537 Dec 22 12:57 server.crt\n-rw-r--r-- 1 runner runner 1825 Dec 22 12:57 server.csr\n-rw-r--r-- 1 runner runner  821 Dec 22 12:57 server.js\n-rw-r--r-- 1 runner runner 3243 Dec 22 12:57 server.key\n== tests/ssl/ca/ca.crt\nnotAfter=Feb 27 22:50:56 2022 GMT\nsubject=C=US, ST=CA, L=Oakland, O=request, OU=request Certificate Authority, CN=requestCA, emailAddress=mikeal@mikealrogers.com\n== tests/ssl/ca/client.crt\nnotAfter=Nov 21 15:23:23 2021 GMT\nsubject=C=US, ST=CA, L=Oakland, O=request, OU=request@localhost, CN=TestClient, emailAddress=do.not@email.me\n== tests/ssl/ca/localhost.crt\nnotAfter=Nov 19 15:23:25 2028 GMT\nsubject=C=US, ST=CA, L=Oakland, O=request, OU=request@localhost, CN=localhost, emailAddress=do.not@email.me\n== tests/ssl/ca/server.crt\nnotAfter=Nov 19 15:23:20 2028 GMT\nsubject=C=US, ST=CA, L=Oakland, O=request, OU=testing, CN=testing.request.mikealrogers.com, emailAddress=mikeal@mikealrogers.com\n== tests/ssl/npm-ca.crt\nnotAfter=Sep  2 01:47:17 2021 GMT\nsubject=C=US, ST=CA, L=Oakland, O=npm, OU=npm Certificate Authority, CN=npmCA, emailAddress=i@izs.me\n== tests/ssl/test.crt\nnotAfter=Nov 30 02:29:23 2021 GMT\nsubject=C=TH, ST=Bangkok, L=Silom, O=The Request Module, CN=request.example\n","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":6285},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":3307,"process_output_bytes":2579,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"04509c1178ee8212eab34952dc7358c328810996a672477bc2e2b5a23cfabc14"}},"ts_unix_ms":1797944400001}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944400028}
+{"type":"started","ts_unix_ms":1797944408904}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797944414581}
+{"type":"reasoning_delta","data":"root ","ts_unix_ms":1797944414600}
+{"type":"reasoning_delta","data":"of the ","ts_unix_ms":1797944414624}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944414638}
+{"type":"reasoning_delta","data":"expired ","ts_unix_ms":1797944414679}
+{"type":"reasoning_delta","data":"on February ","ts_unix_ms":1797944414735}
+{"type":"reasoning_delta","data":"27, ","ts_unix_ms":1797944414754}
+{"type":"reasoning_delta","data":"2022. The ","ts_unix_ms":1797944414777}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944414794}
+{"type":"reasoning_delta","data":"certificate ","ts_unix_ms":1797944414816}
+{"type":"reasoning_delta","data":"has ","ts_unix_ms":1797944414833}
+{"type":"reasoning_delta","data":"expired, and ","ts_unix_ms":1797944414863}
+{"type":"reasoning_delta","data":"everything ","ts_unix_ms":1797944414881}
+{"type":"reasoning_delta","data":"signed by ","ts_unix_ms":1797944414892}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797944414934}
+{"type":"reasoning_delta","data":"is... ","ts_unix_ms":1797944414948}
+{"type":"reasoning_delta","data":"wait no, ","ts_unix_ms":1797944414957}
+{"type":"reasoning_delta","data":"localhost.crt ","ts_unix_ms":1797944414980}
+{"type":"reasoning_delta","data":"is valid ","ts_unix_ms":1797944415035}
+{"type":"reasoning_delta","data":"until ","ts_unix_ms":1797944415063}
+{"type":"reasoning_delta","data":"2028, ","ts_unix_ms":1797944415077}
+{"type":"reasoning_delta","data":"but it's ","ts_unix_ms":1797944415097}
+{"type":"reasoning_delta","data":"signed ","ts_unix_ms":1797944415122}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797944415129}
+{"type":"reasoning_delta","data":"the CA ","ts_unix_ms":1797944415146}
+{"type":"reasoning_delta","data":"that ","ts_unix_ms":1797944415201}
+{"type":"reasoning_delta","data":"expired ","ts_unix_ms":1797944415221}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944415241}
+{"type":"reasoning_delta","data":"2022. When ","ts_unix_ms":1797944415278}
+{"type":"reasoning_delta","data":"Node ","ts_unix_ms":1797944415299}
+{"type":"reasoning_delta","data":"verifies, ","ts_unix_ms":1797944415319}
+{"type":"reasoning_delta","data":"the chain ","ts_unix_ms":1797944415338}
+{"type":"reasoning_delta","data":"validation checks ","ts_unix_ms":1797944415355}
+{"type":"reasoning_delta","data":"the expiration ","ts_unix_ms":1797944415375}
+{"type":"reasoning_delta","data":"of all ","ts_unix_ms":1797944415397}
+{"type":"reasoning_delta","data":"certificates ","ts_unix_ms":1797944415413}
+{"type":"reasoning_delta","data":"in the ","ts_unix_ms":1797944415532}
+{"type":"reasoning_delta","data":"chain, ","ts_unix_ms":1797944415545}
+{"type":"reasoning_delta","data":"including ","ts_unix_ms":1797944415582}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944415617}
+{"type":"reasoning_delta","data":"root ","ts_unix_ms":1797944415638}
+{"type":"reasoning_delta","data":"CA. ","ts_unix_ms":1797944415638}
+{"type":"reasoning_delta","data":"In fact, ","ts_unix_ms":1797944415687}
+{"type":"reasoning_delta","data":"Node/OpenSSL does ","ts_unix_ms":1797944415706}
+{"type":"reasoning_delta","data":"verify ","ts_unix_ms":1797944415729}
+{"type":"reasoning_delta","data":"the expiration ","ts_unix_ms":1797944415755}
+{"type":"reasoning_delta","data":"of intermediate/root ","ts_unix_ms":1797944415768}
+{"type":"reasoning_delta","data":"certificates ","ts_unix_ms":1797944415785}
+{"type":"reasoning_delta","data":"in the ","ts_unix_ms":1797944415804}
+{"type":"reasoning_delta","data":"chain. ","ts_unix_ms":1797944415824}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797944415844}
+{"type":"reasoning_delta","data":"error \"certificate ","ts_unix_ms":1797944415873}
+{"type":"reasoning_delta","data":"has expired\" ","ts_unix_ms":1797944415888}
+{"type":"reasoning_delta","data":"is caused ","ts_unix_ms":1797944415905}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797944415924}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944415938}
+{"type":"reasoning_delta","data":"expired CA ","ts_unix_ms":1797944415960}
+{"type":"reasoning_delta","data":"certificate.\n\nTherefore ","ts_unix_ms":1797944416109}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944416264}
+{"type":"reasoning_delta","data":"fix ","ts_unix_ms":1797944416420}
+{"type":"reasoning_delta","data":"is to ","ts_unix_ms":1797944416574}
+{"type":"reasoning_delta","data":"re-sign a ","ts_unix_ms":1797944416738}
+{"type":"reasoning_delta","data":"new CA ","ts_unix_ms":1797944416917}
+{"type":"reasoning_delta","data":"certificate ","ts_unix_ms":1797944417056}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944417206}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944417368}
+{"type":"reasoning_delta","data":"existing ","ts_unix_ms":1797944417524}
+{"type":"reasoning_delta","data":"ca.key (\"sign a ","ts_unix_ms":1797944417688}
+{"type":"reasoning_delta","data":"new certificate ","ts_unix_ms":1797944417843}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944418013}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944418164}
+{"type":"reasoning_delta","data":"key already ","ts_unix_ms":1797944418346}
+{"type":"reasoning_delta","data":"present in ","ts_unix_ms":1797944418510}
+{"type":"reasoning_delta","data":"the repository. ","ts_unix_ms":1797944418680}
+{"type":"reasoning_delta","data":"Do not ","ts_unix_ms":1797944418838}
+{"type":"reasoning_delta","data":"create ","ts_unix_ms":1797944418976}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797944419131}
+{"type":"reasoning_delta","data":"new private ","ts_unix_ms":1797944419445}
+{"type":"reasoning_delta","data":"key\").\n\n","ts_unix_ms":1797944419936}
+{"type":"reasoning_delta","data":"Approach: ","ts_unix_ms":1797944420077}
+{"type":"reasoning_delta","data":"use ","ts_unix_ms":1797944420235}
+{"type":"reasoning_delta","data":"tests/ssl/ca/ca.key (which ","ts_unix_ms":1797944420560}
+{"type":"reasoning_delta","data":"exists) ","ts_unix_ms":1797944420716}
+{"type":"reasoning_delta","data":"to reissue ","ts_unix_ms":1797944420935}
+{"type":"reasoning_delta","data":"ca.crt with ","ts_unix_ms":1797944420940}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797944420956}
+{"type":"reasoning_delta","data":"long ","ts_unix_ms":1797944420975}
+{"type":"reasoning_delta","data":"validity ","ts_unix_ms":1797944420992}
+{"type":"reasoning_delta","data":"period. ","ts_unix_ms":1797944421046}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797944421046}
+{"type":"reasoning_delta","data":"localhost.crt and ","ts_unix_ms":1797944421052}
+{"type":"reasoning_delta","data":"client.crt ","ts_unix_ms":1797944421074}
+{"type":"reasoning_delta","data":"certificates were ","ts_unix_ms":1797944421102}
+{"type":"reasoning_delta","data":"signed ","ts_unix_ms":1797944421114}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797944421151}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944421160}
+{"type":"reasoning_delta","data":"CA, and ","ts_unix_ms":1797944421205}
+{"type":"reasoning_delta","data":"their ","ts_unix_ms":1797944421243}
+{"type":"reasoning_delta","data":"notAfter ","ts_unix_ms":1797944421265}
+{"type":"reasoning_delta","data":"is 2028 ","ts_unix_ms":1797944421414}
+{"type":"reasoning_delta","data":"(localhost), ","ts_unix_ms":1797944421571}
+{"type":"reasoning_delta","data":"so the ","ts_unix_ms":1797944421760}
+{"type":"reasoning_delta","data":"leaf ","ts_unix_ms":1797944421911}
+{"type":"reasoning_delta","data":"certificates are ","ts_unix_ms":1797944422077}
+{"type":"reasoning_delta","data":"fine ","ts_unix_ms":1797944422226}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944422381}
+{"type":"reasoning_delta","data":"only the CA's signature is the problem. But wait — the CA's signature validity: reissuing the CA certificate with the same key means the existing leaf certificates remain ","ts_unix_ms":1797944423023}
+{"type":"reasoning_delta","data":"valid (since ","ts_unix_ms":1797944423024}
+{"type":"reasoning_delta","data":"they were ","ts_unix_ms":1797944423049}
+{"type":"reasoning_delta","data":"signed ","ts_unix_ms":1797944423068}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797944423092}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944423135}
+{"type":"reasoning_delta","data":"same ","ts_unix_ms":1797944423226}
+{"type":"reasoning_delta","data":"key).\n\nLet's ","ts_unix_ms":1797944423244}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944423264}
+{"type":"reasoning_delta","data":"how ","ts_unix_ms":1797944423288}
+{"type":"reasoning_delta","data":"the CA ","ts_unix_ms":1797944423308}
+{"type":"reasoning_delta","data":"certificate ","ts_unix_ms":1797944423322}
+{"type":"reasoning_delta","data":"was ","ts_unix_ms":1797944423361}
+{"type":"reasoning_delta","data":"generated ","ts_unix_ms":1797944423428}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944423439}
+{"type":"reasoning_delta","data":"ca.cnf, gen-all-certs.sh, ","ts_unix_ms":1797944423465}
+{"type":"reasoning_delta","data":"etc. ","ts_unix_ms":1797944423478}
+{"type":"reasoning_delta","data":"Also check ","ts_unix_ms":1797944423495}
+{"type":"reasoning_delta","data":"whether there's ","ts_unix_ms":1797944423525}
+{"type":"reasoning_delta","data":"a test ","ts_unix_ms":1797944423550}
+{"type":"reasoning_delta","data":"that ","ts_unix_ms":1797944423697}
+{"type":"reasoning_delta","data":"uses the ","ts_unix_ms":1797944423852}
+{"type":"reasoning_delta","data":"CA's ","ts_unix_ms":1797944424163}
+{"type":"reasoning_delta","data":"expiration date ","ts_unix_ms":1797944424328}
+{"type":"reasoning_delta","data":"(e.g., ","ts_unix_ms":1797944424478}
+{"type":"reasoning_delta","data":"checking ","ts_unix_ms":1797944424645}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944424810}
+{"type":"reasoning_delta","data":"certificate's expiration). ","ts_unix_ms":1797944424955}
+{"type":"reasoning_delta","data":"Let's ","ts_unix_ms":1797944425109}
+{"type":"reasoning_delta","data":"look ","ts_unix_ms":1797944425279}
+{"type":"reasoning_delta","data":"at ","ts_unix_ms":1797944425439}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944425590}
+{"type":"reasoning_delta","data":"files.\n\nAlso, ","ts_unix_ms":1797944425750}
+{"type":"reasoning_delta","data":"let's ","ts_unix_ms":1797944425922}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944426113}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944426235}
+{"type":"reasoning_delta","data":"other ","ts_unix_ms":1797944426582}
+{"type":"reasoning_delta","data":"expired certificates: ","ts_unix_ms":1797944426909}
+{"type":"reasoning_delta","data":"npm-ca.crt ","ts_unix_ms":1797944427400}
+{"type":"reasoning_delta","data":"(expired ","ts_unix_ms":1797944427584}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944427765}
+{"type":"reasoning_delta","data":"2021), ","ts_unix_ms":1797944427923}
+{"type":"reasoning_delta","data":"test.crt ","ts_unix_ms":1797944428454}
+{"type":"reasoning_delta","data":"(expired ","ts_unix_ms":1797944428632}
+{"type":"reasoning_delta","data":"in 2021), ","ts_unix_ms":1797944428832}
+{"type":"reasoning_delta","data":"client.crt ","ts_unix_ms":1797944429012}
+{"type":"reasoning_delta","data":"(expired ","ts_unix_ms":1797944429499}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944429513}
+{"type":"reasoning_delta","data":"November 2021). ","ts_unix_ms":1797944429531}
+{"type":"reasoning_delta","data":"client.crt is ","ts_unix_ms":1797944429558}
+{"type":"reasoning_delta","data":"used for ","ts_unix_ms":1797944429580}
+{"type":"reasoning_delta","data":"mutual ","ts_unix_ms":1797944429608}
+{"type":"reasoning_delta","data":"TLS ","ts_unix_ms":1797944429627}
+{"type":"reasoning_delta","data":"in test-tunnel.js ","ts_unix_ms":1797944429655}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944429678}
+{"type":"reasoning_delta","data":"this is ","ts_unix_ms":1797944429686}
+{"type":"reasoning_delta","data":"also ","ts_unix_ms":1797944429704}
+{"type":"reasoning_delta","data":"expired! ","ts_unix_ms":1797944429725}
+{"type":"reasoning_delta","data":"The mutual ","ts_unix_ms":1797944429744}
+{"type":"reasoning_delta","data":"https ","ts_unix_ms":1797944430738}
+{"type":"reasoning_delta","data":"test ","ts_unix_ms":1797944430747}
+{"type":"reasoning_delta","data":"uses client.crt/client-enc.key. ","ts_unix_ms":1797944430757}
+{"type":"reasoning_delta","data":"client.crt ","ts_unix_ms":1797944430766}
+{"type":"reasoning_delta","data":"expired ","ts_unix_ms":1797944430802}
+{"type":"reasoning_delta","data":"on November ","ts_unix_ms":1797944430819}
+{"type":"reasoning_delta","data":"21, ","ts_unix_ms":1797944430865}
+{"type":"reasoning_delta","data":"2021. So ","ts_unix_ms":1797944431067}
+{"type":"reasoning_delta","data":"client.crt ","ts_unix_ms":1797944431179}
+{"type":"reasoning_delta","data":"needs to ","ts_unix_ms":1797944431328}
+{"type":"reasoning_delta","data":"be ","ts_unix_ms":1797944431486}
+{"type":"reasoning_delta","data":"re-signed ","ts_unix_ms":1797944431808}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797944431975}
+{"type":"reasoning_delta","data":"well ","ts_unix_ms":1797944432131}
+{"type":"reasoning_delta","data":"(client.key is... ","ts_unix_ms":1797944432464}
+{"type":"reasoning_delta","data":"wait, ","ts_unix_ms":1797944432622}
+{"type":"reasoning_delta","data":"client-enc.key is ","ts_unix_ms":1797944432955}
+{"type":"reasoning_delta","data":"used, ","ts_unix_ms":1797944433287}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944433654}
+{"type":"reasoning_delta","data":"client.key exists).\n\nLet's ","ts_unix_ms":1797944433797}
+{"type":"reasoning_delta","data":"first run ","ts_unix_ms":1797944433990}
+{"type":"reasoning_delta","data":"the test ","ts_unix_ms":1797944434142}
+{"type":"reasoning_delta","data":"suite ","ts_unix_ms":1797944434314}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797944434496}
+{"type":"reasoning_delta","data":"reproduce it, ","ts_unix_ms":1797944434655}
+{"type":"reasoning_delta","data":"then look ","ts_unix_ms":1797944434826}
+{"type":"reasoning_delta","data":"at ","ts_unix_ms":1797944435009}
+{"type":"reasoning_delta","data":"the certificate generation scripts.","ts_unix_ms":1797944435346}
+{"type":"text_delta","data":"The root ","ts_unix_ms":1797944435694}
+{"type":"text_delta","data":"CA ","ts_unix_ms":1797944435878}
+{"type":"text_delta","data":"cert ","ts_unix_ms":1797944436220}
+{"type":"text_delta","data":"expired ","ts_unix_ms":1797944436394}
+{"type":"text_delta","data":"in 2022 ","ts_unix_ms":1797944436760}
+{"type":"text_delta","data":"and ","ts_unix_ms":1797944436935}
+{"type":"text_delta","data":"`client.crt` ","ts_unix_ms":1797944437290}
+{"type":"text_delta","data":"expired ","ts_unix_ms":1797944437476}
+{"type":"text_delta","data":"in 2021 ","ts_unix_ms":1797944437658}
+{"type":"text_delta","data":"— ","ts_unix_ms":1797944437854}
+{"type":"text_delta","data":"that's the ","ts_unix_ms":1797944438021}
+{"type":"text_delta","data":"shared cause. ","ts_unix_ms":1797944438203}
+{"type":"text_delta","data":"Let ","ts_unix_ms":1797944438401}
+{"type":"text_delta","data":"me ","ts_unix_ms":1797944438571}
+{"type":"text_delta","data":"reproduce the ","ts_unix_ms":1797944438755}
+{"type":"text_delta","data":"failure and ","ts_unix_ms":1797944438949}
+{"type":"text_delta","data":"inspect ","ts_unix_ms":1797944439127}
+{"type":"text_delta","data":"the cert generation scripts.","ts_unix_ms":1797944439529}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944459839}
+{"type":"permission_effect_settled","data":{"toolCallId":"chatcmpl-tool-b8a6f59714d14474","effectId":"permission.generic.allow.once","key":{"action":"allow","scope":"once"},"outcome":"applied","reason":"the selected permission was applied"},"ts_unix_ms":1797944482121}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-b8a6f59714d14474","name":"shell","arguments":{"command":"timeout 60 env LAZARUS_PATIENT_TEST_COMMAND=\"\" sh -c 'cd /home/runner/work/lazarus/lazarus/workspace/worktrees/J04 && npm run test-cov > /tmp/j04-before.log 2>&1; echo exit=$?' ; grep -c '^not ok' /tmp/j04-before.log; grep '^not ok' /tmp/j04-before.log | head -30","description":"Run full test suite and capture failing lines","workdir":".","yield_time_ms":30000,"run_in_background":false,"sandbox_permissions":"use_default","sandbox_write_paths":["dir:/tmp"],"justification":"Reproduce failing tests as instructed"}},"ts_unix_ms":1797944482135}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-b8a6f59714d14474","tool_name":"shell","elapsed_ms":1000},"ts_unix_ms":1797944483151}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-b8a6f59714d14474","tool_name":"shell","elapsed_ms":2001},"ts_unix_ms":1797944484151}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-b8a6f59714d14474","tool_name":"shell","elapsed_ms":3001},"ts_unix_ms":1797944485151}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-b8a6f59714d14474","tool_name":"shell","elapsed_ms":4000},"ts_unix_ms":1797944486150}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-b8a6f59714d14474","tool_name":"shell","elapsed_ms":5001},"ts_unix_ms":1797944487151}
+{"type":"tool_progress","data":{"call_id":"chatcmpl-tool-b8a6f59714d14474","tool_name":"shell","elapsed_ms":6000},"ts_unix_ms":1797944488150}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-b8a6f59714d14474","tool_name":"shell","status":"Success","content":{"command":"timeout 60 env LAZARUS_PATIENT_TEST_COMMAND=\"\" sh -c 'cd /home/runner/work/lazarus/lazarus/workspace/worktrees/J04 && npm run test-cov > /tmp/j04-before.log 2>&1; echo exit=$?' ; grep -c '^not ok' /tmp/j04-before.log; grep '^not ok' /tmp/j04-before.log | head -30","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"exit=1\n34\nnot ok 24 should be equal\nnot ok 27 should be equal\nnot ok 314 should be equal\nnot ok 315 should be equivalent\nnot ok 542 should be equal\nnot ok 543 should be equivalent\nnot ok 544 should be equal\nnot ok 545 should be equivalent\nnot ok 546 should be equal\nnot ok 547 should be equivalent\nnot ok 548 should be equal\nnot ok 549 should be equal\nnot ok 550 should be equal\nnot ok 551 should be equal\nnot ok 1488 should be equivalent\nnot ok 1489 should be equivalent\nnot ok 1490 should be equivalent\nnot ok 1491 should be equivalent\nnot ok 1492 should be equivalent\nnot ok 1493 should be equivalent\nnot ok 1494 should be equivalent\nnot ok 1495 should be equivalent\nnot ok 1496 should be equivalent\nnot ok 1500 should be equivalent\nnot ok 1501 should be equivalent\nnot ok 1502 should be equivalent\nnot ok 1503 should be equivalent\nnot ok 1504 should be equivalent\nnot ok 1505 should be equivalent\nnot ok 1506 should be equivalent\n","stderr":"","truncated":false,"validation_verdict":"inconclusive","validation_reason":"validation_status_unattributed","validation_note":"the shell exit does not identify which checks ran or failed; run each check directly","exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":6285},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":1923,"process_output_bytes":934,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"7455f0ec1101850ff3270518ee76c316a172bfa31057bd29db16de38f11c01f2"}},"ts_unix_ms":1797944488255}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-8146755a6d63c6b0","name":"shell","arguments":{"command":"cat tests/ssl/ca/ca.cnf tests/ssl/ca/localhost.cnf tests/ssl/ca/client.cnf tests/ssl/ca/gen-all-certs.sh tests/ssl/ca/gen-localhost.sh tests/ssl/ca/gen-client.sh tests/ssl/ca/README.md","description":"Read cert generation configs and scripts","workdir":".","yield_time_ms":10000,"run_in_background":false,"sandbox_permissions":"use_default","sandbox_write_paths":[],"justification":"Understand how certs were signed"}},"ts_unix_ms":1797944488277}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-8146755a6d63c6b0","tool_name":"shell","status":"Success","content":{"command":"cat tests/ssl/ca/ca.cnf tests/ssl/ca/localhost.cnf tests/ssl/ca/client.cnf tests/ssl/ca/gen-all-certs.sh tests/ssl/ca/gen-localhost.sh tests/ssl/ca/gen-client.sh tests/ssl/ca/README.md","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"[ req ]\ndefault_bits           = 1024\ndays                   = 3650\ndistinguished_name     = req_distinguished_name\nattributes             = req_attributes\nprompt                 = no\noutput_password        = password\n\n[ req_distinguished_name ]\nC                      = US\nST                     = CA\nL                      = Oakland\nO                      = request\nOU                     = request Certificate Authority\nCN                     = requestCA\nemailAddress           = mikeal@mikealrogers.com\n\n[ req_attributes ]\nchallengePassword              = password challenge\n\n[ req ]\ndefault_bits           = 1024\ndays                   = 3650\ndistinguished_name     = req_distinguished_name\nattributes             = req_attributes\nprompt                 = no\noutput_password        = password\n\n[ req_distinguished_name ]\nC                      = US\nST                     = CA\nL                      = Oakland\nO                      = request\nOU                     = request@localhost\nCN                     = localhost\nemailAddress           = do.not@email.me\n\n[ req_attributes ]\nchallengePassword              = password challenge\n\n[ req ]\ndefault_bits           = 1024\ndays                   = 3650\ndistinguished_name     = req_distinguished_name\nattributes             = req_attributes\nprompt                 = no\noutput_password        = password\n\n[ req_distinguished_name ]\nC                      = US\nST                     = CA\nL                      = Oakland\nO                      = request\nOU                     = request@localhost\nCN                     = TestClient\nemailAddress           = do.not@email.me\n\n[ req_attributes ]\nchallengePassword              = password challenge\n\n#!/bin/sh\nset -ex\n\n./gen-server.sh\n./gen-client.sh\n./gen-localhost.sh\n#!/bin/sh\nset -ex\n\n# Adapted from:\n# http://nodejs.org/api/tls.html\n# https://github.com/joyent/node/blob/master/test/fixtures/keys/Makefile\n\n# Create a private key\nopenssl genrsa -out localhost.key 2048\n\n# Create a certificate signing request\nopenssl req -new -sha256 -key localhost.key -out localhost.csr -config localhost.cnf -days 1095\n\n# Use the CSR and the CA key (previously generated) to create a certificate\nopenssl x509 -req \\\n    -in localhost.csr \\\n    -CA ca.crt \\\n    -CAkey ca.key \\\n    -set_serial 0x`cat ca.srl` \\\n    -passin 'pass:password' \\\n    -out localhost.crt \\\n    -days 3650\n#!/bin/sh\nset -ex\n\n# Adapted from:\n# http://nodejs.org/api/tls.html\n# https://github.com/joyent/node/blob/master/test/fixtures/keys/Makefile\n\n# Create a private key\nopenssl genrsa -out client.key 2048\n\n# Create a certificate signing request\nopenssl req -new -sha256 -key client.key -out client.csr -config client.cnf -days 1095\n\n# Use the CSR and the CA key (previously generated) to create a certificate\nopenssl x509 -req \\\n    -in client.csr \\\n    -CA ca.crt \\\n    -CAkey ca.key \\\n    -set_serial 0x`cat ca.srl` \\\n    -passin 'pass:password' \\\n    -out client.crt \\\n    -days 1095\n\n# Encrypt with password\nopenssl rsa -aes128 -in client.key -out client-enc.key -passout 'pass:password'\n# Generating SSL Certs for tests\n\nCerts are generated for TLS tests. The localhost, client and server certs for use in test are generated by running;\n```\n./gen-all-certs.sh\n```\n\nThey should last 10 years, but can be updated at any time.\n","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":6285},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":4114,"process_output_bytes":3297,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"644f22ce196e72aeb368d311464c5522678c19c5ba56f0e37312705eb7a38556"}},"ts_unix_ms":1797944488367}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944488434}
+{"type":"started","ts_unix_ms":1797944498527}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797944500672}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944500827}
+{"type":"reasoning_delta","data":"certificate ","ts_unix_ms":1797944500979}
+{"type":"reasoning_delta","data":"(`ca.crt`) expired ","ts_unix_ms":1797944501444}
+{"type":"reasoning_delta","data":"in 2022, ","ts_unix_ms":1797944501600}
+{"type":"reasoning_delta","data":"and the ","ts_unix_ms":1797944501756}
+{"type":"reasoning_delta","data":"client ","ts_unix_ms":1797944501913}
+{"type":"reasoning_delta","data":"certificate expired ","ts_unix_ms":1797944502385}
+{"type":"reasoning_delta","data":"in 2021. ","ts_unix_ms":1797944502544}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797944502704}
+{"type":"reasoning_delta","data":"fix is ","ts_unix_ms":1797944502865}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797944503026}
+{"type":"reasoning_delta","data":"re-sign the ","ts_unix_ms":1797944503190}
+{"type":"reasoning_delta","data":"CA certificate ","ts_unix_ms":1797944503354}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944503517}
+{"type":"reasoning_delta","data":"leaf certificate ","ts_unix_ms":1797944503682}
+{"type":"reasoning_delta","data":"with a ","ts_unix_ms":1797944503853}
+{"type":"reasoning_delta","data":"long expiration ","ts_unix_ms":1797944504010}
+{"type":"reasoning_delta","data":"period ","ts_unix_ms":1797944504193}
+{"type":"reasoning_delta","data":"using ","ts_unix_ms":1797944504455}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944504477}
+{"type":"reasoning_delta","data":"existing `ca.key`. ","ts_unix_ms":1797944504588}
+{"type":"reasoning_delta","data":"I'll ","ts_unix_ms":1797944504607}
+{"type":"reasoning_delta","data":"look ","ts_unix_ms":1797944504653}
+{"type":"reasoning_delta","data":"for how ","ts_unix_ms":1797944504666}
+{"type":"reasoning_delta","data":"`ca.crt` ","ts_unix_ms":1797944504685}
+{"type":"reasoning_delta","data":"was ","ts_unix_ms":1797944504722}
+{"type":"reasoning_delta","data":"originally created, ","ts_unix_ms":1797944504730}
+{"type":"reasoning_delta","data":"check where ","ts_unix_ms":1797944504741}
+{"type":"reasoning_delta","data":"the expired ","ts_unix_ms":1797944504761}
+{"type":"reasoning_delta","data":"certificate ","ts_unix_ms":1797944504781}
+{"type":"reasoning_delta","data":"is being ","ts_unix_ms":1797944504799}
+{"type":"reasoning_delta","data":"used, ","ts_unix_ms":1797944504819}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944504875}
+{"type":"reasoning_delta","data":"confirm ","ts_unix_ms":1797944504895}
+{"type":"reasoning_delta","data":"that `ca.crl` isn't involved.","ts_unix_ms":1797944510334}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944510335}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-b6989b44043315b7","name":"shell","arguments":{"command":"cat tests/ssl/ca/gen-server.sh; grep -rn \"ca.crl\\|ca\\.crt\\|npm-ca\\|ssl/test\" tests/*.js lib/*.js | grep -v node_modules | head -30; cat tests/server.js | head -60","description":"Find cert usages across tests and lib","workdir":".","yield_time_ms":10000,"run_in_background":false,"sandbox_permissions":"use_default","sandbox_write_paths":[],"justification":"Locate all consumers of the expired fixtures"}},"ts_unix_ms":1797944510381}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-b6989b44043315b7","tool_name":"shell","status":"Success","content":{"command":"cat tests/ssl/ca/gen-server.sh; grep -rn \"ca.crl\\|ca\\.crt\\|npm-ca\\|ssl/test\" tests/*.js lib/*.js | grep -v node_modules | head -30; cat tests/server.js | head -60","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"#!/bin/sh\nset -ex\n# fixes:\n# Error: error:140AB18F:SSL routines:SSL_CTX_use_certificate:ee key too small\n# on Node > v10\n\nopenssl genrsa 4096 > server.key\n\nopenssl req -new -nodes -sha256 -key server.key -config server.cnf -out server.csr\n\nopenssl x509 -req \\\n  -sha256 \\\n  -in server.csr \\\n  -CA ca.crt \\\n  -CAkey ca.key \\\n  -out server.crt \\\n  -passin 'pass:password' \\\n  -days 3650\ntests/test-https.js:13:var caFile = path.resolve(__dirname, 'ssl/ca/ca.crt')\ntests/test-tunnel.js:15:var caFile = path.resolve(__dirname, 'ssl/ca/ca.crt')\n'use strict'\n\nvar fs = require('fs')\nvar http = require('http')\nvar path = require('path')\nvar https = require('https')\nvar stream = require('stream')\nvar assert = require('assert')\n\nexports.createServer = function () {\n  var s = http.createServer(function (req, resp) {\n    s.emit(req.url.replace(/(\\?.*)/, ''), req, resp)\n  })\n  s.on('listening', function () {\n    s.port = this.address().port\n    s.url = 'http://localhost:' + s.port\n  })\n  s.port = 0\n  s.protocol = 'http'\n  return s\n}\n\nexports.createEchoServer = function () {\n  var s = http.createServer(function (req, resp) {\n    var b = ''\n    req.on('data', function (chunk) { b += chunk })\n    req.on('end', function () {\n      resp.writeHead(200, {'content-type': 'application/json'})\n      resp.write(JSON.stringify({\n        url: req.url,\n        method: req.method,\n        headers: req.headers,\n        body: b\n      }))\n      resp.end()\n    })\n  })\n  s.on('listening', function () {\n    s.port = this.address().port\n    s.url = 'http://localhost:' + s.port\n  })\n  s.port = 0\n  s.protocol = 'http'\n  return s\n}\n\nexports.createSSLServer = function (opts) {\n  var i\n  var options = { 'key': path.join(__dirname, 'ssl', 'test.key'), 'cert': path.join(__dirname, 'ssl', 'test.crt') }\n  if (opts) {\n    for (i in opts) {\n      options[i] = opts[i]\n    }\n  }\n\n  for (i in options) {\n    if (i !== 'requestCert' && i !== 'rejectUnauthorized' && i !== 'ciphers') {\n      options[i] = fs.readFileSync(options[i])\n    }\n  }\n","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":6285},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":2773,"process_output_bytes":2019,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"5759316878e1e600dfe159a1ef4f1ea2ab76595430a478d6abe8dc9c39ead2ab"}},"ts_unix_ms":1797944510481}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944510512}
+{"type":"started","ts_unix_ms":1797944514893}
+{"type":"reasoning_delta","data":"Now ","ts_unix_ms":1797944539815}
+{"type":"reasoning_delta","data":"I ","ts_unix_ms":1797944539835}
+{"type":"reasoning_delta","data":"understand ","ts_unix_ms":1797944539855}
+{"type":"reasoning_delta","data":"the setup. ","ts_unix_ms":1797944539879}
+{"type":"reasoning_delta","data":"Certificates that ","ts_unix_ms":1797944539996}
+{"type":"reasoning_delta","data":"need ","ts_unix_ms":1797944540036}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797944540074}
+{"type":"reasoning_delta","data":"be re-signed:\n\n","ts_unix_ms":1797944540153}
+{"type":"reasoning_delta","data":"1. `tests/ssl/ca/ca.crt` ","ts_unix_ms":1797944540172}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944540192}
+{"type":"reasoning_delta","data":"CA root ","ts_unix_ms":1797944540211}
+{"type":"reasoning_delta","data":"certificate, ","ts_unix_ms":1797944540270}
+{"type":"reasoning_delta","data":"expired ","ts_unix_ms":1797944540294}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944540311}
+{"type":"reasoning_delta","data":"2022. ","ts_unix_ms":1797944540332}
+{"type":"reasoning_delta","data":"Re-sign ","ts_unix_ms":1797944540350}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944540369}
+{"type":"reasoning_delta","data":"ca.key (which ","ts_unix_ms":1797944540430}
+{"type":"reasoning_delta","data":"exists). ","ts_unix_ms":1797944540469}
+{"type":"reasoning_delta","data":"Self-signed: ","ts_unix_ms":1797944540489}
+{"type":"reasoning_delta","data":"`openssl ","ts_unix_ms":1797944540508}
+{"type":"reasoning_delta","data":"x509 ","ts_unix_ms":1797944540527}
+{"type":"reasoning_delta","data":"-req ","ts_unix_ms":1797944540566}
+{"type":"reasoning_delta","data":"-in ","ts_unix_ms":1797944540590}
+{"type":"reasoning_delta","data":"ca.csr ","ts_unix_ms":1797944540609}
+{"type":"reasoning_delta","data":"-signkey ","ts_unix_ms":1797944540628}
+{"type":"reasoning_delta","data":"ca.key -CA ","ts_unix_ms":1797944540653}
+{"type":"reasoning_delta","data":"ca.crt ","ts_unix_ms":1797944540668}
+{"type":"reasoning_delta","data":"...` ","ts_unix_ms":1797944540705}
+{"type":"reasoning_delta","data":"or ","ts_unix_ms":1797944540722}
+{"type":"reasoning_delta","data":"`openssl ","ts_unix_ms":1797944540762}
+{"type":"reasoning_delta","data":"x509 ","ts_unix_ms":1797944540780}
+{"type":"reasoning_delta","data":"-in ","ts_unix_ms":1797944540800}
+{"type":"reasoning_delta","data":"ca.csr ","ts_unix_ms":1797944540819}
+{"type":"reasoning_delta","data":"-signkey ","ts_unix_ms":1797944540838}
+{"type":"reasoning_delta","data":"ca.key -out ","ts_unix_ms":1797944541425}
+{"type":"reasoning_delta","data":"ca.crt ","ts_unix_ms":1797944541624}
+{"type":"reasoning_delta","data":"-days 36500`.\n\n","ts_unix_ms":1797944542175}
+{"type":"reasoning_delta","data":"2. `tests/ssl/ca/client.crt` ","ts_unix_ms":1797944542195}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944542253}
+{"type":"reasoning_delta","data":"expired in ","ts_unix_ms":1797944542292}
+{"type":"reasoning_delta","data":"2021. ","ts_unix_ms":1797944542333}
+{"type":"reasoning_delta","data":"Re-signed ","ts_unix_ms":1797944542352}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944542370}
+{"type":"reasoning_delta","data":"ca.key/ca.crt ","ts_unix_ms":1797944542393}
+{"type":"reasoning_delta","data":"(the new ","ts_unix_ms":1797944542540}
+{"type":"reasoning_delta","data":"CA). ","ts_unix_ms":1797944542698}
+{"type":"reasoning_delta","data":"Uses ","ts_unix_ms":1797944542845}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944543007}
+{"type":"reasoning_delta","data":"existing ","ts_unix_ms":1797944543162}
+{"type":"reasoning_delta","data":"client.key. ","ts_unix_ms":1797944543304}
+{"type":"reasoning_delta","data":"Note ","ts_unix_ms":1797944543456}
+{"type":"reasoning_delta","data":"that ","ts_unix_ms":1797944543574}
+{"type":"reasoning_delta","data":"gen-client.sh ","ts_unix_ms":1797944543631}
+{"type":"reasoning_delta","data":"sets ","ts_unix_ms":1797944543652}
+{"type":"reasoning_delta","data":"days 1095.\n\n","ts_unix_ms":1797944543748}
+{"type":"reasoning_delta","data":"3. `tests/ssl/ca/localhost.crt` ","ts_unix_ms":1797944543768}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944543825}
+{"type":"reasoning_delta","data":"expires ","ts_unix_ms":1797944543845}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944543866}
+{"type":"reasoning_delta","data":"2028, already ","ts_unix_ms":1797944543984}
+{"type":"reasoning_delta","data":"signed ","ts_unix_ms":1797944544004}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944544024}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944544041}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944544062}
+{"type":"reasoning_delta","data":"key — since ","ts_unix_ms":1797944544100}
+{"type":"reasoning_delta","data":"it's signed ","ts_unix_ms":1797944544119}
+{"type":"reasoning_delta","data":"with the ","ts_unix_ms":1797944544138}
+{"type":"reasoning_delta","data":"same ","ts_unix_ms":1797944544157}
+{"type":"reasoning_delta","data":"key and the ","ts_unix_ms":1797944544197}
+{"type":"reasoning_delta","data":"CA's ","ts_unix_ms":1797944544220}
+{"type":"reasoning_delta","data":"public ","ts_unix_ms":1797944544365}
+{"type":"reasoning_delta","data":"key doesn't change, ","ts_unix_ms":1797944544508}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944544526}
+{"type":"reasoning_delta","data":"signature ","ts_unix_ms":1797944544546}
+{"type":"reasoning_delta","data":"remains valid ","ts_unix_ms":1797944544568}
+{"type":"reasoning_delta","data":"even with ","ts_unix_ms":1797944544584}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944544615}
+{"type":"reasoning_delta","data":"new ","ts_unix_ms":1797944544624}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944544643}
+{"type":"reasoning_delta","data":"certificate. ","ts_unix_ms":1797944544760}
+{"type":"reasoning_delta","data":"So ","ts_unix_ms":1797944544779}
+{"type":"reasoning_delta","data":"strictly ","ts_unix_ms":1797944544797}
+{"type":"reasoning_delta","data":"speaking, ","ts_unix_ms":1797944544815}
+{"type":"reasoning_delta","data":"re-signing ","ts_unix_ms":1797944544835}
+{"type":"reasoning_delta","data":"isn't necessary… ","ts_unix_ms":1797944544854}
+{"type":"reasoning_delta","data":"but ","ts_unix_ms":1797944544873}
+{"type":"reasoning_delta","data":"wait, if ","ts_unix_ms":1797944544892}
+{"type":"reasoning_delta","data":"the CA ","ts_unix_ms":1797944544911}
+{"type":"reasoning_delta","data":"cert is ","ts_unix_ms":1797944544930}
+{"type":"reasoning_delta","data":"renewed ","ts_unix_ms":1797944544952}
+{"type":"reasoning_delta","data":"with the ","ts_unix_ms":1797944544969}
+{"type":"reasoning_delta","data":"same ","ts_unix_ms":1797944544989}
+{"type":"reasoning_delta","data":"key, the ","ts_unix_ms":1797944545009}
+{"type":"reasoning_delta","data":"existing ","ts_unix_ms":1797944545028}
+{"type":"reasoning_delta","data":"signatures ","ts_unix_ms":1797944545051}
+{"type":"reasoning_delta","data":"remain ","ts_unix_ms":1797944545070}
+{"type":"reasoning_delta","data":"valid. ","ts_unix_ms":1797944545224}
+{"type":"reasoning_delta","data":"However, client.crt ","ts_unix_ms":1797944545351}
+{"type":"reasoning_delta","data":"is expired ","ts_unix_ms":1797944545500}
+{"type":"reasoning_delta","data":"anyway ","ts_unix_ms":1797944545652}
+{"type":"reasoning_delta","data":"so ","ts_unix_ms":1797944545959}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797944546264}
+{"type":"reasoning_delta","data":"needs ","ts_unix_ms":1797944546416}
+{"type":"reasoning_delta","data":"re-signing. ","ts_unix_ms":1797944546568}
+{"type":"reasoning_delta","data":"localhost.crt's ","ts_unix_ms":1797944546876}
+{"type":"reasoning_delta","data":"notAfter is ","ts_unix_ms":1797944547033}
+{"type":"reasoning_delta","data":"2028 ","ts_unix_ms":1797944547187}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944547346}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797944547503}
+{"type":"reasoning_delta","data":"problem. But ","ts_unix_ms":1797944547657}
+{"type":"reasoning_delta","data":"hold on, ","ts_unix_ms":1797944547815}
+{"type":"reasoning_delta","data":"the failing ","ts_unix_ms":1797944547978}
+{"type":"reasoning_delta","data":"test ","ts_unix_ms":1797944548125}
+{"type":"reasoning_delta","data":"also includes ","ts_unix_ms":1797944548279}
+{"type":"reasoning_delta","data":"mutual ","ts_unix_ms":1797944548435}
+{"type":"reasoning_delta","data":"https — ","ts_unix_ms":1797944548595}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944548737}
+{"type":"reasoning_delta","data":"\"certificate ","ts_unix_ms":1797944548891}
+{"type":"reasoning_delta","data":"has expired\" ","ts_unix_ms":1797944549047}
+{"type":"reasoning_delta","data":"error might ","ts_unix_ms":1797944549202}
+{"type":"reasoning_delta","data":"be ","ts_unix_ms":1797944549360}
+{"type":"reasoning_delta","data":"caused ","ts_unix_ms":1797944549511}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797944549629}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944549670}
+{"type":"reasoning_delta","data":"client ","ts_unix_ms":1797944549727}
+{"type":"reasoning_delta","data":"cert.\n\n4. ","ts_unix_ms":1797944549747}
+{"type":"reasoning_delta","data":"`tests/ssl/test.crt` ","ts_unix_ms":1797944549794}
+{"type":"reasoning_delta","data":"— expired ","ts_unix_ms":1797944549854}
+{"type":"reasoning_delta","data":"in 2021, ","ts_unix_ms":1797944549872}
+{"type":"reasoning_delta","data":"used ","ts_unix_ms":1797944549890}
+{"type":"reasoning_delta","data":"as the ","ts_unix_ms":1797944549910}
+{"type":"reasoning_delta","data":"default ","ts_unix_ms":1797944549930}
+{"type":"reasoning_delta","data":"SSL ","ts_unix_ms":1797944549949}
+{"type":"reasoning_delta","data":"server ","ts_unix_ms":1797944549968}
+{"type":"reasoning_delta","data":"certificate ","ts_unix_ms":1797944550026}
+{"type":"reasoning_delta","data":"in tests/server.js ","ts_unix_ms":1797944550046}
+{"type":"reasoning_delta","data":"(createSSLServer's default) ","ts_unix_ms":1797944550103}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944550123}
+{"type":"reasoning_delta","data":"test-https.js. ","ts_unix_ms":1797944550142}
+{"type":"reasoning_delta","data":"This ","ts_unix_ms":1797944550180}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944550200}
+{"type":"reasoning_delta","data":"self-signed. ","ts_unix_ms":1797944550220}
+{"type":"reasoning_delta","data":"test.key exists. ","ts_unix_ms":1797944550258}
+{"type":"reasoning_delta","data":"Re-sign ","ts_unix_ms":1797944550296}
+{"type":"reasoning_delta","data":"test.crt ","ts_unix_ms":1797944550315}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944550405}
+{"type":"reasoning_delta","data":"test.key.\n\n5. ","ts_unix_ms":1797944550412}
+{"type":"reasoning_delta","data":"`tests/ssl/npm-ca.crt` ","ts_unix_ms":1797944550431}
+{"type":"reasoning_delta","data":"— expired ","ts_unix_ms":1797944550489}
+{"type":"reasoning_delta","data":"in 2021. ","ts_unix_ms":1797944550508}
+{"type":"reasoning_delta","data":"Is ","ts_unix_ms":1797944550537}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797944550569}
+{"type":"reasoning_delta","data":"used somewhere? ","ts_unix_ms":1797944550576}
+{"type":"reasoning_delta","data":"grep didn't ","ts_unix_ms":1797944550619}
+{"type":"reasoning_delta","data":"find ","ts_unix_ms":1797944550629}
+{"type":"reasoning_delta","data":"any ","ts_unix_ms":1797944550637}
+{"type":"reasoning_delta","data":"usage ","ts_unix_ms":1797944550645}
+{"type":"reasoning_delta","data":"in tests/*.js ","ts_unix_ms":1797944550680}
+{"type":"reasoning_delta","data":"or lib/*.js. ","ts_unix_ms":1797944550699}
+{"type":"reasoning_delta","data":"Let me ","ts_unix_ms":1797944550718}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944550739}
+{"type":"reasoning_delta","data":"the whole ","ts_unix_ms":1797944550757}
+{"type":"reasoning_delta","data":"repo. ","ts_unix_ms":1797944550895}
+{"type":"reasoning_delta","data":"It may ","ts_unix_ms":1797944551024}
+{"type":"reasoning_delta","data":"be ","ts_unix_ms":1797944551351}
+{"type":"reasoning_delta","data":"unused. But ","ts_unix_ms":1797944551515}
+{"type":"reasoning_delta","data":"\"sign new ","ts_unix_ms":1797944551640}
+{"type":"reasoning_delta","data":"certificates with ","ts_unix_ms":1797944551795}
+{"type":"reasoning_delta","data":"the keys ","ts_unix_ms":1797944551951}
+{"type":"reasoning_delta","data":"already ","ts_unix_ms":1797944552078}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944552096}
+{"type":"reasoning_delta","data":"the repo\" ","ts_unix_ms":1797944552115}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944552135}
+{"type":"reasoning_delta","data":"npm-ca probably ","ts_unix_ms":1797944552160}
+{"type":"reasoning_delta","data":"doesn't have ","ts_unix_ms":1797944552172}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797944552212}
+{"type":"reasoning_delta","data":"corresponding ","ts_unix_ms":1797944552253}
+{"type":"reasoning_delta","data":"key (no ","ts_unix_ms":1797944552400}
+{"type":"reasoning_delta","data":"npm-ca.key). ","ts_unix_ms":1797944552562}
+{"type":"reasoning_delta","data":"Let ","ts_unix_ms":1797944552858}
+{"type":"reasoning_delta","data":"me ","ts_unix_ms":1797944553012}
+{"type":"reasoning_delta","data":"verify.\n\nAlso ","ts_unix_ms":1797944553167}
+{"type":"reasoning_delta","data":"server.crt expires ","ts_unix_ms":1797944553634}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944553780}
+{"type":"reasoning_delta","data":"2028 — ","ts_unix_ms":1797944553804}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797944553820}
+{"type":"reasoning_delta","data":"problem, ","ts_unix_ms":1797944553858}
+{"type":"reasoning_delta","data":"signed ","ts_unix_ms":1797944553878}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944553916}
+{"type":"reasoning_delta","data":"ca.key.\n\n","ts_unix_ms":1797944553936}
+{"type":"reasoning_delta","data":"Plan:\n","ts_unix_ms":1797944553955}
+{"type":"reasoning_delta","data":"1. ","ts_unix_ms":1797944553974}
+{"type":"reasoning_delta","data":"Re-sign ","ts_unix_ms":1797944553992}
+{"type":"reasoning_delta","data":"ca.crt ","ts_unix_ms":1797944554013}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797944554050}
+{"type":"reasoning_delta","data":"self-signed with ","ts_unix_ms":1797944554070}
+{"type":"reasoning_delta","data":"ca.key. ","ts_unix_ms":1797944554090}
+{"type":"reasoning_delta","data":"Keep ","ts_unix_ms":1797944554112}
+{"type":"reasoning_delta","data":"the same ","ts_unix_ms":1797944554224}
+{"type":"reasoning_delta","data":"subject. What ","ts_unix_ms":1797944554337}
+{"type":"reasoning_delta","data":"about ","ts_unix_ms":1797944554447}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944554466}
+{"type":"reasoning_delta","data":"original ca.crt ","ts_unix_ms":1797944554489}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944554514}
+{"type":"reasoning_delta","data":"was ","ts_unix_ms":1797944554529}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797944554543}
+{"type":"reasoning_delta","data":"self-signed ","ts_unix_ms":1797944554564}
+{"type":"reasoning_delta","data":"or ","ts_unix_ms":1797944554601}
+{"type":"reasoning_delta","data":"CA-signed? ","ts_unix_ms":1797944554620}
+{"type":"reasoning_delta","data":"subject CN=requestCA, ","ts_unix_ms":1797944554639}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944554659}
+{"type":"reasoning_delta","data":"it's ","ts_unix_ms":1797944554677}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944554696}
+{"type":"reasoning_delta","data":"root. Probably ","ts_unix_ms":1797944554715}
+{"type":"reasoning_delta","data":"self-signed. ","ts_unix_ms":1797944554735}
+{"type":"reasoning_delta","data":"Let me ","ts_unix_ms":1797944554753}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944554772}
+{"type":"reasoning_delta","data":"issuer ","ts_unix_ms":1797944554814}
+{"type":"reasoning_delta","data":"and subject.\n\n","ts_unix_ms":1797944554972}
+{"type":"reasoning_delta","data":"Also ","ts_unix_ms":1797944555118}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944555270}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944555436}
+{"type":"reasoning_delta","data":"signature ","ts_unix_ms":1797944555595}
+{"type":"reasoning_delta","data":"algorithm ","ts_unix_ms":1797944555746}
+{"type":"reasoning_delta","data":"— OpenSSL ","ts_unix_ms":1797944555915}
+{"type":"reasoning_delta","data":"3.x ","ts_unix_ms":1797944556363}
+{"type":"reasoning_delta","data":"might ","ts_unix_ms":1797944556518}
+{"type":"reasoning_delta","data":"reject ","ts_unix_ms":1797944556678}
+{"type":"reasoning_delta","data":"1024-bit keys ","ts_unix_ms":1797944556832}
+{"type":"reasoning_delta","data":"(\"ee ","ts_unix_ms":1797944556991}
+{"type":"reasoning_delta","data":"key too small\" ","ts_unix_ms":1797944557308}
+{"type":"reasoning_delta","data":"was ","ts_unix_ms":1797944557634}
+{"type":"reasoning_delta","data":"mentioned ","ts_unix_ms":1797944557788}
+{"type":"reasoning_delta","data":"in gen-server.sh; ","ts_unix_ms":1797944558099}
+{"type":"reasoning_delta","data":"also SHA1 ","ts_unix_ms":1797944558250}
+{"type":"reasoning_delta","data":"signature ","ts_unix_ms":1797944558418}
+{"type":"reasoning_delta","data":"certs might ","ts_unix_ms":1797944558567}
+{"type":"reasoning_delta","data":"be ","ts_unix_ms":1797944558718}
+{"type":"reasoning_delta","data":"rejected). The ","ts_unix_ms":1797944558877}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944559194}
+{"type":"reasoning_delta","data":"key is ","ts_unix_ms":1797944559327}
+{"type":"reasoning_delta","data":"963 ","ts_unix_ms":1797944559496}
+{"type":"reasoning_delta","data":"bytes ","ts_unix_ms":1797944559945}
+{"type":"reasoning_delta","data":"≈ ","ts_unix_ms":1797944560102}
+{"type":"reasoning_delta","data":"RSA ","ts_unix_ms":1797944560419}
+{"type":"reasoning_delta","data":"1024? ","ts_unix_ms":1797944560595}
+{"type":"reasoning_delta","data":"A 963-byte ","ts_unix_ms":1797944560751}
+{"type":"reasoning_delta","data":"PEM private ","ts_unix_ms":1797944560894}
+{"type":"reasoning_delta","data":"key is ","ts_unix_ms":1797944561537}
+{"type":"reasoning_delta","data":"about 1024-bit ","ts_unix_ms":1797944561723}
+{"type":"reasoning_delta","data":"RSA. ","ts_unix_ms":1797944561861}
+{"type":"reasoning_delta","data":"The new ","ts_unix_ms":1797944561880}
+{"type":"reasoning_delta","data":"Node/OpenSSL ","ts_unix_ms":1797944561937}
+{"type":"reasoning_delta","data":"might ","ts_unix_ms":1797944561955}
+{"type":"reasoning_delta","data":"reject ","ts_unix_ms":1797944561976}
+{"type":"reasoning_delta","data":"RSA-1024 certs. ","ts_unix_ms":1797944561994}
+{"type":"reasoning_delta","data":"Hmm. ","ts_unix_ms":1797944562014}
+{"type":"reasoning_delta","data":"The task ","ts_unix_ms":1797944562035}
+{"type":"reasoning_delta","data":"says \"If ","ts_unix_ms":1797944562053}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944562073}
+{"type":"reasoning_delta","data":"TLS certificate ","ts_unix_ms":1797944562092}
+{"type":"reasoning_delta","data":"fixtures are ","ts_unix_ms":1797944562210}
+{"type":"reasoning_delta","data":"expired ","ts_unix_ms":1797944562223}
+{"type":"reasoning_delta","data":"or ","ts_unix_ms":1797944562242}
+{"type":"reasoning_delta","data":"signed too ","ts_unix_ms":1797944562261}
+{"type":"reasoning_delta","data":"weakly, sign ","ts_unix_ms":1797944562282}
+{"type":"reasoning_delta","data":"new certificates ","ts_unix_ms":1797944562300}
+{"type":"reasoning_delta","data":"with the ","ts_unix_ms":1797944562320}
+{"type":"reasoning_delta","data":"keys ","ts_unix_ms":1797944562342}
+{"type":"reasoning_delta","data":"already in ","ts_unix_ms":1797944562359}
+{"type":"reasoning_delta","data":"the repo. ","ts_unix_ms":1797944562378}
+{"type":"reasoning_delta","data":"Do not ","ts_unix_ms":1797944562396}
+{"type":"reasoning_delta","data":"create ","ts_unix_ms":1797944562416}
+{"type":"reasoning_delta","data":"new private ","ts_unix_ms":1797944562442}
+{"type":"reasoning_delta","data":"keys.\" So ","ts_unix_ms":1797944562455}
+{"type":"reasoning_delta","data":"I must ","ts_unix_ms":1797944562474}
+{"type":"reasoning_delta","data":"use ","ts_unix_ms":1797944562493}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944562512}
+{"type":"reasoning_delta","data":"existing ","ts_unix_ms":1797944562531}
+{"type":"reasoning_delta","data":"keys. ","ts_unix_ms":1797944562549}
+{"type":"reasoning_delta","data":"If ","ts_unix_ms":1797944562627}
+{"type":"reasoning_delta","data":"OpenSSL ","ts_unix_ms":1797944562639}
+{"type":"reasoning_delta","data":"rejects weak ","ts_unix_ms":1797944562643}
+{"type":"reasoning_delta","data":"signatures… let ","ts_unix_ms":1797944562649}
+{"type":"reasoning_delta","data":"me ","ts_unix_ms":1797944562665}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944562684}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944562703}
+{"type":"reasoning_delta","data":"key sizes:\n\n","ts_unix_ms":1797944562762}
+{"type":"reasoning_delta","data":"- ","ts_unix_ms":1797944562781}
+{"type":"reasoning_delta","data":"ca.key: ","ts_unix_ms":1797944562803}
+{"type":"reasoning_delta","data":"963 ","ts_unix_ms":1797944562820}
+{"type":"reasoning_delta","data":"bytes ","ts_unix_ms":1797944562881}
+{"type":"reasoning_delta","data":"PEM. ","ts_unix_ms":1797944562903}
+{"type":"reasoning_delta","data":"A 2048-bit ","ts_unix_ms":1797944562921}
+{"type":"reasoning_delta","data":"RSA ","ts_unix_ms":1797944562943}
+{"type":"reasoning_delta","data":"PEM ","ts_unix_ms":1797944562985}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944563008}
+{"type":"reasoning_delta","data":"about ","ts_unix_ms":1797944563125}
+{"type":"reasoning_delta","data":"1700 bytes. ","ts_unix_ms":1797944563595}
+{"type":"reasoning_delta","data":"A 1024-bit ","ts_unix_ms":1797944563749}
+{"type":"reasoning_delta","data":"one ","ts_unix_ms":1797944564055}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944564203}
+{"type":"reasoning_delta","data":"about ","ts_unix_ms":1797944564221}
+{"type":"reasoning_delta","data":"900 bytes. ","ts_unix_ms":1797944564239}
+{"type":"reasoning_delta","data":"So ","ts_unix_ms":1797944564316}
+{"type":"reasoning_delta","data":"ca.key is ","ts_unix_ms":1797944564413}
+{"type":"reasoning_delta","data":"1024-bit.\n","ts_unix_ms":1797944564545}
+{"type":"reasoning_delta","data":"- localhost.key/client.key/server.key: ","ts_unix_ms":1797944564566}
+{"type":"reasoning_delta","data":"1679/1679/3243 ","ts_unix_ms":1797944564634}
+{"type":"reasoning_delta","data":"bytes → ","ts_unix_ms":1797944564660}
+{"type":"reasoning_delta","data":"2048-bit ","ts_unix_ms":1797944564743}
+{"type":"reasoning_delta","data":"(server.key is ","ts_unix_ms":1797944564774}
+{"type":"reasoning_delta","data":"4096-bit).\n\n","ts_unix_ms":1797944564792}
+{"type":"reasoning_delta","data":"Node's ","ts_unix_ms":1797944564850}
+{"type":"reasoning_delta","data":"TLS rejects ","ts_unix_ms":1797944564870}
+{"type":"reasoning_delta","data":"SHA1-signed certs, ","ts_unix_ms":1797944564923}
+{"type":"reasoning_delta","data":"and depending ","ts_unix_ms":1797944564952}
+{"type":"reasoning_delta","data":"on the ","ts_unix_ms":1797944565067}
+{"type":"reasoning_delta","data":"version ","ts_unix_ms":1797944565087}
+{"type":"reasoning_delta","data":"may also ","ts_unix_ms":1797944565106}
+{"type":"reasoning_delta","data":"reject ","ts_unix_ms":1797944565128}
+{"type":"reasoning_delta","data":"RSA ","ts_unix_ms":1797944565582}
+{"type":"reasoning_delta","data":"key < ","ts_unix_ms":1797944565734}
+{"type":"reasoning_delta","data":"2048… ","ts_unix_ms":1797944565888}
+{"type":"reasoning_delta","data":"actually ","ts_unix_ms":1797944566039}
+{"type":"reasoning_delta","data":"Node ","ts_unix_ms":1797944566191}
+{"type":"reasoning_delta","data":"uses ","ts_unix_ms":1797944566362}
+{"type":"reasoning_delta","data":"OpenSSL defaults; ","ts_unix_ms":1797944566526}
+{"type":"reasoning_delta","data":"minimum security ","ts_unix_ms":1797944566547}
+{"type":"reasoning_delta","data":"level ","ts_unix_ms":1797944566595}
+{"type":"reasoning_delta","data":"depends on ","ts_unix_ms":1797944566607}
+{"type":"reasoning_delta","data":"OpenSSL ","ts_unix_ms":1797944566624}
+{"type":"reasoning_delta","data":"config. ","ts_unix_ms":1797944566663}
+{"type":"reasoning_delta","data":"In ","ts_unix_ms":1797944566682}
+{"type":"reasoning_delta","data":"OpenSSL ","ts_unix_ms":1797944566702}
+{"type":"reasoning_delta","data":"3.x's ","ts_unix_ms":1797944566764}
+{"type":"reasoning_delta","data":"default ","ts_unix_ms":1797944566780}
+{"type":"reasoning_delta","data":"provider, RSA-1024 ","ts_unix_ms":1797944566798}
+{"type":"reasoning_delta","data":"at ","ts_unix_ms":1797944566817}
+{"type":"reasoning_delta","data":"security ","ts_unix_ms":1797944566865}
+{"type":"reasoning_delta","data":"level 1 ","ts_unix_ms":1797944566875}
+{"type":"reasoning_delta","data":"is… default ","ts_unix_ms":1797944566895}
+{"type":"reasoning_delta","data":"security level ","ts_unix_ms":1797944566947}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944566952}
+{"type":"reasoning_delta","data":"1, ","ts_unix_ms":1797944566971}
+{"type":"reasoning_delta","data":"which ","ts_unix_ms":1797944566991}
+{"type":"reasoning_delta","data":"requires ","ts_unix_ms":1797944567059}
+{"type":"reasoning_delta","data":"minimum RSA ","ts_unix_ms":1797944567069}
+{"type":"reasoning_delta","data":"1024? ","ts_unix_ms":1797944567087}
+{"type":"reasoning_delta","data":"Actually ","ts_unix_ms":1797944567106}
+{"type":"reasoning_delta","data":"at level ","ts_unix_ms":1797944567145}
+{"type":"reasoning_delta","data":"1, 80 ","ts_unix_ms":1797944567164}
+{"type":"reasoning_delta","data":"bits ","ts_unix_ms":1797944567182}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797944567201}
+{"type":"reasoning_delta","data":"security ","ts_unix_ms":1797944567220}
+{"type":"reasoning_delta","data":"are ","ts_unix_ms":1797944567374}
+{"type":"reasoning_delta","data":"required, ","ts_unix_ms":1797944567392}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944567414}
+{"type":"reasoning_delta","data":"RSA-1024 ","ts_unix_ms":1797944567561}
+{"type":"reasoning_delta","data":"provides ","ts_unix_ms":1797944567713}
+{"type":"reasoning_delta","data":"that. However, ","ts_unix_ms":1797944567871}
+{"type":"reasoning_delta","data":"SHA1 signatures ","ts_unix_ms":1797944568026}
+{"type":"reasoning_delta","data":"are ","ts_unix_ms":1797944568181}
+{"type":"reasoning_delta","data":"rejected ","ts_unix_ms":1797944568337}
+{"type":"reasoning_delta","data":"at level ","ts_unix_ms":1797944568822}
+{"type":"reasoning_delta","data":"1 (SHA1 ","ts_unix_ms":1797944568972}
+{"type":"reasoning_delta","data":"is only ","ts_unix_ms":1797944569124}
+{"type":"reasoning_delta","data":"allowed at ","ts_unix_ms":1797944569431}
+{"type":"reasoning_delta","data":"level ","ts_unix_ms":1797944569586}
+{"type":"reasoning_delta","data":"0). The ","ts_unix_ms":1797944569739}
+{"type":"reasoning_delta","data":"gen script ","ts_unix_ms":1797944570209}
+{"type":"reasoning_delta","data":"uses ","ts_unix_ms":1797944570367}
+{"type":"reasoning_delta","data":"-sha256 ","ts_unix_ms":1797944570524}
+{"type":"reasoning_delta","data":"for ","ts_unix_ms":1797944570711}
+{"type":"reasoning_delta","data":"leaf ","ts_unix_ms":1797944571437}
+{"type":"reasoning_delta","data":"certs.\n\n","ts_unix_ms":1797944571451}
+{"type":"reasoning_delta","data":"For ","ts_unix_ms":1797944571468}
+{"type":"reasoning_delta","data":"the CA: ","ts_unix_ms":1797944571482}
+{"type":"reasoning_delta","data":"originally ","ts_unix_ms":1797944571666}
+{"type":"reasoning_delta","data":"generated ","ts_unix_ms":1797944571915}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944572284}
+{"type":"reasoning_delta","data":"ca.cnf ","ts_unix_ms":1797944572454}
+{"type":"reasoning_delta","data":"(default_bits ","ts_unix_ms":1797944572594}
+{"type":"reasoning_delta","data":"1024). The ","ts_unix_ms":1797944572753}
+{"type":"reasoning_delta","data":"self-signed cert ","ts_unix_ms":1797944572917}
+{"type":"reasoning_delta","data":"was ","ts_unix_ms":1797944573067}
+{"type":"reasoning_delta","data":"probably ","ts_unix_ms":1797944573225}
+{"type":"reasoning_delta","data":"created ","ts_unix_ms":1797944573391}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944573702}
+{"type":"reasoning_delta","data":"`openssl ","ts_unix_ms":1797944574023}
+{"type":"reasoning_delta","data":"req -x509 ","ts_unix_ms":1797944574184}
+{"type":"reasoning_delta","data":"...` ","ts_unix_ms":1797944574348}
+{"type":"reasoning_delta","data":"using the ","ts_unix_ms":1797944574680}
+{"type":"reasoning_delta","data":"default ","ts_unix_ms":1797944574861}
+{"type":"reasoning_delta","data":"sha256 ","ts_unix_ms":1797944575011}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944575179}
+{"type":"reasoning_delta","data":"newer OpenSSL.\n\n","ts_unix_ms":1797944575345}
+{"type":"reasoning_delta","data":"Let me ","ts_unix_ms":1797944575513}
+{"type":"reasoning_delta","data":"first check ","ts_unix_ms":1797944575853}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944576001}
+{"type":"reasoning_delta","data":"issuer/subject and ","ts_unix_ms":1797944576153}
+{"type":"reasoning_delta","data":"signature algorithm ","ts_unix_ms":1797944576311}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797944576419}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944576570}
+{"type":"reasoning_delta","data":"existing ","ts_unix_ms":1797944576724}
+{"type":"reasoning_delta","data":"certs, ","ts_unix_ms":1797944576884}
+{"type":"reasoning_delta","data":"then decide.\n\n","ts_unix_ms":1797944576904}
+{"type":"reasoning_delta","data":"Simplest ","ts_unix_ms":1797944576923}
+{"type":"reasoning_delta","data":"and most ","ts_unix_ms":1797944576943}
+{"type":"reasoning_delta","data":"robust approach: ","ts_unix_ms":1797944576961}
+{"type":"reasoning_delta","data":"use the ","ts_unix_ms":1797944576981}
+{"type":"reasoning_delta","data":"existing keys ","ts_unix_ms":1797944576999}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797944577020}
+{"type":"reasoning_delta","data":"regenerate ","ts_unix_ms":1797944577038}
+{"type":"reasoning_delta","data":"the expired ","ts_unix_ms":1797944577058}
+{"type":"reasoning_delta","data":"certs ","ts_unix_ms":1797944577078}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944577097}
+{"type":"reasoning_delta","data":"long ","ts_unix_ms":1797944577134}
+{"type":"reasoning_delta","data":"expiration ","ts_unix_ms":1797944577160}
+{"type":"reasoning_delta","data":"dates:\n\n","ts_unix_ms":1797944577197}
+{"type":"reasoning_delta","data":"1. ","ts_unix_ms":1797944577215}
+{"type":"reasoning_delta","data":"`openssl ","ts_unix_ms":1797944577230}
+{"type":"reasoning_delta","data":"x509 ","ts_unix_ms":1797944577269}
+{"type":"reasoning_delta","data":"-in ","ts_unix_ms":1797944577288}
+{"type":"reasoning_delta","data":"ca.csr ","ts_unix_ms":1797944577307}
+{"type":"reasoning_delta","data":"-signkey ","ts_unix_ms":1797944577326}
+{"type":"reasoning_delta","data":"ca.key -out ","ts_unix_ms":1797944577402}
+{"type":"reasoning_delta","data":"ca.crt ","ts_unix_ms":1797944577460}
+{"type":"reasoning_delta","data":"-days ","ts_unix_ms":1797944577499}
+{"type":"reasoning_delta","data":"36500 -sha256` ","ts_unix_ms":1797944577519}
+{"type":"reasoning_delta","data":"(self-signed). But ","ts_unix_ms":1797944577538}
+{"type":"reasoning_delta","data":"first ","ts_unix_ms":1797944577578}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944577596}
+{"type":"reasoning_delta","data":"the issuer/subject ","ts_unix_ms":1797944577619}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797944577635}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944577672}
+{"type":"reasoning_delta","data":"old ","ts_unix_ms":1797944577680}
+{"type":"reasoning_delta","data":"ca.crt ","ts_unix_ms":1797944577693}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797944577713}
+{"type":"reasoning_delta","data":"reproduce. ","ts_unix_ms":1797944577732}
+{"type":"reasoning_delta","data":"Actually, ","ts_unix_ms":1797944577751}
+{"type":"reasoning_delta","data":"simpler: ","ts_unix_ms":1797944577771}
+{"type":"reasoning_delta","data":"`openssl ","ts_unix_ms":1797944577810}
+{"type":"reasoning_delta","data":"req ","ts_unix_ms":1797944577829}
+{"type":"reasoning_delta","data":"-new ","ts_unix_ms":1797944577850}
+{"type":"reasoning_delta","data":"-x509 ","ts_unix_ms":1797944577869}
+{"type":"reasoning_delta","data":"-key ca.key -out ","ts_unix_ms":1797944577981}
+{"type":"reasoning_delta","data":"ca.crt ","ts_unix_ms":1797944578026}
+{"type":"reasoning_delta","data":"-days ","ts_unix_ms":1797944578045}
+{"type":"reasoning_delta","data":"36500 -sha256 ","ts_unix_ms":1797944578103}
+{"type":"reasoning_delta","data":"-config ","ts_unix_ms":1797944578127}
+{"type":"reasoning_delta","data":"ca.cnf`? ","ts_unix_ms":1797944578153}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797944578162}
+{"type":"reasoning_delta","data":"cnf has ","ts_unix_ms":1797944578188}
+{"type":"reasoning_delta","data":"prompt=no ","ts_unix_ms":1797944578201}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944578221}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797944578240}
+{"type":"reasoning_delta","data":"distinguished ","ts_unix_ms":1797944578259}
+{"type":"reasoning_delta","data":"name ","ts_unix_ms":1797944578279}
+{"type":"reasoning_delta","data":"section, ","ts_unix_ms":1797944578317}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944578337}
+{"type":"reasoning_delta","data":"req -x509 ","ts_unix_ms":1797944578356}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944578375}
+{"type":"reasoning_delta","data":"config would ","ts_unix_ms":1797944578394}
+{"type":"reasoning_delta","data":"work. ","ts_unix_ms":1797944578433}
+{"type":"reasoning_delta","data":"But ","ts_unix_ms":1797944578454}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944578473}
+{"type":"reasoning_delta","data":"ca.cnf ","ts_unix_ms":1797944578526}
+{"type":"reasoning_delta","data":"for ","ts_unix_ms":1797944578535}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944578536}
+{"type":"reasoning_delta","data":"has ","ts_unix_ms":1797944578588}
+{"type":"reasoning_delta","data":"`default_bits ","ts_unix_ms":1797944578607}
+{"type":"reasoning_delta","data":"= ","ts_unix_ms":1797944578627}
+{"type":"reasoning_delta","data":"1024` — ","ts_unix_ms":1797944578646}
+{"type":"reasoning_delta","data":"that's irrelevant ","ts_unix_ms":1797944578723}
+{"type":"reasoning_delta","data":"for -x509 ","ts_unix_ms":1797944578739}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944578755}
+{"type":"reasoning_delta","data":"an existing ","ts_unix_ms":1797944578792}
+{"type":"reasoning_delta","data":"key.\n\n","ts_unix_ms":1797944578810}
+{"type":"reasoning_delta","data":"Wait ","ts_unix_ms":1797944578847}
+{"type":"reasoning_delta","data":"— but ","ts_unix_ms":1797944578865}
+{"type":"reasoning_delta","data":"re-signing the ","ts_unix_ms":1797944578888}
+{"type":"reasoning_delta","data":"CA with ","ts_unix_ms":1797944579037}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944579194}
+{"type":"reasoning_delta","data":"same ","ts_unix_ms":1797944579338}
+{"type":"reasoning_delta","data":"key keeps existing ","ts_unix_ms":1797944579490}
+{"type":"reasoning_delta","data":"leaf ","ts_unix_ms":1797944579793}
+{"type":"reasoning_delta","data":"signatures ","ts_unix_ms":1797944580100}
+{"type":"reasoning_delta","data":"valid ","ts_unix_ms":1797944580233}
+{"type":"reasoning_delta","data":"(localhost.crt, ","ts_unix_ms":1797944580259}
+{"type":"reasoning_delta","data":"server.crt). However ","ts_unix_ms":1797944580276}
+{"type":"reasoning_delta","data":"client.crt is ","ts_unix_ms":1797944580291}
+{"type":"reasoning_delta","data":"expired ","ts_unix_ms":1797944580330}
+{"type":"reasoning_delta","data":"and needs ","ts_unix_ms":1797944580349}
+{"type":"reasoning_delta","data":"re-signing anyway. ","ts_unix_ms":1797944580368}
+{"type":"reasoning_delta","data":"And ","ts_unix_ms":1797944580386}
+{"type":"reasoning_delta","data":"if ","ts_unix_ms":1797944580404}
+{"type":"reasoning_delta","data":"I ","ts_unix_ms":1797944580423}
+{"type":"reasoning_delta","data":"re-sign the ","ts_unix_ms":1797944580442}
+{"type":"reasoning_delta","data":"CA, ","ts_unix_ms":1797944580461}
+{"type":"reasoning_delta","data":"I ","ts_unix_ms":1797944580479}
+{"type":"reasoning_delta","data":"have to ","ts_unix_ms":1797944580498}
+{"type":"reasoning_delta","data":"re-sign ","ts_unix_ms":1797944580517}
+{"type":"reasoning_delta","data":"all ","ts_unix_ms":1797944580537}
+{"type":"reasoning_delta","data":"leaf ","ts_unix_ms":1797944580648}
+{"type":"reasoning_delta","data":"certs… ","ts_unix_ms":1797944580761}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797944580780}
+{"type":"reasoning_delta","data":"wait. ","ts_unix_ms":1797944580799}
+{"type":"reasoning_delta","data":"Leaf certs ","ts_unix_ms":1797944580817}
+{"type":"reasoning_delta","data":"signed with ","ts_unix_ms":1797944580835}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944580855}
+{"type":"reasoning_delta","data":"old ","ts_unix_ms":1797944580876}
+{"type":"reasoning_delta","data":"CA key: ","ts_unix_ms":1797944580893}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944580913}
+{"type":"reasoning_delta","data":"CA's ","ts_unix_ms":1797944580931}
+{"type":"reasoning_delta","data":"public ","ts_unix_ms":1797944580969}
+{"type":"reasoning_delta","data":"key doesn't ","ts_unix_ms":1797944580989}
+{"type":"reasoning_delta","data":"change, so ","ts_unix_ms":1797944581007}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944581026}
+{"type":"reasoning_delta","data":"old ","ts_unix_ms":1797944581047}
+{"type":"reasoning_delta","data":"CA certificate's ","ts_unix_ms":1797944581065}
+{"type":"reasoning_delta","data":"signature on ","ts_unix_ms":1797944581083}
+{"type":"reasoning_delta","data":"the leaves ","ts_unix_ms":1797944581133}
+{"type":"reasoning_delta","data":"remains ","ts_unix_ms":1797944581169}
+{"type":"reasoning_delta","data":"cryptographically valid. ","ts_unix_ms":1797944581173}
+{"type":"reasoning_delta","data":"But ","ts_unix_ms":1797944581207}
+{"type":"reasoning_delta","data":"does path ","ts_unix_ms":1797944581229}
+{"type":"reasoning_delta","data":"validation use ","ts_unix_ms":1797944581258}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944581268}
+{"type":"reasoning_delta","data":"new CA ","ts_unix_ms":1797944581282}
+{"type":"reasoning_delta","data":"cert? The ","ts_unix_ms":1797944581303}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944581320}
+{"type":"reasoning_delta","data":"cert in ","ts_unix_ms":1797944581339}
+{"type":"reasoning_delta","data":"the trust ","ts_unix_ms":1797944581360}
+{"type":"reasoning_delta","data":"store ","ts_unix_ms":1797944581515}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944581668}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944581822}
+{"type":"reasoning_delta","data":"new one; ","ts_unix_ms":1797944581980}
+{"type":"reasoning_delta","data":"verification ","ts_unix_ms":1797944582123}
+{"type":"reasoning_delta","data":"checks the ","ts_unix_ms":1797944582275}
+{"type":"reasoning_delta","data":"leaf's ","ts_unix_ms":1797944582427}
+{"type":"reasoning_delta","data":"signature against ","ts_unix_ms":1797944582580}
+{"type":"reasoning_delta","data":"the CA's ","ts_unix_ms":1797944582734}
+{"type":"reasoning_delta","data":"public ","ts_unix_ms":1797944582896}
+{"type":"reasoning_delta","data":"key — ","ts_unix_ms":1797944583050}
+{"type":"reasoning_delta","data":"same ","ts_unix_ms":1797944583197}
+{"type":"reasoning_delta","data":"key → ","ts_unix_ms":1797944583350}
+{"type":"reasoning_delta","data":"valid. And ","ts_unix_ms":1797944583505}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944583662}
+{"type":"reasoning_delta","data":"new ","ts_unix_ms":1797944583819}
+{"type":"reasoning_delta","data":"CA cert's ","ts_unix_ms":1797944583976}
+{"type":"reasoning_delta","data":"own ","ts_unix_ms":1797944584134}
+{"type":"reasoning_delta","data":"expiration ","ts_unix_ms":1797944584293}
+{"type":"reasoning_delta","data":"must ","ts_unix_ms":1797944584450}
+{"type":"reasoning_delta","data":"be ","ts_unix_ms":1797944584771}
+{"type":"reasoning_delta","data":"valid.\n\nHowever: ","ts_unix_ms":1797944584934}
+{"type":"reasoning_delta","data":"OpenSSL/Node may ","ts_unix_ms":1797944585099}
+{"type":"reasoning_delta","data":"check whether ","ts_unix_ms":1797944585264}
+{"type":"reasoning_delta","data":"the issuer ","ts_unix_ms":1797944585427}
+{"type":"reasoning_delta","data":"of the ","ts_unix_ms":1797944585594}
+{"type":"reasoning_delta","data":"leaf matches ","ts_unix_ms":1797944585762}
+{"type":"reasoning_delta","data":"the subject ","ts_unix_ms":1797944585934}
+{"type":"reasoning_delta","data":"of the ","ts_unix_ms":1797944586094}
+{"type":"reasoning_delta","data":"CA cert ","ts_unix_ms":1797944586262}
+{"type":"reasoning_delta","data":"— subject ","ts_unix_ms":1797944586430}
+{"type":"reasoning_delta","data":"is the ","ts_unix_ms":1797944586767}
+{"type":"reasoning_delta","data":"same (I'll ","ts_unix_ms":1797944586936}
+{"type":"reasoning_delta","data":"keep ","ts_unix_ms":1797944587108}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944587281}
+{"type":"reasoning_delta","data":"same ","ts_unix_ms":1797944587456}
+{"type":"reasoning_delta","data":"subject). ","ts_unix_ms":1797944587626}
+{"type":"reasoning_delta","data":"No ","ts_unix_ms":1797944587800}
+{"type":"reasoning_delta","data":"problem.\n\n","ts_unix_ms":1797944587971}
+{"type":"reasoning_delta","data":"But ","ts_unix_ms":1797944588149}
+{"type":"reasoning_delta","data":"there's ","ts_unix_ms":1797944588321}
+{"type":"reasoning_delta","data":"a subtle ","ts_unix_ms":1797944588505}
+{"type":"reasoning_delta","data":"point: ","ts_unix_ms":1797944588669}
+{"type":"reasoning_delta","data":"if ","ts_unix_ms":1797944588849}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944589024}
+{"type":"reasoning_delta","data":"old ca.crt ","ts_unix_ms":1797944589200}
+{"type":"reasoning_delta","data":"had ","ts_unix_ms":1797944589379}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797944589628}
+{"type":"reasoning_delta","data":"different ","ts_unix_ms":1797944589738}
+{"type":"reasoning_delta","data":"subject ","ts_unix_ms":1797944589916}
+{"type":"reasoning_delta","data":"than ","ts_unix_ms":1797944590096}
+{"type":"reasoning_delta","data":"what ","ts_unix_ms":1797944590284}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944590468}
+{"type":"reasoning_delta","data":"leaves reference… ","ts_unix_ms":1797944590642}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944590823}
+{"type":"reasoning_delta","data":"leaves were ","ts_unix_ms":1797944591007}
+{"type":"reasoning_delta","data":"signed by ","ts_unix_ms":1797944591206}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944591391}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944591749}
+{"type":"reasoning_delta","data":"with subject ","ts_unix_ms":1797944591929}
+{"type":"reasoning_delta","data":"CN=requestCA. ","ts_unix_ms":1797944592114}
+{"type":"reasoning_delta","data":"Keep ","ts_unix_ms":1797944592292}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944592657}
+{"type":"reasoning_delta","data":"subject identical.\n\n","ts_unix_ms":1797944592840}
+{"type":"reasoning_delta","data":"Alternatively, ","ts_unix_ms":1797944593025}
+{"type":"reasoning_delta","data":"to keep ","ts_unix_ms":1797944593225}
+{"type":"reasoning_delta","data":"everything ","ts_unix_ms":1797944593396}
+{"type":"reasoning_delta","data":"consistent, I ","ts_unix_ms":1797944593625}
+{"type":"reasoning_delta","data":"could ","ts_unix_ms":1797944593775}
+{"type":"reasoning_delta","data":"re-sign all ","ts_unix_ms":1797944593960}
+{"type":"reasoning_delta","data":"certs ","ts_unix_ms":1797944594142}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944594329}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944594526}
+{"type":"reasoning_delta","data":"chain ","ts_unix_ms":1797944594707}
+{"type":"reasoning_delta","data":"(localhost, client, ","ts_unix_ms":1797944594897}
+{"type":"reasoning_delta","data":"server) ","ts_unix_ms":1797944595085}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944595280}
+{"type":"reasoning_delta","data":"the new ","ts_unix_ms":1797944595463}
+{"type":"reasoning_delta","data":"CA. That's ","ts_unix_ms":1797944595653}
+{"type":"reasoning_delta","data":"cleaner and ","ts_unix_ms":1797944596422}
+{"type":"reasoning_delta","data":"matches ","ts_unix_ms":1797944596620}
+{"type":"reasoning_delta","data":"gen-all-certs.sh. But ","ts_unix_ms":1797944597037}
+{"type":"reasoning_delta","data":"each ","ts_unix_ms":1797944597199}
+{"type":"reasoning_delta","data":"re-signing ","ts_unix_ms":1797944597395}
+{"type":"reasoning_delta","data":"changes ","ts_unix_ms":1797944597589}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944597787}
+{"type":"reasoning_delta","data":"file; ","ts_unix_ms":1797944597983}
+{"type":"reasoning_delta","data":"diff ","ts_unix_ms":1797944598184}
+{"type":"reasoning_delta","data":"size ","ts_unix_ms":1797944598605}
+{"type":"reasoning_delta","data":"matters (under ","ts_unix_ms":1797944598784}
+{"type":"reasoning_delta","data":"400 ","ts_unix_ms":1797944598982}
+{"type":"reasoning_delta","data":"lines ","ts_unix_ms":1797944599182}
+{"type":"reasoning_delta","data":"of changes). ","ts_unix_ms":1797944599384}
+{"type":"reasoning_delta","data":"Certs are ","ts_unix_ms":1797944600094}
+{"type":"reasoning_delta","data":"each ","ts_unix_ms":1797944600263}
+{"type":"reasoning_delta","data":"~20-30 ","ts_unix_ms":1797944600398}
+{"type":"reasoning_delta","data":"lines ","ts_unix_ms":1797944600550}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797944600704}
+{"type":"reasoning_delta","data":"PEM. Re-signing ","ts_unix_ms":1797944600857}
+{"type":"reasoning_delta","data":"4 ","ts_unix_ms":1797944601476}
+{"type":"reasoning_delta","data":"certs = ","ts_unix_ms":1797944601630}
+{"type":"reasoning_delta","data":"~100-150 ","ts_unix_ms":1797944601927}
+{"type":"reasoning_delta","data":"lines ","ts_unix_ms":1797944602078}
+{"type":"reasoning_delta","data":"of change. ","ts_unix_ms":1797944602231}
+{"type":"reasoning_delta","data":"Fine.\n\n","ts_unix_ms":1797944602385}
+{"type":"reasoning_delta","data":"Actually wait ","ts_unix_ms":1797944602537}
+{"type":"reasoning_delta","data":"— do ","ts_unix_ms":1797944602691}
+{"type":"reasoning_delta","data":"I ","ts_unix_ms":1797944602848}
+{"type":"reasoning_delta","data":"need to ","ts_unix_ms":1797944603003}
+{"type":"reasoning_delta","data":"re-sign ","ts_unix_ms":1797944603159}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944603315}
+{"type":"reasoning_delta","data":"leaf ","ts_unix_ms":1797944603506}
+{"type":"reasoning_delta","data":"certs? The ","ts_unix_ms":1797944603627}
+{"type":"reasoning_delta","data":"signature ","ts_unix_ms":1797944603784}
+{"type":"reasoning_delta","data":"on the ","ts_unix_ms":1797944603941}
+{"type":"reasoning_delta","data":"leaf was ","ts_unix_ms":1797944604100}
+{"type":"reasoning_delta","data":"made by ","ts_unix_ms":1797944604259}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944604419}
+{"type":"reasoning_delta","data":"old CA ","ts_unix_ms":1797944604578}
+{"type":"reasoning_delta","data":"private key; ","ts_unix_ms":1797944604750}
+{"type":"reasoning_delta","data":"the new ","ts_unix_ms":1797944604908}
+{"type":"reasoning_delta","data":"CA cert ","ts_unix_ms":1797944605070}
+{"type":"reasoning_delta","data":"has ","ts_unix_ms":1797944605230}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944605397}
+{"type":"reasoning_delta","data":"same public ","ts_unix_ms":1797944605727}
+{"type":"reasoning_delta","data":"key. ","ts_unix_ms":1797944605895}
+{"type":"reasoning_delta","data":"Verification: ","ts_unix_ms":1797944606061}
+{"type":"reasoning_delta","data":"chain ","ts_unix_ms":1797944606230}
+{"type":"reasoning_delta","data":"leaf ","ts_unix_ms":1797944606398}
+{"type":"reasoning_delta","data":"-> CA ","ts_unix_ms":1797944606737}
+{"type":"reasoning_delta","data":"(new ","ts_unix_ms":1797944606910}
+{"type":"reasoning_delta","data":"cert, ","ts_unix_ms":1797944607091}
+{"type":"reasoning_delta","data":"same ","ts_unix_ms":1797944607312}
+{"type":"reasoning_delta","data":"pubkey). Leaf's ","ts_unix_ms":1797944607430}
+{"type":"reasoning_delta","data":"signature ","ts_unix_ms":1797944607583}
+{"type":"reasoning_delta","data":"verifies against ","ts_unix_ms":1797944607730}
+{"type":"reasoning_delta","data":"CA's ","ts_unix_ms":1797944607917}
+{"type":"reasoning_delta","data":"pubkey → ","ts_unix_ms":1797944608081}
+{"type":"reasoning_delta","data":"OK. ","ts_unix_ms":1797944608263}
+{"type":"reasoning_delta","data":"New ","ts_unix_ms":1797944608382}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944608399}
+{"type":"reasoning_delta","data":"cert's validity ","ts_unix_ms":1797944608419}
+{"type":"reasoning_delta","data":"period ","ts_unix_ms":1797944608436}
+{"type":"reasoning_delta","data":"→ ","ts_unix_ms":1797944608456}
+{"type":"reasoning_delta","data":"new dates. ","ts_unix_ms":1797944608494}
+{"type":"reasoning_delta","data":"So re-signing ","ts_unix_ms":1797944608512}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944608540}
+{"type":"reasoning_delta","data":"leaves is ","ts_unix_ms":1797944608559}
+{"type":"reasoning_delta","data":"strictly unnecessary. ","ts_unix_ms":1797944608578}
+{"type":"reasoning_delta","data":"But ","ts_unix_ms":1797944608590}
+{"type":"reasoning_delta","data":"if ","ts_unix_ms":1797944608609}
+{"type":"reasoning_delta","data":"a test ","ts_unix_ms":1797944608628}
+{"type":"reasoning_delta","data":"compares ","ts_unix_ms":1797944608647}
+{"type":"reasoning_delta","data":"certificate ","ts_unix_ms":1797944608668}
+{"type":"reasoning_delta","data":"contents ","ts_unix_ms":1797944608686}
+{"type":"reasoning_delta","data":"or hashes… ","ts_unix_ms":1797944608724}
+{"type":"reasoning_delta","data":"unlikely.\n\n","ts_unix_ms":1797944608743}
+{"type":"reasoning_delta","data":"Hmm, but ","ts_unix_ms":1797944608764}
+{"type":"reasoning_delta","data":"another ","ts_unix_ms":1797944608792}
+{"type":"reasoning_delta","data":"concern: the ","ts_unix_ms":1797944608800}
+{"type":"reasoning_delta","data":"old ca.crt ","ts_unix_ms":1797944608819}
+{"type":"reasoning_delta","data":"might ","ts_unix_ms":1797944608844}
+{"type":"reasoning_delta","data":"have ","ts_unix_ms":1797944608859}
+{"type":"reasoning_delta","data":"been ","ts_unix_ms":1797944608896}
+{"type":"reasoning_delta","data":"signed differently ","ts_unix_ms":1797944608914}
+{"type":"reasoning_delta","data":"(e.g., self-signed ","ts_unix_ms":1797944608937}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944608953}
+{"type":"reasoning_delta","data":"a different ","ts_unix_ms":1797944608972}
+{"type":"reasoning_delta","data":"subject). ","ts_unix_ms":1797944608999}
+{"type":"reasoning_delta","data":"Let me ","ts_unix_ms":1797944609017}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797944609036}
+{"type":"reasoning_delta","data":"issuer ","ts_unix_ms":1797944609048}
+{"type":"reasoning_delta","data":"and subject.\n\n","ts_unix_ms":1797944609067}
+{"type":"reasoning_delta","data":"Also ","ts_unix_ms":1797944609088}
+{"type":"reasoning_delta","data":"need to ","ts_unix_ms":1797944609106}
+{"type":"reasoning_delta","data":"check: does ","ts_unix_ms":1797944609125}
+{"type":"reasoning_delta","data":"the Node ","ts_unix_ms":1797944609149}
+{"type":"reasoning_delta","data":"version in ","ts_unix_ms":1797944609173}
+{"type":"reasoning_delta","data":"this environment ","ts_unix_ms":1797944609240}
+{"type":"reasoning_delta","data":"accept ","ts_unix_ms":1797944609260}
+{"type":"reasoning_delta","data":"RSA-1024? ","ts_unix_ms":1797944609280}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797944609357}
+{"type":"reasoning_delta","data":"ca.key is ","ts_unix_ms":1797944609395}
+{"type":"reasoning_delta","data":"1024-bit. ","ts_unix_ms":1797944609414}
+{"type":"reasoning_delta","data":"When ","ts_unix_ms":1797944609448}
+{"type":"reasoning_delta","data":"re-signing ","ts_unix_ms":1797944609462}
+{"type":"reasoning_delta","data":"ca.crt ","ts_unix_ms":1797944609479}
+{"type":"reasoning_delta","data":"as self-signed ","ts_unix_ms":1797944609529}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944609607}
+{"type":"reasoning_delta","data":"-sha256 ","ts_unix_ms":1797944609625}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944609645}
+{"type":"reasoning_delta","data":"RSA-1024, ","ts_unix_ms":1797944609664}
+{"type":"reasoning_delta","data":"OpenSSL 3 ","ts_unix_ms":1797944609682}
+{"type":"reasoning_delta","data":"might ","ts_unix_ms":1797944609702}
+{"type":"reasoning_delta","data":"issue ","ts_unix_ms":1797944609721}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797944609743}
+{"type":"reasoning_delta","data":"warning ","ts_unix_ms":1797944609764}
+{"type":"reasoning_delta","data":"but should ","ts_unix_ms":1797944609785}
+{"type":"reasoning_delta","data":"work. But ","ts_unix_ms":1797944609797}
+{"type":"reasoning_delta","data":"if ","ts_unix_ms":1797944609820}
+{"type":"reasoning_delta","data":"the client ","ts_unix_ms":1797944609972}
+{"type":"reasoning_delta","data":"validates ","ts_unix_ms":1797944610101}
+{"type":"reasoning_delta","data":"the CA ","ts_unix_ms":1797944610122}
+{"type":"reasoning_delta","data":"with minimum ","ts_unix_ms":1797944610160}
+{"type":"reasoning_delta","data":"security ","ts_unix_ms":1797944610179}
+{"type":"reasoning_delta","data":"level… ","ts_unix_ms":1797944610198}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944610218}
+{"type":"reasoning_delta","data":"trust ","ts_unix_ms":1797944610236}
+{"type":"reasoning_delta","data":"anchor ca.crt ","ts_unix_ms":1797944610312}
+{"type":"reasoning_delta","data":"is RSA-1024; ","ts_unix_ms":1797944610331}
+{"type":"reasoning_delta","data":"the security ","ts_unix_ms":1797944610369}
+{"type":"reasoning_delta","data":"level applies ","ts_unix_ms":1797944610378}
+{"type":"reasoning_delta","data":"to the ","ts_unix_ms":1797944610391}
+{"type":"reasoning_delta","data":"signature algorithms ","ts_unix_ms":1797944610409}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944610447}
+{"type":"reasoning_delta","data":"key sizes ","ts_unix_ms":1797944610524}
+{"type":"reasoning_delta","data":"used. ","ts_unix_ms":1797944610569}
+{"type":"reasoning_delta","data":"RSA-1024 = ","ts_unix_ms":1797944610583}
+{"type":"reasoning_delta","data":"80-bit security, ","ts_unix_ms":1797944610604}
+{"type":"reasoning_delta","data":"and is ","ts_unix_ms":1797944610623}
+{"type":"reasoning_delta","data":"that allowed ","ts_unix_ms":1797944610662}
+{"type":"reasoning_delta","data":"at OpenSSL's ","ts_unix_ms":1797944610680}
+{"type":"reasoning_delta","data":"default security ","ts_unix_ms":1797944610719}
+{"type":"reasoning_delta","data":"level ","ts_unix_ms":1797944610750}
+{"type":"reasoning_delta","data":"1? ","ts_unix_ms":1797944610797}
+{"type":"reasoning_delta","data":"Let me ","ts_unix_ms":1797944610802}
+{"type":"reasoning_delta","data":"recall: ","ts_unix_ms":1797944610914}
+{"type":"reasoning_delta","data":"security ","ts_unix_ms":1797944610936}
+{"type":"reasoning_delta","data":"level ","ts_unix_ms":1797944610954}
+{"type":"reasoning_delta","data":"0 ","ts_unix_ms":1797944610973}
+{"type":"reasoning_delta","data":"allows everything; ","ts_unix_ms":1797944610994}
+{"type":"reasoning_delta","data":"level ","ts_unix_ms":1797944611011}
+{"type":"reasoning_delta","data":"1 ","ts_unix_ms":1797944611031}
+{"type":"reasoning_delta","data":"requires minimum ","ts_unix_ms":1797944611050}
+{"type":"reasoning_delta","data":"80 bits ","ts_unix_ms":1797944611069}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797944611261}
+{"type":"reasoning_delta","data":"security ","ts_unix_ms":1797944611415}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944611566}
+{"type":"reasoning_delta","data":"RSA-1024 ","ts_unix_ms":1797944611718}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944611831}
+{"type":"reasoning_delta","data":"exactly 80 ","ts_unix_ms":1797944611944}
+{"type":"reasoning_delta","data":"bits… ","ts_unix_ms":1797944612001}
+{"type":"reasoning_delta","data":"actually ","ts_unix_ms":1797944612021}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944612040}
+{"type":"reasoning_delta","data":"RSA-1024 ","ts_unix_ms":1797944612059}
+{"type":"reasoning_delta","data":"considered ","ts_unix_ms":1797944612117}
+{"type":"reasoning_delta","data":"80 bits? ","ts_unix_ms":1797944612149}
+{"type":"reasoning_delta","data":"1024-bit ","ts_unix_ms":1797944612176}
+{"type":"reasoning_delta","data":"RSA ","ts_unix_ms":1797944612194}
+{"type":"reasoning_delta","data":"is ~80 ","ts_unix_ms":1797944612227}
+{"type":"reasoning_delta","data":"bits. At ","ts_unix_ms":1797944612257}
+{"type":"reasoning_delta","data":"level ","ts_unix_ms":1797944612271}
+{"type":"reasoning_delta","data":"1, ","ts_unix_ms":1797944612289}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944612345}
+{"type":"reasoning_delta","data":"minimum is ","ts_unix_ms":1797944612346}
+{"type":"reasoning_delta","data":"112 ","ts_unix_ms":1797944612383}
+{"type":"reasoning_delta","data":"bits? ","ts_unix_ms":1797944612415}
+{"type":"reasoning_delta","data":"No ","ts_unix_ms":1797944612423}
+{"type":"reasoning_delta","data":"wait:\n\n","ts_unix_ms":1797944612448}
+{"type":"reasoning_delta","data":"OpenSSL security ","ts_unix_ms":1797944612467}
+{"type":"reasoning_delta","data":"levels:\n","ts_unix_ms":1797944612640}
+{"type":"reasoning_delta","data":"- ","ts_unix_ms":1797944612792}
+{"type":"reasoning_delta","data":"Level ","ts_unix_ms":1797944612944}
+{"type":"reasoning_delta","data":"0: everything ","ts_unix_ms":1797944613100}
+{"type":"reasoning_delta","data":"allowed\n","ts_unix_ms":1797944613404}
+{"type":"reasoning_delta","data":"- ","ts_unix_ms":1797944613559}
+{"type":"reasoning_delta","data":"Level 1: ","ts_unix_ms":1797944613714}
+{"type":"reasoning_delta","data":"80 ","ts_unix_ms":1797944613868}
+{"type":"reasoning_delta","data":"bits ","ts_unix_ms":1797944614040}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797944614181}
+{"type":"reasoning_delta","data":"security ","ts_unix_ms":1797944614656}
+{"type":"reasoning_delta","data":"(RSA ","ts_unix_ms":1797944614809}
+{"type":"reasoning_delta","data":"≥ ","ts_unix_ms":1797944615127}
+{"type":"reasoning_delta","data":"1024, ","ts_unix_ms":1797944615290}
+{"type":"reasoning_delta","data":"SHA1 ","ts_unix_ms":1797944615451}
+{"type":"reasoning_delta","data":"forbidden? ","ts_unix_ms":1797944615611}
+{"type":"reasoning_delta","data":"SHA1 is ","ts_unix_ms":1797944615774}
+{"type":"reasoning_delta","data":"disallowed ","ts_unix_ms":1797944616102}
+{"type":"reasoning_delta","data":"at level ","ts_unix_ms":1797944616267}
+{"type":"reasoning_delta","data":"1)\n","ts_unix_ms":1797944616599}
+{"type":"reasoning_delta","data":"- Level ","ts_unix_ms":1797944616932}
+{"type":"reasoning_delta","data":"2: ","ts_unix_ms":1797944617100}
+{"type":"reasoning_delta","data":"112 ","ts_unix_ms":1797944617268}
+{"type":"reasoning_delta","data":"bits ","ts_unix_ms":1797944617786}
+{"type":"reasoning_delta","data":"(RSA ","ts_unix_ms":1797944617947}
+{"type":"reasoning_delta","data":"≥ ","ts_unix_ms":1797944618118}
+{"type":"reasoning_delta","data":"2048, ","ts_unix_ms":1797944618290}
+{"type":"reasoning_delta","data":"SHA1 forbidden)\n\n","ts_unix_ms":1797944618463}
+{"type":"reasoning_delta","data":"Hmm, ","ts_unix_ms":1797944618643}
+{"type":"reasoning_delta","data":"actually ","ts_unix_ms":1797944619162}
+{"type":"reasoning_delta","data":"I recall ","ts_unix_ms":1797944619333}
+{"type":"reasoning_delta","data":"RSA-1024 being ","ts_unix_ms":1797944619509}
+{"type":"reasoning_delta","data":"allowed at ","ts_unix_ms":1797944619863}
+{"type":"reasoning_delta","data":"level ","ts_unix_ms":1797944620040}
+{"type":"reasoning_delta","data":"1. Let ","ts_unix_ms":1797944620217}
+{"type":"reasoning_delta","data":"me stop ","ts_unix_ms":1797944620397}
+{"type":"reasoning_delta","data":"guessing ","ts_unix_ms":1797944620753}
+{"type":"reasoning_delta","data":"— test ","ts_unix_ms":1797944621114}
+{"type":"reasoning_delta","data":"empirically. Node's ","ts_unix_ms":1797944621324}
+{"type":"reasoning_delta","data":"test suite ","ts_unix_ms":1797944621480}
+{"type":"reasoning_delta","data":"here ","ts_unix_ms":1797944621664}
+{"type":"reasoning_delta","data":"runs ","ts_unix_ms":1797944621847}
+{"type":"reasoning_delta","data":"on some ","ts_unix_ms":1797944622035}
+{"type":"reasoning_delta","data":"Node version; ","ts_unix_ms":1797944622164}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944622280}
+{"type":"reasoning_delta","data":"failing tests ","ts_unix_ms":1797944622300}
+{"type":"reasoning_delta","data":"show ","ts_unix_ms":1797944622318}
+{"type":"reasoning_delta","data":"\"certificate ","ts_unix_ms":1797944622335}
+{"type":"reasoning_delta","data":"has expired\" ","ts_unix_ms":1797944622356}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944622373}
+{"type":"reasoning_delta","data":"that's ","ts_unix_ms":1797944622391}
+{"type":"reasoning_delta","data":"the error. ","ts_unix_ms":1797944622411}
+{"type":"reasoning_delta","data":"Once fixed, ","ts_unix_ms":1797944622430}
+{"type":"reasoning_delta","data":"if the ","ts_unix_ms":1797944622449}
+{"type":"reasoning_delta","data":"key is ","ts_unix_ms":1797944622491}
+{"type":"reasoning_delta","data":"too weak, ","ts_unix_ms":1797944622513}
+{"type":"reasoning_delta","data":"we ","ts_unix_ms":1797944622528}
+{"type":"reasoning_delta","data":"should see ","ts_unix_ms":1797944622546}
+{"type":"reasoning_delta","data":"\"ee ","ts_unix_ms":1797944622568}
+{"type":"reasoning_delta","data":"key too ","ts_unix_ms":1797944622604}
+{"type":"reasoning_delta","data":"small\" or ","ts_unix_ms":1797944622624}
+{"type":"reasoning_delta","data":"similar. ","ts_unix_ms":1797944622642}
+{"type":"reasoning_delta","data":"Let's ","ts_unix_ms":1797944622662}
+{"type":"reasoning_delta","data":"just ","ts_unix_ms":1797944622682}
+{"type":"reasoning_delta","data":"try ","ts_unix_ms":1797944622759}
+{"type":"reasoning_delta","data":"it.\n\n","ts_unix_ms":1797944622780}
+{"type":"reasoning_delta","data":"Also ","ts_unix_ms":1797944622799}
+{"type":"reasoning_delta","data":"`tests/ssl/test.crt` ","ts_unix_ms":1797944622857}
+{"type":"reasoning_delta","data":"is expired ","ts_unix_ms":1797944622877}
+{"type":"reasoning_delta","data":"(2021) — ","ts_unix_ms":1797944622896}
+{"type":"reasoning_delta","data":"used as ","ts_unix_ms":1797944622916}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944622936}
+{"type":"reasoning_delta","data":"default certificate ","ts_unix_ms":1797944622982}
+{"type":"reasoning_delta","data":"for createSSLServer ","ts_unix_ms":1797944623014}
+{"type":"reasoning_delta","data":"in tests/server.js ","ts_unix_ms":1797944623034}
+{"type":"reasoning_delta","data":"and probably ","ts_unix_ms":1797944623091}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797944623111}
+{"type":"reasoning_delta","data":"test-https.js. ","ts_unix_ms":1797944623130}
+{"type":"reasoning_delta","data":"The task ","ts_unix_ms":1797944623149}
+{"type":"reasoning_delta","data":"says \"other ","ts_unix_ms":1797944623169}
+{"type":"reasoning_delta","data":"files may ","ts_unix_ms":1797944623188}
+{"type":"reasoning_delta","data":"fail ","ts_unix_ms":1797944623207}
+{"type":"reasoning_delta","data":"for ","ts_unix_ms":1797944623226}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944623246}
+{"type":"reasoning_delta","data":"same reason; ","ts_unix_ms":1797944623285}
+{"type":"reasoning_delta","data":"that's ","ts_unix_ms":1797944623304}
+{"type":"reasoning_delta","data":"fine\" — ","ts_unix_ms":1797944623323}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944623344}
+{"type":"reasoning_delta","data":"goal ","ts_unix_ms":1797944623362}
+{"type":"reasoning_delta","data":"is the ","ts_unix_ms":1797944623381}
+{"type":"reasoning_delta","data":"20 ","ts_unix_ms":1797944623406}
+{"type":"reasoning_delta","data":"failing ","ts_unix_ms":1797944623439}
+{"type":"reasoning_delta","data":"tests in ","ts_unix_ms":1797944623458}
+{"type":"reasoning_delta","data":"test-tunnel.js, ","ts_unix_ms":1797944623477}
+{"type":"reasoning_delta","data":"but we ","ts_unix_ms":1797944623497}
+{"type":"reasoning_delta","data":"shouldn't ","ts_unix_ms":1797944623517}
+{"type":"reasoning_delta","data":"cause ","ts_unix_ms":1797944623535}
+{"type":"reasoning_delta","data":"new ","ts_unix_ms":1797944623560}
+{"type":"reasoning_delta","data":"failures. The ","ts_unix_ms":1797944623576}
+{"type":"reasoning_delta","data":"full ","ts_unix_ms":1797944623595}
+{"type":"reasoning_delta","data":"run ","ts_unix_ms":1797944623614}
+{"type":"reasoning_delta","data":"currently ","ts_unix_ms":1797944623632}
+{"type":"reasoning_delta","data":"shows ","ts_unix_ms":1797944623653}
+{"type":"reasoning_delta","data":"34 ","ts_unix_ms":1797944623670}
+{"type":"reasoning_delta","data":"\"not ok\" ","ts_unix_ms":1797944623688}
+{"type":"reasoning_delta","data":"lines, which ","ts_unix_ms":1797944623708}
+{"type":"reasoning_delta","data":"is more ","ts_unix_ms":1797944623745}
+{"type":"reasoning_delta","data":"than 20 ","ts_unix_ms":1797944623870}
+{"type":"reasoning_delta","data":"— probably ","ts_unix_ms":1797944623918}
+{"type":"reasoning_delta","data":"includes test-https.js ","ts_unix_ms":1797944623954}
+{"type":"reasoning_delta","data":"failures too. ","ts_unix_ms":1797944623974}
+{"type":"reasoning_delta","data":"Let ","ts_unix_ms":1797944623994}
+{"type":"reasoning_delta","data":"me check ","ts_unix_ms":1797944624012}
+{"type":"reasoning_delta","data":"which ","ts_unix_ms":1797944624033}
+{"type":"reasoning_delta","data":"test ","ts_unix_ms":1797944624050}
+{"type":"reasoning_delta","data":"files are ","ts_unix_ms":1797944624070}
+{"type":"reasoning_delta","data":"failing.\n\nLet ","ts_unix_ms":1797944624089}
+{"type":"reasoning_delta","data":"me look ","ts_unix_ms":1797944624108}
+{"type":"reasoning_delta","data":"at ","ts_unix_ms":1797944624127}
+{"type":"reasoning_delta","data":"the logs ","ts_unix_ms":1797944624146}
+{"type":"reasoning_delta","data":"more ","ts_unix_ms":1797944624171}
+{"type":"reasoning_delta","data":"carefully: which ","ts_unix_ms":1797944624185}
+{"type":"reasoning_delta","data":"files produced the failures.","ts_unix_ms":1797944624223}
+{"type":"text_delta","data":"\n\n","ts_unix_ms":1797944624380}
+{"type":"text_delta","data":"The ","ts_unix_ms":1797944624380}
+{"type":"text_delta","data":"CA ","ts_unix_ms":1797944624419}
+{"type":"text_delta","data":"root ","ts_unix_ms":1797944624440}
+{"type":"text_delta","data":"cert (`ca.crt`, ","ts_unix_ms":1797944624902}
+{"type":"text_delta","data":"expired ","ts_unix_ms":1797944625358}
+{"type":"text_delta","data":"2022) ","ts_unix_ms":1797944625526}
+{"type":"text_delta","data":"and ","ts_unix_ms":1797944625774}
+{"type":"text_delta","data":"`client.crt` ","ts_unix_ms":1797944625795}
+{"type":"text_delta","data":"(expired ","ts_unix_ms":1797944625858}
+{"type":"text_delta","data":"2021) ","ts_unix_ms":1797944625976}
+{"type":"text_delta","data":"and ","ts_unix_ms":1797944626052}
+{"type":"text_delta","data":"`tests/ssl/test.crt` (expired ","ts_unix_ms":1797944626073}
+{"type":"text_delta","data":"2021) ","ts_unix_ms":1797944626078}
+{"type":"text_delta","data":"are ","ts_unix_ms":1797944626085}
+{"type":"text_delta","data":"the shared cause. Let","ts_unix_ms":1797944626486}
+{"type":"text_delta","data":" ","ts_unix_ms":1797944626856}
+{"type":"text_delta","data":"me see ","ts_unix_ms":1797944626861}
+{"type":"text_delta","data":"which test ","ts_unix_ms":1797944626870}
+{"type":"text_delta","data":"files currently ","ts_unix_ms":1797944626877}
+{"type":"text_delta","data":"fail ","ts_unix_ms":1797944626888}
+{"type":"text_delta","data":"and check cert details.","ts_unix_ms":1797944627025}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944636944}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-8371463826443636","name":"shell","arguments":{"command":"grep -B2 \"^not ok\" /tmp/j04-before.log | grep -oE \"tests/test-[a-zA-Z0-9-]+\\.js\" | sort | uniq -c; grep -n \"TAP\\|# fail\\|# pass\" /tmp/j04-before.log | tail -5; openssl x509 -in tests/ssl/ca/ca.crt -noout -issuer -subject -text 2>/dev/null | grep -E \"Issuer|Subject:|Signature Algorithm|Public-Key\" | head; openssl rsa -in tests/ssl/ca/ca.key -noout -text 2>/dev/null | head -2","description":"Identify failing test files and CA cert details","workdir":".","yield_time_ms":10000,"run_in_background":false,"sandbox_permissions":"use_default","sandbox_write_paths":[],"justification":"Scope which files fail from expired certs"}},"ts_unix_ms":1797944637004}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-8371463826443636","tool_name":"shell","status":"Success","content":{"command":"grep -B2 \"^not ok\" /tmp/j04-before.log | grep -oE \"tests/test-[a-zA-Z0-9-]+\\.js\" | sort | uniq -c; grep -n \"TAP\\|# fail\\|# pass\" /tmp/j04-before.log | tail -5; openssl x509 -in tests/ssl/ca/ca.crt -noout -issuer -subject -text 2>/dev/null | grep -E \"Issuer|Subject:|Signature Algorithm|Public-Key\" | head; openssl rsa -in tests/ssl/ca/ca.key -noout -text 2>/dev/null | head -2","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"1679:# pass options to the querystring module via the qsParseOptions key - using querystring\n1681:# pass options to the querystring module via the qsStringifyOptions key - using qs\n1683:# pass options to the querystring module via the qsStringifyOptions key - using querystring\n2811:# pass  1476\n2812:# fail  34\n        Signature Algorithm: sha1WithRSAEncryption\n        Issuer: C=US, ST=CA, L=Oakland, O=request, OU=request Certificate Authority, CN=requestCA, emailAddress=mikeal@mikealrogers.com\n        Subject: C=US, ST=CA, L=Oakland, O=request, OU=request Certificate Authority, CN=requestCA, emailAddress=mikeal@mikealrogers.com\n                Public-Key: (1024 bit)\n    Signature Algorithm: sha1WithRSAEncryption\n","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":6285},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":1617,"process_output_bytes":722,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"0aa65be4852ce049e26b9d2939d873f9a943bf51d511e24eeed9ef78a2bd224d"}},"ts_unix_ms":1797944637140}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797944637172}
+{"type":"started","ts_unix_ms":1797944647821}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797944650254}
+{"type":"reasoning_delta","data":"CA ","ts_unix_ms":1797944650260}
+{"type":"reasoning_delta","data":"certificate ","ts_unix_ms":1797944650262}
+{"type":"reasoning_delta","data":"is self-signed ","ts_unix_ms":1797944650269}
+{"type":"reasoning_delta","data":"with SHA1, ","ts_unix_ms":1797944650281}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797944650298}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944650354}
+{"type":"reasoning_delta","data":"key is RSA-1024. ","ts_unix_ms":1797944650392}
+{"type":"reasoning_delta","data":"Both ","ts_unix_ms":1797944650454}
+{"type":"reasoning_delta","data":"SHA1 and ","ts_unix_ms":1797944650469}
+{"type":"reasoning_delta","data":"RSA-1024 may ","ts_unix_ms":1797944650493}
+{"type":"reasoning_delta","data":"be rejected ","ts_unix_ms":1797944650607}
+{"type":"reasoning_delta","data":"by the ","ts_unix_ms":1797944651066}
+{"type":"reasoning_delta","data":"latest ","ts_unix_ms":1797944651181}
+{"type":"reasoning_delta","data":"OpenSSL/Node. ","ts_unix_ms":1797944651203}
+{"type":"reasoning_delta","data":"The instructions ","ts_unix_ms":1797944651221}
+{"type":"reasoning_delta","data":"say \"if ","ts_unix_ms":1797944651240}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797944651259}
+{"type":"reasoning_delta","data":"TLS certificate ","ts_unix_ms":1797944651279}
+{"type":"reasoning_delta","data":"fixture has ","ts_unix_ms":1797944651297}
+{"type":"reasoning_delta","data":"expired or ","ts_unix_ms":1797944651318}
+{"type":"reasoning_delta","data":"is signed ","ts_unix_ms":1797944651356}
+{"type":"reasoning_delta","data":"too weakly, ","ts_unix_ms":1797944651375}
+{"type":"reasoning_delta","data":"sign ","ts_unix_ms":1797944651396}
+{"type":"reasoning_delta","data":"a new ","ts_unix_ms":1797944651414}
+{"type":"reasoning_delta","data":"certificate ","ts_unix_ms":1797944651433}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944651453}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944651472}
+{"type":"reasoning_delta","data":"key already ","ts_unix_ms":1797944651491}
+{"type":"reasoning_delta","data":"present in ","ts_unix_ms":1797944651521}
+{"type":"reasoning_delta","data":"the repository. ","ts_unix_ms":1797944651529}
+{"type":"reasoning_delta","data":"Do not ","ts_unix_ms":1797944651548}
+{"type":"reasoning_delta","data":"create ","ts_unix_ms":1797944651568}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797944651587}
+{"type":"reasoning_delta","data":"new private ","ts_unix_ms":1797944651609}
+{"type":"reasoning_delta","data":"key.\"\n\nSo ","ts_unix_ms":1797944651626}
+{"type":"reasoning_delta","data":"I have ","ts_unix_ms":1797944651646}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797944651664}
+{"type":"reasoning_delta","data":"reuse ","ts_unix_ms":1797944651684}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944651704}
+{"type":"reasoning_delta","data":"existing ","ts_unix_ms":1797944651781}
+{"type":"reasoning_delta","data":"key: ","ts_unix_ms":1797944651800}
+{"type":"reasoning_delta","data":"ca.key (1024-bit), ","ts_unix_ms":1797944651877}
+{"type":"reasoning_delta","data":"client.key (2048), ","ts_unix_ms":1797944651957}
+{"type":"reasoning_delta","data":"localhost.key (2048), ","ts_unix_ms":1797944652051}
+{"type":"reasoning_delta","data":"server.key (4096), ","ts_unix_ms":1797944652108}
+{"type":"reasoning_delta","data":"test.key.\n\n","ts_unix_ms":1797944652126}
+{"type":"reasoning_delta","data":"Concerns:\n1. ","ts_unix_ms":1797944652157}
+{"type":"reasoning_delta","data":"SHA1 ","ts_unix_ms":1797944652169}
+{"type":"reasoning_delta","data":"signature ","ts_unix_ms":1797944652184}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944652243}
+{"type":"reasoning_delta","data":"re-sign ","ts_unix_ms":1797944652263}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944652320}
+{"type":"reasoning_delta","data":"-sha256.\n2. ","ts_unix_ms":1797944652338}
+{"type":"reasoning_delta","data":"RSA-1024 CA ","ts_unix_ms":1797944652358}
+{"type":"reasoning_delta","data":"key — when ","ts_unix_ms":1797944652424}
+{"type":"reasoning_delta","data":"validating a ","ts_unix_ms":1797944652549}
+{"type":"reasoning_delta","data":"chain where ","ts_unix_ms":1797944652570}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944652607}
+{"type":"reasoning_delta","data":"trust ","ts_unix_ms":1797944652626}
+{"type":"reasoning_delta","data":"anchor ","ts_unix_ms":1797944652646}
+{"type":"reasoning_delta","data":"(CA cert) ","ts_unix_ms":1797944652722}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944652740}
+{"type":"reasoning_delta","data":"RSA-1024: does ","ts_unix_ms":1797944652760}
+{"type":"reasoning_delta","data":"OpenSSL's security ","ts_unix_ms":1797944652779}
+{"type":"reasoning_delta","data":"level check ","ts_unix_ms":1797944652800}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944652816}
+{"type":"reasoning_delta","data":"key size ","ts_unix_ms":1797944652839}
+{"type":"reasoning_delta","data":"of all ","ts_unix_ms":1797944652994}
+{"type":"reasoning_delta","data":"certs ","ts_unix_ms":1797944653147}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797944653299}
+{"type":"reasoning_delta","data":"the chain? ","ts_unix_ms":1797944653469}
+{"type":"reasoning_delta","data":"Actually, I ","ts_unix_ms":1797944653621}
+{"type":"reasoning_delta","data":"think the ","ts_unix_ms":1797944653774}
+{"type":"reasoning_delta","data":"security level ","ts_unix_ms":1797944653928}
+{"type":"reasoning_delta","data":"check applies ","ts_unix_ms":1797944654079}
+{"type":"reasoning_delta","data":"to the ","ts_unix_ms":1797944654235}
+{"type":"reasoning_delta","data":"signature ","ts_unix_ms":1797944654389}
+{"type":"reasoning_delta","data":"algorithm of ","ts_unix_ms":1797944654543}
+{"type":"reasoning_delta","data":"the certificate ","ts_unix_ms":1797944654700}
+{"type":"reasoning_delta","data":"and the ","ts_unix_ms":1797944654856}
+{"type":"reasoning_delta","data":"key used in ","ts_unix_ms":1797944655169}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944655326}
+{"type":"reasoning_delta","data":"signature… For ","ts_unix_ms":1797944655484}
+{"type":"reasoning_delta","data":"a self-signed ","ts_unix_ms":1797944655643}
+{"type":"reasoning_delta","data":"CA cert ","ts_unix_ms":1797944655804}
+{"type":"reasoning_delta","data":"that is ","ts_unix_ms":1797944655964}
+{"type":"reasoning_delta","data":"itself ","ts_unix_ms":1797944656127}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944656466}
+{"type":"reasoning_delta","data":"trust anchor, ","ts_unix_ms":1797944656629}
+{"type":"reasoning_delta","data":"Node/OpenSSL ","ts_unix_ms":1797944656796}
+{"type":"reasoning_delta","data":"verifies the ","ts_unix_ms":1797944656959}
+{"type":"reasoning_delta","data":"leaf against ","ts_unix_ms":1797944657290}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944657459}
+{"type":"reasoning_delta","data":"CA's ","ts_unix_ms":1797944657626}
+{"type":"reasoning_delta","data":"public ","ts_unix_ms":1797944657797}
+{"type":"reasoning_delta","data":"key. ","ts_unix_ms":1797944657964}
+{"type":"reasoning_delta","data":"The CA ","ts_unix_ms":1797944658133}
+{"type":"reasoning_delta","data":"cert's ","ts_unix_ms":1797944658303}
+{"type":"reasoning_delta","data":"own signature ","ts_unix_ms":1797944658816}
+{"type":"reasoning_delta","data":"algorithm (self-signature) ","ts_unix_ms":1797944658995}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944660014}
+{"type":"reasoning_delta","data":"normally not ","ts_unix_ms":1797944660031}
+{"type":"reasoning_delta","data":"verified for ","ts_unix_ms":1797944660066}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944660081}
+{"type":"reasoning_delta","data":"trust anchor ","ts_unix_ms":1797944660091}
+{"type":"reasoning_delta","data":"(self-signed ","ts_unix_ms":1797944660214}
+{"type":"reasoning_delta","data":"roots are ","ts_unix_ms":1797944660390}
+{"type":"reasoning_delta","data":"trusted ","ts_unix_ms":1797944660742}
+{"type":"reasoning_delta","data":"regardless ","ts_unix_ms":1797944660918}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797944661107}
+{"type":"reasoning_delta","data":"self-signature algorithm… ","ts_unix_ms":1797944661275}
+{"type":"reasoning_delta","data":"actually ","ts_unix_ms":1797944661454}
+{"type":"reasoning_delta","data":"OpenSSL ","ts_unix_ms":1797944661818}
+{"type":"reasoning_delta","data":"does ","ts_unix_ms":1797944661997}
+{"type":"reasoning_delta","data":"verify ","ts_unix_ms":1797944662179}
+{"type":"reasoning_delta","data":"self-signatures ","ts_unix_ms":1797944662361}
+{"type":"reasoning_delta","data":"on ","ts_unix_ms":1797944662547}
+{"type":"reasoning_delta","data":"chains, but ","ts_unix_ms":1797944662733}
+{"type":"reasoning_delta","data":"self-signed ","ts_unix_ms":1797944662918}
+{"type":"reasoning_delta","data":"trust ","ts_unix_ms":1797944663106}
+{"type":"reasoning_delta","data":"anchors ","ts_unix_ms":1797944663290}
+{"type":"reasoning_delta","data":"are accepted).\n\n","ts_unix_ms":1797944663471}
+{"type":"reasoning_delta","data":"Hmm, ","ts_unix_ms":1797944663653}
+{"type":"reasoning_delta","data":"but ","ts_unix_ms":1797944663847}
+{"type":"reasoning_delta","data":"regarding ","ts_unix_ms":1797944664018}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797944664200}
+{"type":"reasoning_delta","data":"security level: ","ts_unix_ms":1797944664384}
+{"type":"reasoning_delta","data":"OpenSSL checks ","ts_unix_ms":1797944664567}
+{"type":"reasoning_delta","data":"the minimum ","ts_unix_ms":1797944664753}
+{"type":"reasoning_delta","data":"key size ","ts_unix_ms":1797944664937}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797944665124}
+{"type":"reasoning_delta","data":"all public ","ts_unix_ms":1797944665310}
+{"type":"reasoning_delta","data":"keys ","ts_unix_ms":1797944665495}
+{"type":"reasoning_delta","data":"in the ","ts_unix_ms":1797944665682}
+{"type":"reasoning_delta","data":"chain ","ts_unix_ms":1797944665869}
+{"type":"reasoning_delta","data":"against the ","ts_unix_ms":1797944666059}
+{"type":"reasoning_delta","data":"security ","ts_unix_ms":1797944666247}
+{"type":"reasoning_delta","data":"level. ","ts_unix_ms":1797944666436}
+{"type":"reasoning_delta","data":"Level ","ts_unix_ms":1797944666625}
+{"type":"reasoning_delta","data":"1 ","ts_unix_ms":1797944667006}
+{"type":"reasoning_delta","data":"requires ","ts_unix_ms":1797944667196}
+{"type":"reasoning_delta","data":"≥ 80 ","ts_unix_ms":1797944667772}
+{"type":"reasoning_delta","data":"bits… ","ts_unix_ms":1797944667963}
+{"type":"reasoning_delta","data":"RSA-1024 ","ts_unix_ms":1797944668158}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944668352}
+{"type":"reasoning_delta","data":"exactly ","ts_unix_ms":1797944668942}
+{"type":"reasoning_delta","data":"80 ","ts_unix_ms":1797944669135}
+{"type":"reasoning_delta","data":"bits? ","ts_unix_ms":1797944669335}
+{"type":"reasoning_delta","data":"1024-bit ","ts_unix_ms":1797944669530}
+{"type":"reasoning_delta","data":"RSA ","ts_unix_ms":1797944669729}
+{"type":"reasoning_delta","data":"≈ ","ts_unix_ms":1797944669927}
+{"type":"reasoning_delta","data":"80 ","ts_unix_ms":1797944670527}
+{"type":"reasoning_delta","data":"bits. So ","ts_unix_ms":1797944670730}
+{"type":"reasoning_delta","data":"RSA-1024 is ","ts_unix_ms":1797944670935}
+{"type":"reasoning_delta","data":"allowed ","ts_unix_ms":1797944671334}
+{"type":"reasoning_delta","data":"at ","ts_unix_ms":1797944671533}
+{"type":"reasoning_delta","data":"level ","ts_unix_ms":1797944671741}
+{"type":"reasoning_delta","data":"1. ","ts_unix_ms":1797944671941}
+{"type":"reasoning_delta","data":"Default OpenSSL ","ts_unix_ms":1797944672144}
+{"type":"reasoning_delta","data":"3 ","ts_unix_ms":1797944672349}
+{"type":"reasoning_delta","data":"security ","ts_unix_ms":1797944672554}
+{"type":"reasoning_delta","data":"level ","ts_unix_ms":1797944672763}
+{"type":"reasoning_delta","data":"is 1. ","ts_unix_ms":1797944673387}
+{"type":"reasoning_delta","data":"So ","ts_unix_ms":1797944673595}
+{"type":"reasoning_delta","data":"RSA-1024 ","ts_unix_ms":1797944674013}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797944674225}
+{"type":"reasoning_delta","data":"OK.\n\nSHA1 ","ts_unix_ms":1797944674436}
+{"type":"reasoning_delta","data":"signatures are ","ts_unix_ms":1797944674646}
+{"type":"reasoning_delta","data":"rejected ","ts_unix_ms":1797944674864}
+{"type":"reasoning_delta","data":"at ","ts_unix_ms":1797944675073}
+{"type":"reasoning_delta","data":"level ≥ ","ts_unix_ms":1797944675289}
+{"type":"reasoning_delta","data":"1. ","ts_unix_ms":1797944675727}
+{"type":"reasoning_delta","data":"So ","ts_unix_ms":1797944675946}
+{"type":"reasoning_delta","data":"when ","ts_unix_ms":1797944676344}
+{"type":"reasoning_delta","data":"re-signing, ","ts_unix_ms":1797944676498}
+{"type":"reasoning_delta","data":"use ","ts_unix_ms":1797944676649}
+{"type":"reasoning_delta","data":"-sha256 ","ts_unix_ms":1797944676957}
+{"type":"reasoning_delta","data":"for everything.\n\n","ts_unix_ms":1797944677111}
+{"type":"reasoning_delta","data":"Node version? ","ts_unix_ms":1797944677265}
+{"type":"reasoning_delta","data":"Let ","ts_unix_ms":1797944677419}
+{"type":"reasoning_delta","data":"me ","ts_unix_ms":1797944677578}
+{"type":"reasoning_delta","data":"check node ","ts_unix_ms":1797944677736}
+{"type":"reasoning_delta","data":"--version. ","ts_unix_ms":1797944677892}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797944678206}
+{"type":"reasoning_delta","data":"tests ","ts_unix_ms":1797944678366}
+{"type":"reasoning_delta","data":"use tape. ","ts_unix_ms":1797944678527}
+{"type":"reasoning_delta","data":"Node ","ts_unix_ms":1797944678687}
+{"type":"reasoning_delta","data":"might be ","ts_unix_ms":1797944679499}
+{"type":"reasoning_delta","data":"new ","ts_unix_ms":1797944679667}
+{"type":"reasoning_delta","data":"(18/20/22). ","ts_unix_ms":1797944679834}
+{"type":"reasoning_delta","data":"Let ","ts_unix_ms":1797944680169}
+{"type":"reasoning_delta","data":"me ","ts_unix_ms":1797944680338}
+{"type":"reasoning_delta","data":"verify.\n\n","ts_unix_ms":1797944680507}
+{"type":"reasoning_delta","data":"Plan:\n","ts_unix_ms":1797944680842}
+{"type":"reasoning_delta","data":"1. Re-sign ","ts_unix_ms":1797944681012}
+{"type":"reasoning_delta","data":"ca.crt: ","ts_unix_ms":1797944681352}
+{"type":"reasoning_delta","data":"self-signed ","ts_unix_ms":1797944681695}
+{"type":"reasoning_delta","data":"with ca.key, ","ts_unix_ms":1797944681867}
+{"type":"reasoning_delta","data":"SHA256, ","ts_unix_ms":1797944682385}
+{"type":"reasoning_delta","data":"long validity ","ts_unix_ms":1797944682909}
+{"type":"reasoning_delta","data":"(e.g., ","ts_unix_ms":1797944683089}
+{"type":"reasoning_delta","data":"36500 ","ts_unix_ms":1797944683440}
+{"type":"reasoning_delta","data":"days ","ts_unix_ms":1797944683617}
+{"type":"reasoning_delta","data":"= 100 ","ts_unix_ms":1797944683795}
+{"type":"reasoning_delta","data":"years). ","ts_unix_ms":1797944683974}
+{"type":"reasoning_delta","data":"Keep the ","ts_unix_ms":1797944684154}
+{"type":"reasoning_delta","data":"same subject. ","ts_unix_ms":1797944684332}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797944684521}
+{"type":"reasoning_delta","data":"original was ","ts_unix_ms":1797944684722}
+{"type":"reasoning_delta","data":"SHA1 ","ts_unix_ms":1797944684876}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797944685072}
+{"type":"reasoning_delta","data":"but ","ts_unix_ms":1797944685619}
+{"type":"reasoning_delta","data":"re-sign ","ts_unix_ms":1797944685835}
+{"type":"reasoning_delta","data":"with ","ts_unix_ms":1797944685992}
+{"type":"reasoning_delta","data":"SHA256. ","ts_unix_ms":1797944686177}
+{"type":"reasoning_delta","data":"Command: ","ts_unix_ms":1797944686579}
+{"type":"reasoning_delta","data":"`openssl ","ts_unix_ms":1797944686926}
+{"type":"reasoning_delta","data":"req ","ts_unix_ms":1797944687107}
+{"type":"reasoning_delta","data":"-x509 ","ts_unix_ms":1797944687291}
+{"type":"reasoning_delta","data":"-key ca.key -config ","ts_unix_ms":1797944688223}
