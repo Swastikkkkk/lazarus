@@ -273,6 +273,21 @@ describe("createJiraSync", () => {
     expect(calls).toEqual([`find ${LABEL_J01}`, `create Make the build pass again (J01)`, `transition LAZ-1 In Progress`]);
   });
 
+  it("takes the night id from night.resumed and keeps moving tickets after a restart", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync } = makeSync(client);
+    // A restarted leg opens its stream with night.resumed, not night.started.
+    await sync.onEvent({ agent: "night", event: "night.resumed", detail: { runId: NIGHT, sinceLastEventSeconds: 63 } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `create Make the build pass again (J01)`,
+      `transition LAZ-1 In Progress`,
+      `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
+    ]);
+  });
+
   const ACCOUNTS = {
     omega: "acct-omega",
     tirion: "acct-tirion",

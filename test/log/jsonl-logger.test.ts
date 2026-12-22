@@ -121,6 +121,97 @@ describe("JsonlLogger", () => {
   });
 });
 
+describe("JsonlLogger runStamp continuation", () => {
+  it("continues the given stamp's pair of files instead of making a new one", async () => {
+    const runsDir = path.join(tmpDir, "runs");
+    const stamp = "2026-12-18T09-00-00Z";
+    await fs.mkdir(runsDir, { recursive: true });
+    await fs.writeFile(
+      path.join(runsDir, `${stamp}.jsonl`),
+      '{"ts":"2026-12-18T09:00:00.000Z","agent":"night","event":"night.started"}\n',
+    );
+    const logger = new JsonlLogger({ runsDir, now: fixedClock, runStamp: stamp });
+    expect(logger.runStamp).toBe(stamp);
+    expect(logger.jsonlPath).toBe(path.join(runsDir, `${stamp}.jsonl`));
+    expect(logger.logPath).toBe(path.join(runsDir, `${stamp}.log`));
+    await logger.log({ agent: "night", event: "night.resumed" });
+    await logger.flush();
+
+    const lines = (await fs.readFile(logger.jsonlPath, "utf8")).trim().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(JSON.parse(lines[1])).toMatchObject({ event: "night.resumed" });
+    // The log file was missing; the repair left no stray line.
+    expect(await fs.readFile(logger.logPath, "utf8")).toBe(
+      "2026-12-19T21:04:11.532Z night night.resumed\n",
+    );
+  });
+
+  it("throws on a stamp that is not exactly YYYY-MM-DDTHH-MM-SSZ, before any file exists", async () => {
+    const runsDir = path.join(tmpDir, "missing-runs");
+    const bad = [
+      "2026-12-19T21:04:11",
+      "2026-12-19T21-04-11Z ",
+      "2026-12-19T21-04-11Z\n",
+      "2026-12-19 21:04:11Z",
+      "2026-13-45T99-99-99Z",
+      "2026-02-30T00-00-00Z",
+      "",
+      "yesterday",
+    ];
+    for (const runStamp of bad) {
+      expect(() => new JsonlLogger({ runsDir, runStamp })).toThrow(/run stamp/);
+    }
+    await expect(fs.stat(runsDir)).rejects.toThrow();
+  });
+
+  it("gives a torn last line its newline before the next event joins the files", async () => {
+    const runsDir = path.join(tmpDir, "runs");
+    const stamp = "2026-12-18T09-00-00Z";
+    await fs.mkdir(runsDir, { recursive: true });
+    const jsonlPath = path.join(runsDir, `${stamp}.jsonl`);
+    await fs.writeFile(
+      jsonlPath,
+      '{"ts":"2026-12-18T09:00:00.000Z","agent":"night","event":"night.started"}\n{"ts":"2026-12-18T09:00:01.000Z","agent":"night","event":"job.star',
+    );
+    await fs.writeFile(path.join(runsDir, `${stamp}.log`), "");
+    const logger = new JsonlLogger({ runsDir, runStamp: stamp });
+    await logger.log({ agent: "night", event: "night.resumed" });
+    await logger.log({ agent: "night", event: "night.finished" });
+    await logger.flush();
+
+    const lines = (await fs.readFile(jsonlPath, "utf8")).trim().split("\n");
+    expect(lines).toHaveLength(4);
+    // The torn bytes stay on their own line; every later event starts its own.
+    expect(lines[1]).toBe('{"ts":"2026-12-18T09:00:01.000Z","agent":"night","event":"job.star');
+    expect(lines[2]).toContain("night.resumed");
+    expect(lines[3]).toContain("night.finished");
+    expect(() => JSON.parse(lines[2])).not.toThrow();
+    expect(() => JSON.parse(lines[3])).not.toThrow();
+    // The empty log file only got its events, no repair line.
+    expect((await fs.readFile(logger.logPath, "utf8")).trim().split("\n")).toHaveLength(2);
+  });
+
+  it("adds no repair newline when the files already end with one", async () => {
+    const runsDir = path.join(tmpDir, "runs");
+    const stamp = "2026-12-18T09-00-00Z";
+    await fs.mkdir(runsDir, { recursive: true });
+    const jsonlPath = path.join(runsDir, `${stamp}.jsonl`);
+    await fs.writeFile(
+      jsonlPath,
+      '{"ts":"2026-12-18T09:00:00.000Z","agent":"night","event":"night.started"}\n',
+    );
+    await fs.writeFile(path.join(runsDir, `${stamp}.log`), "night night.started\n");
+    const logger = new JsonlLogger({ runsDir, runStamp: stamp });
+    await logger.log({ agent: "night", event: "night.finished" });
+    await logger.flush();
+
+    const raw = await fs.readFile(jsonlPath, "utf8");
+    expect(raw).not.toMatch(/\n\n/);
+    expect(raw.trim().split("\n")).toHaveLength(2);
+    expect((await fs.readFile(logger.logPath, "utf8")).trim().split("\n")).toHaveLength(2);
+  });
+});
+
 describe("formatRunStamp", () => {
   it("formats a UTC stamp with colons replaced by dashes", () => {
     expect(formatRunStamp(new Date("2026-12-19T21:04:11.532Z"))).toBe("2026-12-19T21-04-11Z");

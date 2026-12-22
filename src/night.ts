@@ -242,15 +242,16 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
       now,
     }));
   const initialRecords = await checkpoints.load();
-  const hadPreviousState = initialRecords.length > 0;
   const patientPath = await ensurePatientCheckout({
     config,
     workspaceDir,
     gitRunner: options.gitRunner,
   });
   const startedAt = previousNightStart(initialRecords) ?? firstNow.toISOString();
-  if (!initialRecords.some((record) => record.jobId === NIGHT_AGENT && record.step === "started")) {
-    await checkpoints.markStep(NIGHT_AGENT, "started", "done", undefined, { startedAt });
+  const isFirstStart = !initialRecords.some((record) => record.jobId === NIGHT_AGENT && record.step === "started");
+  if (isFirstStart) {
+    // The stamp rides the state, so a restart can find this night's log again.
+    await checkpoints.markStep(NIGHT_AGENT, "started", "done", undefined, { startedAt, runStamp: logger.runStamp });
   }
   // Jira tickets ride the log stream: when the env carries the settings, the
   // sync listens to every event from before night.started on. Without them no
@@ -269,16 +270,22 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     });
     logger.addListener(jiraSync.onEvent);
   }
-  await logger.log({
-    agent: NIGHT_AGENT,
-    event: "night.started",
-    detail: { patientPath, targetBranch: config.targetBranch, runId: checkpoints.runId },
-  });
-  if (hadPreviousState) {
+  if (isFirstStart) {
+    await logger.log({
+      agent: NIGHT_AGENT,
+      event: "night.started",
+      detail: { patientPath, targetBranch: config.targetBranch, runId: checkpoints.runId },
+    });
+  } else {
+    // A restart never re-opens the night: it states its gap openly instead.
     await logger.log({
       agent: NIGHT_AGENT,
       event: "night.resumed",
-      detail: resumeDetail(initialRecords),
+      detail: {
+        ...resumeDetail(initialRecords),
+        runId: checkpoints.runId,
+        sinceLastEventSeconds: await sinceLastEventSeconds(logger, now),
+      },
     });
   }
 
@@ -1511,6 +1518,48 @@ function previousNightStart(records: CheckpointRecord[]): string | undefined {
     return (detail as { startedAt: string }).startedAt;
   }
   return started?.timestamp;
+}
+
+/**
+ * Whole seconds between the last event already written to the log file and
+ * now, so a restart states its gap openly instead of hiding it. A torn last
+ * line, from a kill mid-write, carries no event and is skipped; a file that
+ * holds nothing readable answers undefined and the detail drops the field.
+ */
+async function sinceLastEventSeconds(logger: JsonlLogger, now: () => Date): Promise<number | undefined> {
+  let content: string;
+  try {
+    content = await fs.readFile(logger.jsonlPath, "utf8");
+  } catch {
+    return undefined;
+  }
+  const lines = content.split("\n");
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = lines[index].trim();
+    if (line === "") {
+      continue;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      // The torn tail of a killed write: not an event, look further back.
+      continue;
+    }
+    if (typeof parsed !== "object" || parsed === null) {
+      continue;
+    }
+    const ts = (parsed as { ts?: unknown }).ts;
+    if (typeof ts !== "string") {
+      continue;
+    }
+    const lastMs = Date.parse(ts);
+    if (!Number.isFinite(lastMs)) {
+      continue;
+    }
+    return Math.floor((now().getTime() - lastMs) / 1000);
+  }
+  return undefined;
 }
 
 function readBudget(env: NodeJS.ProcessEnv, name: string, fallback: number): number {

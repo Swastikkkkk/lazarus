@@ -2,13 +2,13 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readJiraMaxTickets, runNight, type NightOptions, type NightSteps, withFailureReasons } from "../src/night.js";
+import { NIGHT_AGENT, readJiraMaxTickets, runNight, type NightOptions, type NightSteps, withFailureReasons } from "../src/night.js";
 import type { Job, Plan } from "../src/agents/planner.js";
 import type { PatientVitals } from "../src/agents/triage.js";
 import type { GateResult, MergeResult } from "../src/agents/gate.js";
 import type { VerificationResult } from "../src/agents/verifier.js";
 import type { SurgeonResult } from "../src/agents/surgeon.js";
-import { JsonlLogger } from "../src/log/jsonl-logger.js";
+import { formatRunStamp, JsonlLogger } from "../src/log/jsonl-logger.js";
 import { CheckpointStore } from "../src/state/checkpoint-store.js";
 import { ROUNDS_JOB_ID, roundStepName } from "../src/rounds.js";
 import { runCli } from "../src/cli.js";
@@ -316,7 +316,7 @@ describe("readJiraMaxTickets", () => {
   });
 });
 
-async function events(logger: JsonlLogger): Promise<Array<{ event: string; job?: string; detail?: { message?: string; reason?: string } }>> {
+async function events(logger: JsonlLogger): Promise<Array<{ event: string; job?: string; detail?: Record<string, unknown> }>> {
   const text = await fs.readFile(logger.jsonlPath, "utf8");
   return text.trim().split("\n").map((line) => JSON.parse(line));
 }
@@ -531,6 +531,139 @@ describe("CLI", () => {
     expect(errors).toContain("boom");
   });
 });
+
+  describe("one log per night", () => {
+    const STAMP = "2026-12-18T09-00-00Z";
+
+    /** Seeds the saved state of one night, as runNight would have written it. */
+    async function seedNight(
+      runsDir: string,
+      runId: string,
+      options: { started?: unknown; finished?: boolean } = {},
+    ): Promise<void> {
+      const checkpoints = await CheckpointStore.open({
+        statePath: path.join(runsDir, "state", "night.json"),
+        runId,
+        now: fixedNow,
+        onRecoveryIssue: () => {},
+      });
+      if (options.started !== undefined) {
+        await checkpoints.markStep(NIGHT_AGENT, "started", "done", undefined, options.started);
+      }
+      if (options.finished === true) {
+        await checkpoints.markStep(NIGHT_AGENT, "finished", "done", undefined, { reason: "plan_complete" });
+      }
+    }
+
+    /** Runs the CLI with a fake night that logs one event and reports the logger it got. */
+    async function runFakeCli(
+      runsDir: string,
+      runId: string | undefined,
+    ): Promise<{ logger: JsonlLogger; code: number }> {
+      let captured: JsonlLogger | undefined;
+      const code = await runCli({
+        env: { ...env, ...(runId !== undefined ? { LAZARUS_RUN_ID: runId } : {}) },
+        runsDir,
+        now: fixedNow,
+        stdout: { write: () => {} },
+        run: async ({ logger }) => {
+          captured = logger;
+          await logger?.log({ agent: "night", event: "night.finished" });
+          return { reason: "plan_complete", jobsAttempted: 0, jobsMerged: 0, jobsNeedsHuman: 0, jobsSkipped: 0, jobsNoSafeFix: 0, rounds: 0, watches: 0, changes: 0, runStamp: "test" };
+        },
+      });
+      expect(captured).toBeDefined();
+      return { logger: captured as JsonlLogger, code };
+    }
+
+    it("continues the saved night's log when the state matches this run id", async () => {
+      const runsDir = path.join(tmpDir, "cli-runs");
+      await seedNight(runsDir, "night-7", { started: { startedAt: NOW, runStamp: STAMP } });
+      await fs.writeFile(path.join(runsDir, `${STAMP}.jsonl`), `{"ts":"${NOW}","agent":"night","event":"night.started"}\n`);
+      const { logger, code } = await runFakeCli(runsDir, "night-7");
+      expect(code).toBe(0);
+      expect(logger.runStamp).toBe(STAMP);
+      const lines = (await fs.readFile(logger.jsonlPath, "utf8")).trim().split("\n");
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toContain("night.finished");
+    });
+
+    it("makes a fresh stamp when the saved state belongs to a foreign run id", async () => {
+      const runsDir = path.join(tmpDir, "cli-runs");
+      await seedNight(runsDir, "night-other", { started: { startedAt: NOW, runStamp: STAMP } });
+      await fs.writeFile(path.join(runsDir, `${STAMP}.jsonl`), "{}\n");
+      const { logger, code } = await runFakeCli(runsDir, "night-7");
+      expect(code).toBe(0);
+      expect(logger.runStamp).toBe(formatRunStamp(new Date(NOW)));
+      expect(logger.jsonlPath).not.toBe(path.join(runsDir, `${STAMP}.jsonl`));
+    });
+
+    it("makes a fresh stamp for a night that already finished", async () => {
+      const runsDir = path.join(tmpDir, "cli-runs");
+      await seedNight(runsDir, "night-7", { started: { startedAt: NOW, runStamp: STAMP }, finished: true });
+      await fs.writeFile(path.join(runsDir, `${STAMP}.jsonl`), "{}\n");
+      const { logger, code } = await runFakeCli(runsDir, "night-7");
+      expect(code).toBe(0);
+      expect(logger.runStamp).not.toBe(STAMP);
+    });
+
+    it("makes a fresh stamp when the saved stamp has no jsonl file", async () => {
+      const runsDir = path.join(tmpDir, "cli-runs");
+      await seedNight(runsDir, "night-7", { started: { startedAt: NOW, runStamp: STAMP } });
+      const { logger, code } = await runFakeCli(runsDir, "night-7");
+      expect(code).toBe(0);
+      expect(logger.runStamp).toBe(formatRunStamp(new Date(NOW)));
+    });
+
+    it("never stops on a missing, broken or encrypted state file", async () => {
+      const freshDir = path.join(tmpDir, "cli-fresh");
+      const fresh = await runFakeCli(freshDir, "night-7");
+      expect(fresh.code).toBe(0);
+      expect(fresh.logger.runStamp).toBe(formatRunStamp(new Date(NOW)));
+
+      const brokenDir = path.join(tmpDir, "cli-broken");
+      await fs.mkdir(path.join(brokenDir, "state"), { recursive: true });
+      await fs.writeFile(path.join(brokenDir, "state", "night.json"), "not json at all");
+      const broken = await runFakeCli(brokenDir, "night-7");
+      expect(broken.code).toBe(0);
+      expect(broken.logger.runStamp).not.toBe(STAMP);
+
+      const encryptedDir = path.join(tmpDir, "cli-encrypted");
+      await fs.mkdir(path.join(encryptedDir, "state"), { recursive: true });
+      await fs.writeFile(path.join(encryptedDir, "state", "night.json"), Buffer.from([0x00, 0x01, 0xfe, 0xff]));
+      const encrypted = await runFakeCli(encryptedDir, "night-7");
+      expect(encrypted.code).toBe(0);
+      expect(encrypted.logger.runStamp).not.toBe(STAMP);
+    });
+
+    it("makes a fresh stamp when the state has no usable started record", async () => {
+      const noStartedDir = path.join(tmpDir, "cli-no-started");
+      await seedNight(noStartedDir, "night-7", { finished: false });
+      const noStartedCheckpoints = await CheckpointStore.open({
+        statePath: path.join(noStartedDir, "state", "night.json"),
+        runId: "night-7",
+        now: fixedNow,
+        onRecoveryIssue: () => {},
+      });
+      await noStartedCheckpoints.markStep("triage", "audit", "done", undefined, {});
+      const noStarted = await runFakeCli(noStartedDir, "night-7");
+      expect(noStarted.code).toBe(0);
+      expect(noStarted.logger.runStamp).not.toBe(STAMP);
+
+      const stringDetailDir = path.join(tmpDir, "cli-string-detail");
+      await seedNight(stringDetailDir, "night-7", { started: "broken detail" });
+      const stringDetail = await runFakeCli(stringDetailDir, "night-7");
+      expect(stringDetail.code).toBe(0);
+      expect(stringDetail.logger.runStamp).not.toBe(STAMP);
+
+      const garbageDir = path.join(tmpDir, "cli-garbage-stamp");
+      await seedNight(garbageDir, "night-7", { started: { startedAt: NOW, runStamp: "not-a-stamp" } });
+      await fs.writeFile(path.join(garbageDir, "not-a-stamp.jsonl"), "{}\n");
+      const garbage = await runFakeCli(garbageDir, "night-7");
+      expect(garbage.code).toBe(0);
+      expect(garbage.logger.runStamp).toBe(formatRunStamp(new Date(NOW)));
+    });
+  });
 
 // -- runNight additional branches --------------------------------------------
 

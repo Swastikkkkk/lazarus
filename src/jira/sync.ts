@@ -300,7 +300,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   const issues = options.issues ?? null;
   const jiraBaseUrl = options.jiraBaseUrl ?? "";
   const maxTickets = options.maxTickets ?? DEFAULT_MAX_TICKETS;
-  /** The night id from night.started; job events before it are ignored. */
+  /** The night id from night.started or night.resumed; job events before it are ignored. */
   let nightId = "";
   /** Tickets this night has filed, created or found, against the cap. */
   let filedTickets = 0;
@@ -596,7 +596,9 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   return {
     async onEvent(event: LogEvent): Promise<void> {
       if (event.event.startsWith("jira.")) return Promise.resolve();
-      if (event.event === "night.started") {
+      // A restarted leg opens its stream with night.resumed, so the night id
+      // comes from both opening events.
+      if (event.event === "night.started" || event.event === "night.resumed") {
         const runId = detailString(event.detail, "runId");
         if (runId !== "") nightId = runId;
         return Promise.resolve();
