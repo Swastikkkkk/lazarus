@@ -63,6 +63,7 @@ import {
   type WatchCheck,
 } from "./rounds.js";
 import { trimTrailing } from "./text.js";
+import { rememberNoSafeFix, splitKnownNoSafeFix } from "./memory/no-safe-fix.js";
 
 export const NIGHT_AGENT = "night";
 export const DEFAULT_NIGHT_MAX_HOURS = 6;
@@ -469,7 +470,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
       plan: async (vitals) => {
         try {
           const planned = await context.steps.planner({
-            vitals,
+            vitals: await plannerVitals(context, vitals),
             logger: context.logger,
             checkpoints: undefined,
             env: context.env,
@@ -694,6 +695,70 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   return summary;
 }
 
+/**
+ * Where the no-safe-fix memory lives: LAZARUS_STATE_DIR when set, else the
+ * night's own state directory — the same place the lessons file lives.
+ */
+function noSafeFixStateDir(context: NightContext): string {
+  const configured = (context.env.LAZARUS_STATE_DIR ?? "").trim();
+  return configured === "" ? path.join(context.logger.runsDir, "state") : configured;
+}
+
+/**
+ * Remembers the findings a no_safe_fix job pointed at, so later plans leave
+ * them to the crew's memory instead of planning them again. A memory that
+ * cannot be written never fails the night: the job is already terminal and
+ * the log carries the refusal either way.
+ */
+async function rememberJobNoSafeFix(context: NightContext, job: Job, reason: string): Promise<void> {
+  try {
+    await rememberNoSafeFix(job, reason, {
+      nightId: context.checkpoints.runId,
+      stateDir: noSafeFixStateDir(context),
+      patientPath: context.patientPath,
+    });
+  } catch (error) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "night.no_safe_fix_memory_failed",
+      job: job.id,
+      detail: { reason: describe(error) },
+    });
+  }
+}
+
+/**
+ * The vitals for one planner call: the findings the crew already knows have
+ * no safe fix are taken out of vitals.sonar.issues, so the planner never
+ * plans them again. The log and the report keep the complete vitals; only
+ * the planner sees the reduced list. Logs one planner.known_no_safe_fix
+ * event for every plan that had something taken out.
+ */
+async function plannerVitals(context: NightContext, vitals: PatientVitals): Promise<PatientVitals> {
+  if (vitals.sonar.status !== "ok") {
+    return vitals;
+  }
+  const paired = vitals.sonar.issues.map((issue) => ({
+    issue,
+    finding: { file: issue.filePath, rule: issue.rule, line: issue.line },
+  }));
+  const { open, known } = await splitKnownNoSafeFix(paired.map((pair) => pair.finding), {
+    stateDir: noSafeFixStateDir(context),
+    patientPath: context.patientPath,
+  });
+  if (known.length === 0) {
+    return vitals;
+  }
+  const openFindings = new Set(open);
+  const openIssues = paired.filter((pair) => openFindings.has(pair.finding)).map((pair) => pair.issue);
+  await context.logger.log({
+    agent: "planner",
+    event: "planner.known_no_safe_fix",
+    detail: { findings: known.map(({ file, rule, reason, nightId }) => ({ file, rule, reason, nightId })) },
+  });
+  return { ...vitals, sonar: { ...vitals.sonar, issues: openIssues } };
+}
+
 async function triageOnce(context: NightContext): Promise<PatientVitals> {
   const records = await context.checkpoints.load();
   if (TRIAGE_STEPS.every((step) => recordDone(records, TRIAGE_JOB, step))) {
@@ -758,7 +823,7 @@ async function planOnce(context: NightContext, vitals: PatientVitals, maxJobs: n
     return fitted;
   }
   const planned = await context.steps.planner({
-    vitals,
+    vitals: await plannerVitals(context, vitals),
     logger: context.logger,
     checkpoints: context.checkpoints,
     env: context.env,
@@ -1089,6 +1154,7 @@ async function runPlannedJob(
         job: job.id,
         detail: { jobId: job.id, reason: outcome.noSafeFix },
       });
+      await rememberJobNoSafeFix(context, job, outcome.noSafeFix);
       return;
     }
     if (outcome.failure === undefined) {

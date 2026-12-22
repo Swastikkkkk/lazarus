@@ -154,6 +154,11 @@ function renderCard(
   if (audit !== undefined && audit.before !== null && audit.after !== null) {
     lines.push(`🩺 Warnings ${audit.before} → ${audit.after}`);
   }
+  const knownCount = model.knownNoSafeFix.length;
+  if (knownCount > 0) {
+    const findingWord = knownCount === 1 ? "finding" : "findings";
+    lines.push(`🧠 ${knownCount} known ${findingWord} with no safe fix, unchanged`);
+  }
 
   if (lists.length > 0) {
     lines.push("");

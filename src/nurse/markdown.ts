@@ -10,6 +10,7 @@
 import path from "node:path";
 import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry, SkippedNoSafeFixEntry, JobNoSafeFixEntry } from "./chart.js";
 import { formatDurationSeconds, noSafeFixJobLabel } from "./chart.js";
+import type { NoSafeFixEntry as KnownNoSafeFixEntry } from "../memory/no-safe-fix.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
@@ -37,6 +38,8 @@ export function renderMorningMarkdown(
   parts.push(renderNoSafeFixSection(model.noSafeFix, model.jobNoSafeFix ?? []));
   const skippedSection = renderSkippedNoSafeFixSection(model.skippedNoSafeFix);
   if (skippedSection) parts.push(skippedSection);
+  const knownSection = renderKnownNoSafeFixSection(model.knownNoSafeFix);
+  if (knownSection) parts.push(knownSection);
   return `${parts.join("\n\n").trimEnd()}\n`;
 }
 
@@ -239,6 +242,19 @@ function renderSkippedNoSafeFixSection(skippedNoSafeFix: readonly SkippedNoSafeF
   }
   for (const entry of skippedNoSafeFix) {
     lines.push(`- ${escapeMarkdown(entry.name)} (${escapeMarkdown(entry.severity)}): ${escapeMarkdown(entry.reason)}`);
+  }
+  return lines.join("\n");
+}
+
+function renderKnownNoSafeFixSection(entries: readonly KnownNoSafeFixEntry[]): string {
+  if (entries.length === 0) {
+    return "";
+  }
+  const lines = ["## Known, no safe fix"];
+  for (const entry of entries) {
+    lines.push(
+      `- ${escapeMarkdown(entry.file)} (${escapeMarkdown(entry.rule)}): ${escapeMarkdown(entry.reason)} (night ${escapeMarkdown(entry.nightId)})`,
+    );
   }
   return lines.join("\n");
 }

@@ -29,6 +29,7 @@ import { buildMonitor, type MonitorModel } from "./monitor.js";
 import { commitUrl, sonarDashboardUrl, workflowRunUrl } from "./proof.js";
 import { renderTimelineText } from "./timeline.js";
 import { diffVitals, toVitalsSnapshot, type VitalsRow, type VitalsSnapshot } from "./vitals.js";
+import type { NoSafeFixEntry as KnownNoSafeFixEntry } from "../memory/no-safe-fix.js";
 
 export type { JobNoSafeFixEntry } from "./events.js";
 
@@ -95,6 +96,8 @@ export interface MorningModel {
   skippedNoSafeFix: SkippedNoSafeFixEntry[];
   /** Jobs the Surgeon refused as unsafe (job.no_safe_fix events): honest refusals, not failures. */
   jobNoSafeFix?: JobNoSafeFixEntry[];
+  /** Findings the crew remembers as having no safe fix (from no-safe-fix.json). */
+  knownNoSafeFix: KnownNoSafeFixEntry[];
   /** The ICU monitor view's numbers for the night: its beats and its tiles. */
   monitor?: MonitorModel;
 }
@@ -160,6 +163,8 @@ export interface ChartInput {
   /** Every log file of the night, in the order the files ran. Defaults to the one jsonlPath. */
   logProofPaths?: readonly string[];
   runStamp: string | null;
+  /** The remembered no-safe-fix findings, when the caller read them. Defaults to none. */
+  knownNoSafeFix?: readonly KnownNoSafeFixEntry[];
   /** SonarQube base URL override, for tests only. */
   sonarBaseUrl?: string;
 }
@@ -246,6 +251,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     noSafeFix,
     skippedNoSafeFix,
     jobNoSafeFix: jobNoSafeFixEntries(ordered),
+    knownNoSafeFix: [...(input.knownNoSafeFix ?? [])],
     monitor,
   };
 }

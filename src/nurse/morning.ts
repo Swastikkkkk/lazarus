@@ -17,6 +17,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { CheckpointStore, type CheckpointRecord } from "../state/checkpoint-store.js";
 import { recordLessons, type Lesson, type LessonStage } from "../memory/lessons.js";
+import { readNoSafeFixEntries } from "../memory/no-safe-fix.js";
 import { buildMorningModel, type MorningModel } from "./chart.js";
 import { detailString, detailStringArray, mergeNightEvents, nightStart, parseNightEvents, runIdOfNight, type NightEvent } from "./events.js";
 import { renderChartHtml } from "./html.js";
@@ -79,10 +80,12 @@ export async function writeMorningReport(options: MorningOptions = {}): Promise<
   const sessionIds = await readSessionIds(runsDir);
 
   const date = reportDate(events, runStamp);
+  const knownNoSafeFix = await readNoSafeFixEntries({ stateDir: lessonsStateDir(env, runsDir) });
   const model = buildMorningModel({
     events,
     checkpointRecords,
     sessionIds,
+    knownNoSafeFix,
     env,
     jsonlPath: night.files.at(0) ?? null,
     logProofPaths: night.files,

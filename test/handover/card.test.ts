@@ -107,6 +107,7 @@ function night6Model(overrides: Partial<MorningModel> = {}): MorningModel {
     runStamp: "2026-12-20T20-00-00Z",
     noSafeFix: [],
     skippedNoSafeFix: [],
+    knownNoSafeFix: [],
     jobNoSafeFix: [
       { jobId: "J04", title: "Pin lodash to a patched version", reason: "no safe fix: no patched release yet" },
       { jobId: "J05", title: "Update axios past the advisory", reason: "no safe fix: the fix breaks the tests" },

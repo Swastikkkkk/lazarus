@@ -71,6 +71,7 @@ function makeModel(overrides: Partial<MorningModel> = {}): MorningModel {
     planner: { traceId: "trace-plan", path: "triage → surgeon → verifier" },
     runStamp: "2025-01-15T02-00-00Z",
     noSafeFix: [],
+    knownNoSafeFix: [],
     ...overrides,
   };
 }
