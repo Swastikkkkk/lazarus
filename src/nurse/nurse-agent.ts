@@ -84,6 +84,8 @@ export interface NightTotals {
   skipped: number;
   hoursOnShift: number | null;
   restarts: number;
+  /** The total seconds of the gaps the restarts stated; null when no restart stated one. */
+  restartsDownSeconds: number | null;
 }
 
 /** The triage diagnosis fact, if present. */
@@ -231,6 +233,7 @@ export function createReadNightTool(model: MorningModel) {
     skipped,
     hoursOnShift: model.hoursOnShift,
     restarts: model.restarts,
+    restartsDownSeconds: model.restartsDownSeconds ?? null,
   };
 
   // Build triage diagnosis from the first triage.vitals event's detail

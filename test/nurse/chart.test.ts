@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMorningModel, collectComplications, plainFailures } from "../../src/nurse/chart.js";
+import { buildMorningModel, collectComplications, formatDurationSeconds, plainFailures } from "../../src/nurse/chart.js";
 import { jobNoSafeFixEntries, parseNightEvents, type NightEvent } from "../../src/nurse/events.js";
 import { line, NIGHT_START } from "./fixtures.js";
 
@@ -217,5 +217,69 @@ describe("buildMorningModel over a night's several log files", () => {
     expect(model.logProofPaths).toEqual([FIRST]);
     expect(model.dischargedAt).toBeNull();
     expect(model.hoursOnShift).toBeNull();
+  });
+});
+
+describe("formatDurationSeconds", () => {
+  it("renders a span the way the reports show it", () => {
+    expect(formatDurationSeconds(0)).toBe("0s");
+    expect(formatDurationSeconds(-5)).toBe("0s");
+    expect(formatDurationSeconds(Number.NaN)).toBe("0s");
+    expect(formatDurationSeconds(Number.POSITIVE_INFINITY)).toBe("0s");
+    expect(formatDurationSeconds(0.5)).toBe("0s");
+    expect(formatDurationSeconds(45)).toBe("45s");
+    expect(formatDurationSeconds(60)).toBe("1m");
+    expect(formatDurationSeconds(90)).toBe("1m 30s");
+    expect(formatDurationSeconds(3600)).toBe("1h");
+    expect(formatDurationSeconds(7200)).toBe("2h");
+    expect(formatDurationSeconds(3660)).toBe("1h 1m");
+    expect(formatDurationSeconds(3725)).toBe("1h 2m 5s");
+    expect(formatDurationSeconds(60_000)).toBe("16h 40m");
+  });
+});
+
+describe("the restarts' stated gap in the model", () => {
+  const LOG = "runs/2026-12-22T21-00-00Z.jsonl";
+
+  it("carries the summed gap seconds of a one-file night's restarts, hours from the first to the last event", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(
+        [
+          line("2026-12-22T21:00:00.000Z", "night", "night.started", { detail: { runId: "night-1" } }),
+          line("2026-12-22T21:15:00.000Z", "night", "night.resumed", { detail: { sinceLastEventSeconds: 900 } }),
+          line("2026-12-22T21:20:00.000Z", "night", "night.resumed", { detail: { sinceLastEventSeconds: 300 } }),
+          line("2026-12-22T21:25:00.000Z", "night", "night.finished", { detail: { reason: "plan_complete" } }),
+        ].join("\n"),
+      ),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: LOG,
+      runStamp: null,
+    });
+    expect(model.admittedAt).toBe("2026-12-22T21:00:00.000Z");
+    expect(model.dischargedAt).toBe("2026-12-22T21:25:00.000Z");
+    expect(model.hoursOnShift).toBe(0.4);
+    expect(model.restarts).toBe(2);
+    expect(model.restartsDownSeconds).toBe(1200);
+  });
+
+  it("carries null when the restarts stated no gap seconds", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(
+        [
+          line("2026-12-22T21:00:00.000Z", "night", "night.started", { detail: { runId: "night-1" } }),
+          line("2026-12-22T21:15:00.000Z", "night", "night.resumed", { detail: { message: "resumed" } }),
+          line("2026-12-22T21:25:00.000Z", "night", "night.finished", { detail: { reason: "plan_complete" } }),
+        ].join("\n"),
+      ),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: LOG,
+      runStamp: null,
+    });
+    expect(model.restarts).toBe(1);
+    expect(model.restartsDownSeconds).toBeNull();
   });
 });

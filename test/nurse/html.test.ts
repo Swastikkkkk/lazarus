@@ -3,7 +3,7 @@ import { buildMorningModel } from "../../src/nurse/chart.js";
 import { renderChartHtml } from "../../src/nurse/html.js";
 import { renderMorningMarkdown } from "../../src/nurse/markdown.js";
 import { parseNightEvents } from "../../src/nurse/events.js";
-import { nightJsonl, nurseEnv } from "./fixtures.js";
+import { line, nightJsonl, nurseEnv } from "./fixtures.js";
 import type { MorningModel, VitalsRow, NoSafeFixEntry, SkippedNoSafeFixEntry, Complication, TreatmentEntry } from "../../src/nurse/chart.js";
 
 const ENV = nurseEnv();
@@ -264,5 +264,33 @@ describe("arrowHtml default case and noSafeFix/skippedNoSafeFix sections", () =>
     const html = renderChartHtml(model);
     expect(html).toContain("Fix 1 SonarQube vulnerability in lib/helpers.js");
     expect(html).toContain(reason);
+  });
+
+  it("shows the time down between restarts when the restarts stated their gaps", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(
+        [
+          line("2026-12-22T21:00:00.000Z", "night", "night.started", { detail: { runId: "night-7" } }),
+          line("2026-12-22T21:15:00.000Z", "night", "night.resumed", { detail: { sinceLastEventSeconds: 900 } }),
+          line("2026-12-22T21:20:00.000Z", "night", "night.resumed", { detail: { sinceLastEventSeconds: 300 } }),
+          line("2026-12-22T21:25:00.000Z", "night", "night.finished", { detail: { reason: "plan_complete" } }),
+        ].join("\n"),
+      ),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: ENV,
+      jsonlPath: "runs/2026-12-22T21-00-00Z.jsonl",
+      runStamp: "2026-12-22T21-00-00Z",
+    });
+    const html = renderChartHtml(model);
+    expect(html).toContain("<dt>Time down between restarts</dt>");
+    // The relative log path makes the value a link to the night's log file.
+    expect(html).toContain(">20m</a>");
+    expect(renderMorningMarkdown(model)).toContain("- Time down between restarts: [20m](../../runs/2026-12-22T21-00-00Z.jsonl)");
+  });
+
+  it("shows no time-down line when no restart stated a gap", () => {
+    // The fixture night's restarts stated no seconds.
+    expect(chartHtml("Replace tough-cookie 2.x")).not.toContain("Time down between restarts");
   });
 });

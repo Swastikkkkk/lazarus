@@ -21,6 +21,7 @@ import {
   jobNoSafeFixEntries,
   nightFinish,
   nightStartedAt,
+  restartsDownSeconds,
   type JobNoSafeFixEntry,
   type NightEvent,
 } from "./events.js";
@@ -67,6 +68,12 @@ export interface MorningModel {
   dischargedAt: string | null;
   hoursOnShift: number | null;
   restarts: number;
+  /**
+   * The total seconds of the gaps the restarts stated (the sinceLastEventSeconds
+   * of their night.resumed events); null when no restart stated one, so the
+   * reports show no time-down line rather than a guess.
+   */
+  restartsDownSeconds?: number | null;
   /** Local proof path every count taken from the log links to. */
   logProofPath: string | null;
   /** Every log file of the night, in the order the files ran; more than one when the night ran in several legs. */
@@ -95,6 +102,32 @@ export interface MorningModel {
 /** A refused job's label: "J09 (its title)" when the log has a title, else the job id. */
 export function noSafeFixJobLabel(entry: Pick<JobNoSafeFixEntry, "jobId" | "title">): string {
   return entry.title === undefined ? entry.jobId : `${entry.jobId} (${entry.title})`;
+}
+
+/**
+ * A number of seconds as a short readable span: "1h 2m 5s", "45s", "0s". Zero
+ * hours and zero minutes drop out; a span under a whole second reads "0s", and
+ * an unreadable or non-positive total reads "0s" too, never a crash.
+ */
+export function formatDurationSeconds(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return "0s";
+  }
+  const seconds = Math.floor(totalSeconds);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = seconds % 60;
+  const parts: string[] = [];
+  if (hours > 0) {
+    parts.push(`${hours}h`);
+  }
+  if (minutes > 0) {
+    parts.push(`${minutes}m`);
+  }
+  if (rest > 0 || parts.length === 0) {
+    parts.push(`${rest}s`);
+  }
+  return parts.join(" ");
 }
 
 /** A security advisory that the planner could not produce a safe fix job for. */
@@ -190,6 +223,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
   const skippedNoSafeFix = extractSkippedNoSafeFix(ordered);
   const hoursOnShift = hoursBetween(admittedAt, dischargedAt);
   const restarts = countRestarts(ordered);
+  const restartsDown = restartsDownSeconds(ordered);
   const monitor = buildMonitor(ordered, { admittedAt, dischargedAt, hoursOnShift, restarts });
 
   return {
@@ -198,6 +232,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     dischargedAt,
     hoursOnShift,
     restarts,
+    restartsDownSeconds: restartsDown,
     logProofPath: input.jsonlPath,
     logProofPaths,
     vitalsRows,

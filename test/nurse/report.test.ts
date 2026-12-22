@@ -470,6 +470,9 @@ describe("a night over several log files", () => {
     const html = await fs.readFile(result.htmlPath, "utf8");
     expect(html).toContain("2026-12-20T20-00-00Z.jsonl");
     expect(html).toContain("2026-12-21T01-30-00Z.jsonl");
+    // The older legs' resume stated no gap seconds: no time-down line, as before.
+    expect(model.restartsDownSeconds).toBeNull();
+    expect(report).not.toContain("Time down between restarts");
   });
 
   it("charts the night from either leg's stamp and keeps another runId's file out", async () => {
@@ -555,5 +558,101 @@ describe("a night over several log files", () => {
     });
     expect(result.model.dischargedAt).toBe("2026-12-21T01:35:00.000Z");
     expect(result.model.hoursOnShift).toBe(5.6);
+  });
+});
+
+describe("one log file with several restarts", () => {
+  const RUN_ID = "night-2026-12-22";
+  const STAMP = "2026-12-22T21-00-00Z";
+  const t = (offsetSeconds: number): string =>
+    new Date(Date.parse("2026-12-22T21:00:00.000Z") + offsetSeconds * 1000).toISOString();
+
+  async function seedSingleFileNight(content: string): Promise<string> {
+    const runsDir = path.join(tmpDir, "runs");
+    await fs.mkdir(runsDir, { recursive: true });
+    await fs.writeFile(path.join(runsDir, `${STAMP}.jsonl`), content, "utf8");
+    return runsDir;
+  }
+
+  it("charts the restarts: hours from the first to the last event, the gap total shown", async () => {
+    const runsDir = await seedSingleFileNight(
+      [
+        line(t(0), "night", "night.started", { detail: { patientPath: "workspace/target/request", targetBranch: "master", runId: RUN_ID } }),
+        line(t(30), "night", "job.started", { job: "J01", detail: { title: "Replace tough-cookie 2.x", branch: "lazarus/job-J01" } }),
+        line(t(930), "night", "night.resumed", { detail: { runId: RUN_ID, sinceLastEventSeconds: 900, message: "resumed at job 2 of 2, 1 steps skipped", job: 2, totalJobs: 2, stepsSkipped: 1 } }),
+        line(t(960), "merge", "job.merged", { job: "J01", detail: { jobId: "J01", commitSha: "5f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f90", status: "merged", passed: true, pushed: true } }),
+        line(t(1260), "night", "night.resumed", { detail: { runId: RUN_ID, sinceLastEventSeconds: 300, message: "resumed at job 2 of 2, 1 steps skipped", job: 2, totalJobs: 2, stepsSkipped: 1 } }),
+        line(t(1500), "night", "night.finished", { detail: { reason: "plan_complete", jobsAttempted: 1, jobsMerged: 1, jobsNeedsHuman: 0, jobsSkipped: 0, runStamp: STAMP } }),
+      ].join("\n") + "\n",
+    );
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    const model = result.model;
+    expect(model.admittedAt).toBe(t(0));
+    expect(model.dischargedAt).toBe(t(1500));
+    expect(model.hoursOnShift).toBe(0.4);
+    expect(model.restarts).toBe(2);
+    expect(model.restartsDownSeconds).toBe(1200);
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    expect(report).toContain("- Hours on shift: [0.4]()");
+    expect(report).toContain("- Restarts survived: [2]() (count of night.resumed events)");
+    expect(report).toContain("- Time down between restarts: [20m]()");
+    const html = await fs.readFile(result.htmlPath, "utf8");
+    expect(html).toContain("<dt>Time down between restarts</dt><dd>20m</dd>");
+  });
+
+  it("leaves a night without restarts exactly as it was", async () => {
+    const runsDir = await seedSingleFileNight(
+      [
+        line(t(0), "night", "night.started", { detail: { patientPath: "workspace/target/request", targetBranch: "master", runId: RUN_ID } }),
+        line(t(10), "night", "job.started", { job: "J01", detail: { title: "Replace tough-cookie 2.x", branch: "lazarus/job-J01" } }),
+        line(t(600), "night", "night.finished", { detail: { reason: "plan_complete", jobsAttempted: 1, jobsMerged: 0, jobsNeedsHuman: 0, jobsSkipped: 0, runStamp: STAMP } }),
+      ].join("\n") + "\n",
+    );
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    expect(result.model.restarts).toBe(0);
+    expect(result.model.restartsDownSeconds).toBeNull();
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    expect(report).not.toContain("Time down between restarts");
+    // The shift section reads exactly as it did before restart gaps existed.
+    const shift = report.slice(report.indexOf("## Shift"), report.indexOf("## Vitals"));
+    expect(shift).toBe(
+      [
+        "## Shift",
+        `- Admitted: ${t(0)}`,
+        `- Discharged: ${t(600)}`,
+        "- Hours on shift: [0.2]()",
+        "- Restarts survived: [0]() (count of night.resumed events)",
+        "- Planner: trace none, path unknown",
+        `- Chart source: ${STAMP}.jsonl`,
+      ].join("\n") + "\n\n",
+    );
+  });
+
+  it("charts a restart that stated no seconds without a time-down line", async () => {
+    const runsDir = await seedSingleFileNight(
+      [
+        line(t(0), "night", "night.started", { detail: { patientPath: "workspace/target/request", targetBranch: "master", runId: RUN_ID } }),
+        line(t(900), "night", "night.resumed", { detail: { runId: RUN_ID, message: "resumed at job 2 of 2, 0 steps skipped", job: 2, totalJobs: 2, stepsSkipped: 0 } }),
+        line(t(1800), "night", "night.finished", { detail: { reason: "plan_complete", jobsAttempted: 1, jobsMerged: 0, jobsNeedsHuman: 0, jobsSkipped: 0, runStamp: STAMP } }),
+      ].join("\n") + "\n",
+    );
+    const result = await writeMorningReport({
+      env: nurseEnv(),
+      runsDir,
+      reportsDir: path.join(tmpDir, "reports"),
+    });
+    expect(result.model.restarts).toBe(1);
+    expect(result.model.restartsDownSeconds).toBeNull();
+    const report = await fs.readFile(result.markdownPath, "utf8");
+    expect(report).toContain("- Restarts survived: [1]() (count of night.resumed events)");
+    expect(report).not.toContain("Time down between restarts");
   });
 });

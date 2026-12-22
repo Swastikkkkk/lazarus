@@ -78,7 +78,29 @@ describe("createReadNightTool", () => {
       skipped: 0,
       hoursOnShift: expect.any(Number),
       restarts: 2,
+      restartsDownSeconds: null,
     });
+  });
+
+  it("carries the restarts and the stated time down in the totals", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(
+        [
+          line("2026-12-22T21:00:00.000Z", "night", "night.started", { detail: { runId: "night-1" } }),
+          line("2026-12-22T21:15:00.000Z", "night", "night.resumed", { detail: { sinceLastEventSeconds: 900 } }),
+          line("2026-12-22T21:20:00.000Z", "night", "night.resumed", { detail: { sinceLastEventSeconds: 300 } }),
+          line("2026-12-22T21:25:00.000Z", "night", "night.finished", { detail: { reason: "plan_complete" } }),
+        ].join("\n"),
+      ),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: nurseEnv(),
+      jsonlPath: "runs/2026-12-22T21-00-00Z.jsonl",
+      runStamp: "2026-12-22T21-00-00Z",
+    });
+    const result = createReadNightTool(model).execute() as unknown as ReadNightPayload;
+    expect(result.totals.restarts).toBe(2);
+    expect(result.totals.restartsDownSeconds).toBe(1200);
   });
 
   it("includes gate conditions for merged jobs", () => {

@@ -9,7 +9,7 @@
 
 import path from "node:path";
 import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry, SkippedNoSafeFixEntry, JobNoSafeFixEntry } from "./chart.js";
-import { noSafeFixJobLabel } from "./chart.js";
+import { formatDurationSeconds, noSafeFixJobLabel } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
@@ -74,6 +74,13 @@ function renderShiftSection(model: MorningModel): string {
   lines.push(
     `- Restarts survived: [${model.restarts}](${linkTarget(model.logProofPath)}) (count of night.resumed events)`,
   );
+  // Only a night whose restarts stated their gaps gets the line: no stated gap,
+  // no line, so reports of nights without restarts stay exactly as they were.
+  if (typeof model.restartsDownSeconds === "number") {
+    lines.push(
+      `- Time down between restarts: [${formatDurationSeconds(model.restartsDownSeconds)}](${linkTarget(model.logProofPath)})`,
+    );
+  }
   lines.push(
     `- Planner: trace ${model.planner.traceId ?? "none"}, path ${model.planner.path ?? "unknown"}`,
   );

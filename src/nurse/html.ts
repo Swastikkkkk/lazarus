@@ -13,7 +13,7 @@
  */
 
 import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry, SkippedNoSafeFixEntry, JobNoSafeFixEntry } from "./chart.js";
-import { noSafeFixJobLabel } from "./chart.js";
+import { formatDurationSeconds, noSafeFixJobLabel } from "./chart.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
@@ -112,8 +112,19 @@ function renderHeader(model: MorningModel): string {
     ["Discharged", discharged],
     ["Hours on shift", hours],
     ["Restarts survived", restarts],
-    ["Planner", `trace ${escapeHtml(model.planner.traceId ?? "none")}, path ${escapeHtml(model.planner.path ?? "unknown")}`],
   ];
+  // Only a night whose restarts stated their gaps gets the line: no stated gap,
+  // no line, so reports of nights without restarts stay exactly as they were.
+  if (typeof model.restartsDownSeconds === "number") {
+    rows.push([
+      "Time down between restarts",
+      linked(formatDurationSeconds(model.restartsDownSeconds), model.logProofPath),
+    ]);
+  }
+  rows.push([
+    "Planner",
+    `trace ${escapeHtml(model.planner.traceId ?? "none")}, path ${escapeHtml(model.planner.path ?? "unknown")}`,
+  ]);
   if (model.logProofPaths !== undefined && model.logProofPaths.length > 1) {
     // A night that ran in several legs: name every one of its log files, in time order.
     rows.push(["Chart source", model.logProofPaths.map(logSourceHtml).join(", ")]);
