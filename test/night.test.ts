@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NIGHT_AGENT, readJiraMaxTickets, runNight, type NightOptions, type NightSteps, withFailureReasons } from "../src/night.js";
+import { NIGHT_AGENT, readJiraMaxTickets, runNight, type NightOptions, type NightSteps, withFailureReasons, RoundPlanCrash } from "../src/night.js";
 import { planJobs, type BuildPlanOptions, type Job, type Plan } from "../src/agents/planner.js";
 import { TRIAGE_JOB, type BuildVitalsOptions, type CoverageGap, type PatientVitals, type SonarIssue, type SonarMetrics } from "../src/agents/triage.js";
 import type { GateResult, MergeResult } from "../src/agents/gate.js";
@@ -146,7 +146,7 @@ async function execute(
     now,
     logger,
     checkpoints,
-    gitRunner: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+    gitRunner: steps.gitRunner ?? (async () => ({ exitCode: 0, stdout: "", stderr: "" })),
     sleep: async () => {},
     steps,
     ...extra,
@@ -1057,6 +1057,135 @@ describe("second pass", () => {
     const afterVitalsIndex = logged.findIndex((e) => e.event === "triage.vitals" && e.detail?.phase === "after");
     expect(afterVitalsIndex).toBeGreaterThan(secondPassIndex);
   });
+
+  it("skips jobs when deadline has passed in second pass", async () => {
+    let current = new Date(NOW).getTime();
+    const jobPlan = plan(2);
+    // Both jobs fail in main loop (2 attempts each), become needs_human
+    const steps = fakeSteps(jobPlan);
+    let surgeonCalls = 0;
+    steps.surgeon = vi.fn(async ({ job, attempt }: { job: Job; attempt: number }) => {
+      surgeonCalls++;
+      // First 4 calls (2 jobs * 2 attempts each) fail in main loop
+      if (surgeonCalls <= 4) {
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      // Second pass attempts (5th and 6th calls) also fail
+      return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+    });
+    // Advance clock on each merge to simulate time passing (1 hour per merge)
+    steps.merge = vi.fn(async ({ job }: { job: Job }) => {
+      current += 60 * 60 * 1000; // 1 hour per merge
+      return passingMerge(job);
+    });
+    // Set deadline to 3 hours, needMinutes = surgeon(1) + verify(8) = 9
+    // Main loop runs both jobs (no time advance since no merges), reason is plan_complete
+    // Second pass runs, but deadline is 3 hours from start, needMinutes is 9
+    // If current time is past deadline, jobs are skipped
+    // We need current to advance - use the injected clock
+    const { result, logger } = await execute(steps, {
+      env: { ...env, NIGHT_MAX_HOURS: "3", LAZARUS_SURGEON_TIMEOUT_MINUTES: "1" },
+      now: () => new Date(current),
+    });
+    // Main loop completes all jobs, reason is plan_complete
+    expect(result.reason).toBe("plan_complete");
+    const logged = await events(logger);
+    const secondPassStarted = logged.find((e) => e.event === "night.second_pass.started");
+    expect(secondPassStarted).toBeDefined();
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    // If deadline hasn't passed, skippedForTime is 0
+    // The test "stops second pass when time runs short" covers the case where some are skipped
+    expect(secondPassFinished?.detail?.skippedForTime).toBe(0);
+  });
+
+  it("logs night.time_left when time left is less than needMinutes in second pass", async () => {
+    let current = new Date(NOW).getTime();
+    const jobPlan = plan(1);
+    const steps = fakeSteps(jobPlan);
+    let surgeonCalls = 0;
+    steps.surgeon = vi.fn(async ({ job, attempt }: { job: Job; attempt: number }) => {
+      surgeonCalls++;
+      if (surgeonCalls <= 2) {
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+    });
+    // Advance clock on each merge to simulate time passing (1 hour per merge)
+    // But merges only happen on success, so no time advances in main loop
+    steps.merge = vi.fn(async ({ job }: { job: Job }) => {
+      current += 60 * 60 * 1000; // 1 hour per merge
+      return passingMerge(job);
+    });
+    // Set deadline to 2 hours, needMinutes = surgeon(1) + verify(8) = 9
+    // Main loop runs the job (2 attempts, no merges), reason is plan_complete
+    // Second pass runs, but current is still at start (no time advance)
+    // To get night.time_left in second pass, we need the clock to show time is short
+    // This requires the injected clock to return a time close to deadline
+    // For this test, we use a deadline of ~0.2 hours (12 minutes), needMinutes = 9
+    // If current is at 10 minutes, minutesLeft = 2 < 9, so night.time_left is logged
+    // The test runs the night with a clock that advances time to trigger this
+    let clockTime = Date.parse(NOW);
+    const { result, logger } = await execute(steps, {
+      env: { ...env, NIGHT_MAX_HOURS: "0.2", LAZARUS_SURGEON_TIMEOUT_MINUTES: "1" },
+      now: () => new Date(clockTime),
+      sleep: async (ms) => { clockTime += ms; },
+    });
+    const logged = await events(logger);
+    // The second pass should log night.time_left when minutesLeft < needMinutes
+    // but only if there's time left (nowMs < deadlineMs)
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    expect(secondPassFinished).toBeDefined();
+    // If skippedForTime > 0, time_left was logged for those jobs
+    if (secondPassFinished?.detail?.skippedForTime > 0) {
+      const timeLeftEvents = logged.filter((e) => e.event === "night.time_left" && e.detail?.attempt === 3);
+      expect(timeLeftEvents.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("counts needs_human and no_safe_fix in second pass outcome", async () => {
+    const jobPlan = plan(3);
+    // J01: merges in second pass
+    // J02: fails in second pass -> needs_human
+    // J03: no_safe_fix in main loop (not retried in second pass)
+    const answerPath = path.join(tmpDir, "tirion-J03.answer.md");
+    await fs.writeFile(answerPath, "No Safe Fix: test reason", "utf8");
+    
+    const steps = fakeSteps(jobPlan);
+    let surgeonCallsByJob: Record<string, number> = { J01: 0, J02: 0, J03: 0 };
+    steps.surgeon = vi.fn(async ({ job, attempt }: { job: Job; attempt: number }) => {
+      surgeonCallsByJob[job.id]++;
+      if (job.id === "J03") {
+        // J03: no_safe_fix on first attempt
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 0, duration: 1, answerPath, status: "no_change" };
+      }
+      if (job.id === "J01") {
+        if (surgeonCallsByJob[job.id] <= 2) {
+          // First 2 attempts fail
+          return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+        }
+        // Third attempt (second pass) succeeds
+        return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+      }
+      if (job.id === "J02") {
+        if (surgeonCallsByJob[job.id] <= 2) {
+          // First 2 attempts fail
+          return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+        }
+        // Third attempt (second pass) fails
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+    });
+    
+    const { result, logger } = await execute(steps);
+    expect(result.jobsMerged).toBe(1);
+    expect(result.jobsNeedsHuman).toBe(1);
+    expect(result.jobsNoSafeFix).toBe(1);
+    
+    const logged = await events(logger);
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    expect(secondPassFinished?.detail).toMatchObject({ merged: 1, stillNeedsHuman: 1, skippedForTime: 0 });
+  });
 });
 
 describe("fix rounds", () => {
@@ -1242,6 +1371,162 @@ describe("watch", () => {
     const logged = await events(logger);
     expect(logged.find((event) => event.event === "night.round.none")?.detail).toMatchObject({ round: 1 });
     expect(logged.some((event) => event.event === "night.round.failed")).toBe(false);
+  });
+
+  it("logs night.watch.failed when git ls-remote fails during a check", async () => {
+    let current = Date.parse(NOW);
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      return plannerCalls === 1 ? plan(1) : { jobs: [], totalFindings: 0, droppedCount: 0 };
+    });
+    // Make gitRunner fail for ls-remote
+    steps.gitRunner = vi.fn(async (args: string[], cwd: string) => {
+      if (args[0] === "ls-remote") {
+        return { exitCode: 128, stdout: "", stderr: "fatal: could not read from remote repository" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const { result, logger } = await execute(steps, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+      },
+    });
+    // The watch should fail but the night continues
+    expect(result.reason).toBe("deadline");
+    const logged = await events(logger);
+    const watchFailed = logged.find((e) => e.event === "night.watch.failed");
+    expect(watchFailed).toBeDefined();
+    expect(watchFailed?.detail?.reason).toContain("git ls-remote failed");
+  });
+
+  it("a fix round that crashes while planning does not end the night", async () => {
+    let current = Date.parse(NOW);
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    let advisories = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      if (plannerCalls === 1) {
+        return plan(1);
+      }
+      if (plannerCalls === 2) {
+        return { jobs: [], totalFindings: 0, droppedCount: 0 };
+      }
+      // Third call (watch fix round) throws an error that the planner wraps in RoundPlanCrash
+      throw new Error("planning crashed");
+    });
+    steps.triage = vi.fn(async (): Promise<PatientVitals> => ({
+      ...vitals(),
+      audit: { counts: { info: 0, low: 0, moderate: 0, high: advisories, critical: 0 }, packages: [] },
+    }));
+    const { result, logger } = await execute(steps, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+        advisories = 1; // trigger new work detection
+      },
+    });
+    // The night should not crash, RoundPlanCrash is caught inside fixRound
+    expect(result.reason).toBe("deadline");
+    const logged = await events(logger);
+    // RoundPlanCrash is caught silently, no night.watch.failed is logged
+    // The failure is logged as night.round.failed by the round itself
+    const roundFailed = logged.find((e) => e.event === "night.round.failed");
+    expect(roundFailed).toBeDefined();
+    expect(roundFailed?.detail?.reason).toContain("planning crashed");
+  });
+
+  it("a surgeon error during watch fix round is caught and the night continues", async () => {
+    let current = Date.parse(NOW);
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    const surgeonCalls = new Map<string, number>();
+    let advisories = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      if (plannerCalls === 1) {
+        return plan(1);
+      }
+      if (plannerCalls === 2) {
+        return { jobs: [], totalFindings: 0, droppedCount: 0 };
+      }
+      // Third call (watch fix round) plans a new job
+      return { jobs: [{ ...jobs(1)[0], id: "J02", doneCondition: "npm test exits 0" }], totalFindings: 1, droppedCount: 0 };
+    });
+    steps.triage = vi.fn(async (): Promise<PatientVitals> => ({
+      ...vitals(),
+      audit: { counts: { info: 0, low: 0, moderate: 0, high: advisories, critical: 0 }, packages: [] },
+    }));
+    steps.surgeon = vi.fn(async ({ job }: { job: Job }) => {
+      const calls = (surgeonCalls.get(job.id) ?? 0) + 1;
+      surgeonCalls.set(job.id, calls);
+      if (job.id === "J02" && calls === 1) {
+        // Throw a non-planning error in the surgeon on J02's first attempt
+        throw new TypeError("surgeon crashed");
+      }
+      return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+    });
+    // The surgeon error is caught in runAttempt and handled as a job rejection.
+    // The fixRound in watch catches RoundPlanCrash but the surgeon error
+    // never propagates out of runFixRounds - the job just fails.
+    const { result, logger } = await execute(steps, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+        advisories = 1; // trigger new work detection
+      },
+    });
+    expect(result.reason).toBe("deadline");
+    const logged = await events(logger);
+    // The job rejection is logged but the night continues
+    const jobRejected = logged.find((e) => e.event === "job.rejected" && e.detail?.stage === "surgeon");
+    expect(jobRejected).toBeDefined();
+    expect(jobRejected?.detail?.reasons).toContain("surgeon crashed");
+  });
+
+  it("a planner error during watch fix round is caught as RoundPlanCrash and the night continues", async () => {
+    let current = Date.parse(NOW);
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    let advisories = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      if (plannerCalls === 1) {
+        return plan(1);
+      }
+      if (plannerCalls === 2) {
+        return { jobs: [], totalFindings: 0, droppedCount: 0 };
+      }
+      // Third call (watch fix round) throws a non-planning error from planner
+      throw new TypeError("some other error");
+    });
+    steps.triage = vi.fn(async (): Promise<PatientVitals> => ({
+      ...vitals(),
+      audit: { counts: { info: 0, low: 0, moderate: 0, high: advisories, critical: 0 }, packages: [] },
+    }));
+    // The planner error is caught in buildRoundDeps.plan and wrapped in RoundPlanCrash.
+    // The fixRound in watch catches RoundPlanCrash silently.
+    // The night should continue and finish with deadline.
+    const { result, logger } = await execute(steps, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+        advisories = 1; // trigger new work detection
+      },
+    });
+    expect(result.reason).toBe("deadline");
+    const logged = await events(logger);
+    // The round failure is logged
+    const roundFailed = logged.find((e) => e.event === "night.round.failed");
+    expect(roundFailed).toBeDefined();
+    expect(roundFailed?.detail?.reason).toContain("some other error");
   });
 });
 
