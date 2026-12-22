@@ -254,6 +254,7 @@ describe("createJiraSync", () => {
         "- Tirion writes the fix",
         "- SonarQube checks it at the quality gate",
         "- A person steps in only if the crew gets stuck",
+        "",
         `Night: ${NIGHT}`,
       ].join("\n"),
     );
@@ -520,6 +521,7 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
         "- Tirion writes the fix",
         "- SonarQube checks it at the quality gate",
         "- A person steps in only if the crew gets stuck",
+        "",
         `Night: ${NIGHT}`,
         "",
         `${JIRA_BASE}/browse/LAZ-1`,

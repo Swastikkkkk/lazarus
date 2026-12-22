@@ -164,6 +164,17 @@ describe("ticketSummary", () => {
     );
   });
 
+  it("names a security job the plan never named after the package its title pins", () => {
+    expect(
+      ticketSummary({
+        id: "J02",
+        title:
+          "Add an npm overrides entry in package.json that pins uuid to the lowest version that clears the advisories, then install",
+        concern: "",
+      }),
+    ).toBe("Close the uuid security advisory (J02)");
+  });
+
   it("names a job the plan never named by the concern its words imply", () => {
     expect(ticketSummary({ id: "J03", title: "Update tape to the latest version", concern: "" })).toBe(
       "Upgrade tape safely (J03)",
@@ -183,6 +194,11 @@ describe("guessConcern", () => {
 
   it("guesses deps from a done condition about npm outdated", () => {
     expect(guessConcern("Patch the dependency tree", "npm outdated exits 0")).toBe("deps");
+  });
+
+  it("guesses security from the plural advisories too", () => {
+    expect(guessConcern("Clear the npm advisories")).toBe("security");
+    expect(guessConcern("Pin the package", "the advisories are cleared")).toBe("security");
   });
 
   it("guesses security from either side mentioning audit, advisory, CVE or vulnerab", () => {
@@ -231,6 +247,7 @@ describe("ticketDescription", () => {
         "- Tirion writes the fix",
         "- SonarQube checks it at the quality gate",
         "- A person steps in only if the crew gets stuck",
+        "",
         `Night: ${NIGHT}`,
       ].join("\n"),
     );
@@ -245,6 +262,7 @@ describe("ticketDescription", () => {
         "- Tirion writes the fix",
         "- SonarQube checks it at the quality gate",
         "- A person steps in only if the crew gets stuck",
+        "",
         `Night: ${NIGHT}`,
       ].join("\n"),
     );

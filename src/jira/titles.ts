@@ -79,6 +79,7 @@ export function guessConcern(title: string, doneCondition = ""): Concern {
   if (
     text.includes("npm audit") ||
     text.includes("advisory") ||
+    text.includes("advisories") ||
     text.includes("cve") ||
     text.includes("vulnerab")
   ) {
@@ -165,6 +166,7 @@ export function ticketDescription(job: TicketJob, nightId: string): string {
   lines.push("- Tirion writes the fix");
   lines.push("- SonarQube checks it at the quality gate");
   lines.push("- A person steps in only if the crew gets stuck");
+  lines.push("");
   lines.push(`Night: ${nightId}`);
   return lines.join("\n");
 }
