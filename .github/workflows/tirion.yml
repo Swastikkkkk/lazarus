@@ -154,7 +154,7 @@ jobs:
               --build-provider-profile "$PROFILE" --build-base-model "$MODEL" \
               --mode build --access auto --allow-network \
               --prompt-permission-mode allow-and-record \
-              --timeout 1800 --format jsonl \
+              --timeout 3000 --format jsonl \
               -o "tirion/logs/$NAME.answer.md" > "/tmp/$NAME.jsonl" 2> "/tmp/$NAME.stderr"
             code=$?
             # Tirion's own timeout (143) on a free endpoint that throttles: resume the same session
