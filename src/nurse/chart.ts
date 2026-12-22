@@ -35,6 +35,8 @@ export type { JobNoSafeFixEntry } from "./events.js";
 export interface TreatmentEntry {
   jobId: string;
   title: string;
+  /** The partial text of a job only partly fixed: its job.partial note up to the first list of names. Absent when the job was fully fixed. */
+  partial?: string;
   /** The message the merge wrote for this commit. */
   commitMessage: string;
   commitSha: string | null;
@@ -156,6 +158,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
 
   const titles = titlesByJob(ordered);
   const merges = mergedJobs(ordered, input.checkpointRecords);
+  const partials = partialTextByJob(ordered);
   const gateUrls = gateLinks(ordered, projectKey, input.sonarBaseUrl);
   const traces = traceIdsByJob(ordered);
   const sessions = input.sessionIds;
@@ -167,6 +170,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     return {
       jobId: merge.jobId,
       title,
+      partial: partials.get(merge.jobId),
       commitMessage: commitMessageFor(merge.jobId, title),
       commitSha: merge.commitSha,
       commitLink: merge.commitSha === null ? null : commitUrl(input.env.TARGET_REPO_URL ?? "", merge.commitSha),
@@ -284,6 +288,32 @@ export function mergedJobs(
 
 function commitMessageFor(jobId: string, title: string): string {
   return title === "" ? `merge job ${jobId}` : `merge job ${jobId}: ${title} (gate passed)`;
+}
+
+/**
+ * Per job, the partial text of its last job.partial event: the note up to the
+ * first list of names, "fixed 8 of 10 target tests; 2 still fail". A job
+ * without a job.partial event has no entry, so fully fixed jobs stay clean.
+ */
+export function partialTextByJob(ordered: readonly NightEvent[]): Map<string, string> {
+  const byJob = new Map<string, string>();
+  for (const event of ordered) {
+    if (event.event !== "job.partial" || event.job === undefined) {
+      continue;
+    }
+    const note = detailString(event, "note");
+    if (note === undefined) {
+      continue;
+    }
+    byJob.set(event.job, noteHead(note));
+  }
+  return byJob;
+}
+
+/** Cuts a job.partial note at the first list of names: everything before the ": " that opens them. */
+function noteHead(note: string): string {
+  const cut = note.indexOf(": ");
+  return cut === -1 ? note : note.slice(0, cut);
 }
 
 interface GateLink {

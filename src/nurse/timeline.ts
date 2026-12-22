@@ -109,6 +109,10 @@ export function describeEvent(event: NightEvent): string {
       const pushed = detailBoolean(event, "pushed") === true;
       return `merged${sha === undefined ? "" : ` as ${shortSha(sha)}`}${pushed ? " and pushed" : ""}`;
     }
+    case "job.partial": {
+      const note = detailString(event, "note");
+      return note === undefined ? "partly fixed" : `partly fixed: ${note}`;
+    }
     default:
       return compactDetail(event.detail);
   }

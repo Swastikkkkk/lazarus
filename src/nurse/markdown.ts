@@ -131,7 +131,8 @@ function renderTreatmentSection(treatments: readonly TreatmentEntry[]): string {
   }
   for (const treatment of treatments) {
     const title = treatment.title === "" ? treatment.jobId : `${treatment.jobId} ${treatment.title}`;
-    const parts = [`- ${escapeMarkdown(title)}:`];
+    const titled = treatment.partial === undefined ? title : `${title} (${treatment.partial})`;
+    const parts = [`- ${escapeMarkdown(titled)}:`];
     parts.push(
       treatment.commitSha === null
         ? "no commit recorded"

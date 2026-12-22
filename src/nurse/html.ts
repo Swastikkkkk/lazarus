@@ -195,6 +195,7 @@ function arrowHtml(arrow: VitalsRow["arrow"]): string {
 function renderTreatments(treatments: readonly TreatmentEntry[]): string {
   const items = treatments.map((treatment) => {
     const title = treatment.title === "" ? treatment.jobId : `${treatment.jobId} ${treatment.title}`;
+    const titled = treatment.partial === undefined ? title : `${title} (${treatment.partial})`;
     const commit =
       treatment.commitSha === null
         ? "no commit recorded"
@@ -215,7 +216,7 @@ function renderTreatments(treatments: readonly TreatmentEntry[]): string {
     const conditionsHtml = treatment.gateConditions.length > 0
       ? renderConditionsTableHtml(treatment.gateConditions)
       : "";
-    return `<li><span class="treatment-title">${escapeHtml(title)}</span> &mdash; ${commit} &middot; ${session} &middot; ${gate} &middot; ${traces}${conditionsHtml}</li>`;
+    return `<li><span class="treatment-title">${escapeHtml(titled)}</span> &mdash; ${commit} &middot; ${session} &middot; ${gate} &middot; ${traces}${conditionsHtml}</li>`;
   });
   const list =
     items.length === 0 ? "<li>No jobs merged tonight.</li>" : `<ul>${items.join("\n")}</ul>`;
