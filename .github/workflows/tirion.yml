@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 300
     env:
       TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
-      MODELS: "nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash qwen/qwen4-35b-a3b moonshotai/kimi-k3.1-pro minimaxai/minimax-m3.1-flash"
+      MODELS: "qwen/qwen4-35b-a3b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b"
       # Groq models in order of preference; when none of these is offered, any gpt-oss, kimi, qwen or llama model is tried.
       GROQ_MODELS: "moonshotai/kimi-k2-instruct-0905 openai/gpt-oss-120b qwen/qwen3-32b llama-3.3-70b-versatile"
     steps:
@@ -114,8 +114,11 @@ jobs:
                 if [ "$code" = "200" ]; then pairs="$pairs $prof|$m"; fi
               done
             done
-            [ -n "$pairs" ] && break
-            echo "round $round: no model answered"; [ "$round" -lt 6 ] && sleep 240
+            # Qwen is the free model that finishes Tirion runs; Nemotron mostly loops on one tool call.
+            # When Qwen is only throttled, wait for it a few rounds before settling for the others.
+            case "$pairs" in *qwen/qwen4*) break ;; esac
+            if [ -n "$pairs" ] && [ "$round" -ge 4 ]; then break; fi
+            echo "round $round: Qwen did not answer"; if [ "$round" -lt 6 ]; then sleep 240; fi
           done
           if [ -n "$pairs" ]; then echo "models=$pairs" >> "$GITHUB_OUTPUT"; echo "using:$pairs"; exit 0; fi
           echo "no model answered"; exit 1
