@@ -194,7 +194,7 @@ jobs:
           GROQ_MODELS: "openai/gpt-oss-120b moonshotai/kimi-k2-instruct-0905 qwen/qwen3-32b"
           PREFER: ${{ inputs.nvidia_key || '1' }}
           SURGEON_FIRST: ${{ inputs.surgeon_first || 'nvidia' }}
-          CANDIDATES: "qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro"
+          CANDIDATES: "qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro stepfun-ai/step-5-preview nvidia/nemotron-3.5-lightning-30b-a3b"
         run: |
           # Use the preferred NVIDIA key; if no model answers on it (throttled), use the other key.
           if [ "$PREFER" = "2" ]; then keys="2 1"; else keys="1 2"; fi
