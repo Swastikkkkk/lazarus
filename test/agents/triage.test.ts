@@ -10,6 +10,7 @@ import {
   parseAudit,
   parseFailedTestNames,
   parseFailedTestGroups,
+  parseLcovGaps,
   parseOutdated,
   parseTestOutput,
   parseVersionRange,
@@ -2738,5 +2739,191 @@ describe("parseFailedTestGroups", () => {
   it("returns no groups for empty output and for output without failures", () => {
     expect(parseFailedTestGroups("", REPO)).toEqual([]);
     expect(parseFailedTestGroups("TAP version 13\nok 1 passes\n1..1\n", REPO)).toEqual([]);
+  });
+});
+
+// -- parseLcovGaps ---------------------------------------------------------
+
+describe("parseLcovGaps", () => {
+  let repo: string;
+  beforeEach(() => {
+    repo = path.join(tmpDir, "patient-lcov");
+  });
+
+  it("collects the zero-count DA lines of each file, sorted by file", () => {
+    const report = [
+      "SF:lib/request.js",
+      "DA:10,3",
+      "DA:74,0",
+      "DA:101,0",
+      "DA:205,1",
+      "LF:4",
+      "LH:2",
+      "end_of_record",
+      "SF:lib/auth.js",
+      "DA:23,0",
+      "DA:24,0",
+      "LF:2",
+      "LH:0",
+      "end_of_record",
+    ].join("\n");
+    expect(parseLcovGaps(report, repo)).toEqual([
+      { file: "lib/auth.js", lines: [23, 24], total: 2 },
+      { file: "lib/request.js", lines: [74, 101], total: 4 },
+    ]);
+  });
+
+  it("sorts the uncovered lines ascending even when the report lists them out of order", () => {
+    const report = "SF:a.js\nDA:30,0\nDA:5,0\nDA:12,0\nend_of_record\n";
+    expect(parseLcovGaps(report, repo)).toEqual([{ file: "a.js", lines: [5, 12, 30], total: 3 }]);
+  });
+
+  it("skips files with no uncovered line", () => {
+    const report = "SF:clean.js\nDA:1,2\nDA:2,7\nend_of_record\n";
+    expect(parseLcovGaps(report, repo)).toEqual([]);
+  });
+
+  it("skips files outside the repo, node_modules and test files", () => {
+    const report = [
+      "SF:/elsewhere/out.js",
+      "DA:1,0",
+      "end_of_record",
+      "SF:../outside.js",
+      "DA:2,0",
+      "end_of_record",
+      "SF:node_modules/dep/lib.js",
+      "DA:3,0",
+      "end_of_record",
+      "SF:lib/node_modules/nested.js",
+      "DA:4,0",
+      "end_of_record",
+      "SF:test/test-lib.js",
+      "DA:5,0",
+      "end_of_record",
+      "SF:tests/test-auth.js",
+      "DA:6,0",
+      "end_of_record",
+      "SF:lib/request.test.js",
+      "DA:7,0",
+      "end_of_record",
+      "SF:lib/oauth.spec.js",
+      "DA:8,0",
+      "end_of_record",
+      "SF:lib/ok.js",
+      "DA:9,0",
+      "end_of_record",
+    ].join("\n");
+    expect(parseLcovGaps(report, repo)).toEqual([{ file: "lib/ok.js", lines: [9], total: 1 }]);
+  });
+
+  it("makes an absolute SF path inside the repo relative to it", () => {
+    const report = `SF:${repo}/lib/ok.js\nDA:9,0\nend_of_record\n`;
+    expect(parseLcovGaps(report, repo)).toEqual([{ file: "lib/ok.js", lines: [9], total: 1 }]);
+  });
+
+  it("merges two records for one file: the uncovered lines union, the totals add", () => {
+    const report = [
+      "SF:lib/ok.js",
+      "DA:9,0",
+      "DA:10,1",
+      "end_of_record",
+      "SF:lib/ok.js",
+      "DA:9,0",
+      "DA:20,0",
+      "end_of_record",
+    ].join("\n");
+    expect(parseLcovGaps(report, repo)).toEqual([{ file: "lib/ok.js", lines: [9, 20], total: 4 }]);
+  });
+
+  it("skips DA lines before any SF, malformed DA lines and an empty SF, and closes the last record at the end", () => {
+    const report = [
+      "DA:1,0",
+      "end_of_record",
+      "SF:",
+      "DA:2,0",
+      "end_of_record",
+      "SF:lib/ok.js",
+      "DA:not a line",
+      "DA:3,x",
+      "DA:4,0",
+    ].join("\n");
+    // No end_of_record for the last record: it closes at the end of the report.
+    expect(parseLcovGaps(report, repo)).toEqual([{ file: "lib/ok.js", lines: [4], total: 1 }]);
+  });
+
+  it("returns no gaps for an empty or gap-free report", () => {
+    expect(parseLcovGaps("", repo)).toEqual([]);
+    expect(parseLcovGaps("TN:\nSF:lib/ok.js\nend_of_record\n", repo)).toEqual([]);
+  });
+});
+
+// -- buildVitals coverage gaps ----------------------------------------------
+
+describe("buildVitals coverage gaps", () => {
+  /** A runner that writes the lcov report when it runs the patient's tests. */
+  function runnerWritingReport(report: string, repoPath: string): CommandRunner {
+    return async (file, args) => {
+      const key = [file, ...args].join(" ");
+      const outcome = PLAIN_RESPONSES[key];
+      if (outcome === undefined) {
+        throw new Error(`unexpected command: ${key}`);
+      }
+      if (key === "npm test -- --coverage") {
+        await fs.mkdir(path.join(repoPath, "coverage"), { recursive: true });
+        await fs.writeFile(path.join(repoPath, "coverage", "lcov.info"), report, "utf8");
+      }
+      return outcome;
+    };
+  }
+
+  it("reads the gaps of the lcov report the test run left behind", async () => {
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    const runner = runnerWritingReport("SF:lib/request.js\nDA:74,0\nDA:75,3\nend_of_record\n", repoPath);
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+
+    expect(vitals.tests.coverageGaps).toEqual([{ file: "lib/request.js", lines: [74], total: 2 }]);
+  });
+
+  it("deletes a stale lcov.info before the test run, so stale gaps never reach the vitals", async () => {
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    await fs.mkdir(path.join(repoPath, "coverage"), { recursive: true });
+    await fs.writeFile(
+      path.join(repoPath, "coverage", "lcov.info"),
+      "SF:lib/gone.js\nDA:1,0\nend_of_record\n",
+      "utf8",
+    );
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner: fakeRunner(PLAIN_RESPONSES),
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+
+    // The runner writes no report: the stale one was deleted before the run,
+    // and nothing was read after it.
+    expect(vitals.tests.coverageGaps).toBeUndefined();
+    await expect(fs.stat(path.join(repoPath, "coverage", "lcov.info"))).rejects.toThrow();
+  });
+
+  it("leaves the tests result without coverageGaps when the report cannot be read", async () => {
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    // A directory where the lcov file should be: neither removable nor readable.
+    await fs.mkdir(path.join(repoPath, "coverage", "lcov.info"), { recursive: true });
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner: fakeRunner(PLAIN_RESPONSES),
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+
+    expect(vitals.tests.coverageGaps).toBeUndefined();
   });
 });

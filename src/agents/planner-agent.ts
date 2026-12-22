@@ -158,9 +158,16 @@ export function createPlannerAgent(input: PlannerAgentInput) {
   });
 }
 
+/**
+ * How many candidate jobs the Planner agent's prompt lists. The rest keep the
+ * deterministic rule order after the model's jobs; the model never sees them.
+ */
+export const MAX_PROMPT_CANDIDATES = 20;
+
 /** The user turn: the candidate jobs derived from the vitals, to be ordered. */
 function plannerUserPrompt(candidates: Plan): string {
-  const list = candidates.jobs.map((job) => ({ id: job.id, kind: job.concern, title: job.title }));
+  const shown = candidates.jobs.slice(0, MAX_PROMPT_CANDIDATES);
+  const list = shown.map((job) => ({ id: job.id, kind: job.concern, title: job.title }));
   return [
     "Call read_vitals for the patient's vitals and the SonarQube issues Triage collected,",
     "then order these candidate jobs for tonight. Return only the JSON array:",
@@ -320,10 +327,18 @@ function selectModelJobs(
     kept.push({ job: candidate, priority, index });
   }
   const jobs = kept
-    .sort((a, b) => a.priority - b.priority || a.index - b.index)
+    .sort((a, b) => coverageRank(a.job) - coverageRank(b.job) || a.priority - b.priority || a.index - b.index)
     .slice(0, PLAN_JOB_CAP)
     .map((item) => item.job);
   return { jobs, dropped, filledFromPosition };
+}
+
+/**
+ * The coverage rank in the model's ordering: 0 for every other concern, 1 for
+ * coverage, so coverage jobs sort last whatever priority the model gives them.
+ */
+function coverageRank(job: Job): number {
+  return job.concern === "coverage" ? 1 : 0;
 }
 
 /** Where the planner reads lessons from: the explicit dir, LAZARUS_STATE_DIR, or runs/state. */
@@ -474,11 +489,24 @@ async function orderJobs(
     return fallback(`no job survived validation (${dropped.length} dropped)`, dropped, traceId);
   }
 
+  // The model only saw the first MAX_PROMPT_CANDIDATES candidates: the rest
+  // keep the rule order after the model's jobs. Coverage jobs run last of all,
+  // whatever priority the model gave them.
+  const orderedIds = new Set(jobs.map((job) => job.id));
+  const shownIds = new Set(candidates.jobs.slice(0, MAX_PROMPT_CANDIDATES).map((job) => job.id));
+  const rest = candidates.jobs.filter((job) => !orderedIds.has(job.id) && !shownIds.has(job.id));
+  const ordered = [
+    ...jobs.filter((job) => coverageRank(job) === 0),
+    ...rest.filter((job) => coverageRank(job) === 0),
+    ...jobs.filter((job) => coverageRank(job) === 1),
+    ...rest.filter((job) => coverageRank(job) === 1),
+  ].slice(0, PLAN_JOB_CAP);
+
   return {
     plan: {
-      jobs,
+      jobs: ordered,
       totalFindings: candidates.totalFindings,
-      droppedCount: Math.max(0, candidates.totalFindings - jobs.length),
+      droppedCount: Math.max(0, candidates.totalFindings - ordered.length),
       noSafeFix: candidates.noSafeFix,
       skippedNoSafeFix: candidates.skippedNoSafeFix,
     },

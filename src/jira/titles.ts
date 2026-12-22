@@ -62,13 +62,15 @@ function genericTitle(concern: string): string {
       return "Fix a flagged bug";
     case "smells":
       return "Tidy up flagged code";
+    case "coverage":
+      return "Add tests for untested lines";
     default:
       return "Fix a flagged issue";
   }
 }
 
 /** A concern a job can carry, or "" when its own words imply none. */
-export type Concern = "deps" | "security" | "tests" | "build" | "bugs" | "smells" | "";
+export type Concern = "deps" | "security" | "tests" | "build" | "bugs" | "smells" | "coverage" | "";
 
 /**
  * The concern a job's own words imply, for the nights whose log carries no
@@ -88,6 +90,7 @@ export function guessConcern(title: string, doneCondition = ""): Concern {
     return "security";
   }
   if (text.includes("failing test") || text.includes("test suite")) return "tests";
+  if (text.includes("untested line")) return "coverage";
   if (text.includes("build") || text.includes("compile")) return "build";
   if (text.includes("bug")) return "bugs";
   if (
@@ -135,6 +138,10 @@ function titleForConcern(job: TicketJob): string {
     case "smells": {
       const file = namedFile(job.title);
       return file === "" ? "Tidy up flagged code" : `Tidy up code in ${file}`;
+    }
+    case "coverage": {
+      const file = namedFile(job.title);
+      return file === "" ? "Add tests for untested lines" : `Add tests for ${file}`;
     }
     default:
       return "Fix a flagged issue";

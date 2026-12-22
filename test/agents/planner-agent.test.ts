@@ -395,6 +395,75 @@ describe("planJobsWithAgent", () => {
     expect(result.reason).toBe("no model runner provided");
     expect(result.plan).toEqual(planJobs(SICK));
   });
+
+  it("gives the model at most the first twenty candidate jobs and keeps the rest in rule order after them", async () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      outdated: { count: 25, names: Array.from({ length: 25 }, (_, index) => `dep-${String(index).padStart(2, "0")}`) },
+      tests: {
+        ...HEALTHY.tests,
+        coverageGaps: [{ file: "big.js", lines: Array.from({ length: 13 }, (_, index) => index + 1), total: 100 }],
+      },
+    };
+    const candidates = planJobs(vitals);
+    // 25 deps jobs, then 2 coverage chunks: 27 candidates, more than the prompt shows.
+    expect(candidates.jobs).toHaveLength(27);
+
+    let prompt = "";
+    const runner: OmegaAgentRunner = async (_agent, input) => {
+      prompt = input;
+      return {
+        content: JSON.stringify(
+          candidates.jobs
+            .slice(0, 20)
+            .map((job, index) => ({ id: job.id, kind: job.concern, title: job.title, priority: 20 - index })),
+        ),
+      };
+    };
+    const result = await planJobsWithAgent({ vitals }, { runAgent: runner });
+
+    expect(result.path).toBe("agent");
+    expect(prompt).toContain(candidates.jobs[0].title);
+    expect(prompt).toContain(candidates.jobs[19].title);
+    expect(prompt).not.toContain(candidates.jobs[20].title);
+    expect(prompt).not.toContain(candidates.jobs[26].title);
+    // The model's order runs first (it asked for the shown jobs reversed),
+    // the candidates past the prompt keep the rule order after them.
+    expect(result.plan.jobs.map((job) => job.id)).toEqual([
+      ...candidates.jobs.slice(0, 20).reverse().map((job) => job.id),
+      ...candidates.jobs.slice(20).map((job) => job.id),
+    ]);
+  });
+
+  it("runs coverage jobs last whatever priority the model gives them", async () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      outdated: { count: 3, names: ["uuid", "form-data", "tough-cookie"] },
+      tests: {
+        ...HEALTHY.tests,
+        coverageGaps: [
+          { file: "lib/auth.js", lines: [23], total: 120 },
+          { file: "request.js", lines: [74, 101], total: 310 },
+        ],
+      },
+    };
+    const candidates = planJobs(vitals);
+    expect(candidates.jobs.map((job) => job.concern)).toEqual(["deps", "deps", "deps", "coverage", "coverage"]);
+
+    const ordering = JSON.stringify([
+      { id: "J04", kind: "coverage", title: candidates.jobs[3].title, priority: 1 },
+      { id: "J05", kind: "coverage", title: candidates.jobs[4].title, priority: 2 },
+      { id: "J01", kind: "deps", title: candidates.jobs[0].title, priority: 3 },
+      { id: "J02", kind: "deps", title: candidates.jobs[1].title, priority: 4 },
+      { id: "J03", kind: "deps", title: candidates.jobs[2].title, priority: 5 },
+    ]);
+    const result = await planJobsWithAgent({ vitals }, { runAgent: fakeRunner(ordering) });
+
+    expect(result.path).toBe("agent");
+    // The model put both coverage jobs first; the plan still runs them last.
+    expect(result.plan.jobs.map((job) => job.id)).toEqual(["J01", "J02", "J03", "J04", "J05"]);
+    expect(result.plan.jobs.map((job) => job.concern)).toEqual(["deps", "deps", "deps", "coverage", "coverage"]);
+  });
 });
 
 // -- the planner mode -----------------------------------------------------------

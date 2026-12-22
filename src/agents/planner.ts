@@ -1,7 +1,7 @@
 import type { OmegaAgent, RunOutput } from "@future-agi/omega-sdk";
 import type { CheckpointStore } from "../state/checkpoint-store.js";
 import type { JsonlLogger } from "../log/jsonl-logger.js";
-import type { PatientVitals, VitalsTestResult, AuditDetail, AuditChainEntry, SonarIssue, FailedTestGroup } from "./triage.js";
+import type { PatientVitals, VitalsTestResult, AuditDetail, AuditChainEntry, SonarIssue, FailedTestGroup, CoverageGap } from "./triage.js";
 
 /**
  * The Planner turns a vitals record from Triage into an ordered list of fix
@@ -22,10 +22,14 @@ import type { PatientVitals, VitalsTestResult, AuditDetail, AuditChainEntry, Son
  */
 
 /** The concern a job treats. One job carries exactly one. */
-export type Concern = "build" | "tests" | "security" | "deps" | "smells" | "bugs";
+export type Concern = "build" | "tests" | "security" | "deps" | "smells" | "bugs" | "coverage";
 
-/** The fixed treatment order, safest concern first. */
-export const CONCERN_ORDER: readonly Concern[] = ["build", "tests", "security", "deps", "smells", "bugs"];
+/**
+ * The fixed treatment order, safest concern first. The `coverage` concern is
+ * last: the crew plans tests for lines no test runs only once everything
+ * else is on its way, so coverage jobs never precede a repair job.
+ */
+export const CONCERN_ORDER: readonly Concern[] = ["build", "tests", "security", "deps", "smells", "bugs", "coverage"];
 
 /** The plan never carries more jobs than this; the rest are counted, not lost silently. */
 export const PLAN_JOB_CAP = 60;
@@ -53,6 +57,8 @@ export interface Job {
   targetTests?: string[];
   /** For per-file test jobs: the test file this job should fix. */
   testFile?: string;
+  /** For coverage jobs: the untested lines this job should cover. */
+  coverageTarget?: { file: string; lines: number[] };
 }
 
 /** One open issue on the patient's tracker, when the caller has any. */
@@ -628,6 +634,10 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
     });
   }
 
+  // coverage — tests for the lines no test runs, last of all concerns: the
+  // crew reaches them only when every other job is already planned.
+  seeds.push(...coverageSeeds(vitals.tests.coverageGaps ?? []));
+
   const keep = planConcernFilter();
   const selected = keep === undefined ? seeds : seeds.filter((seed) => keep.has(seed.concern));
   const jobs = selected.slice(0, PLAN_JOB_CAP).map((seed, index) => toJob(seed, index));
@@ -656,6 +666,72 @@ interface JobSeed {
   targetTests?: string[];
   /** For per-file test jobs: the test file this job should fix. */
   testFile?: string;
+  /** For coverage jobs: the untested lines this job should cover. */
+  coverageTarget?: { file: string; lines: number[] };
+}
+
+/** How many uncovered lines one coverage job carries. */
+const COVERAGE_CHUNK_SIZE = 12;
+
+/**
+ * One job per chunk of at most COVERAGE_CHUNK_SIZE uncovered lines of a file,
+ * chunks in line order, files with the fewest uncovered lines first (ties by
+ * file name). The re-sort keeps the job order independent of the report's.
+ */
+function coverageSeeds(gaps: readonly CoverageGap[]): JobSeed[] {
+  const seeds: JobSeed[] = [];
+  const ordered = [...gaps].sort(
+    (a, b) => a.lines.length - b.lines.length || compareStrings(a.file, b.file),
+  );
+  for (const gap of ordered) {
+    for (let start = 0; start < gap.lines.length; start += COVERAGE_CHUNK_SIZE) {
+      const chunk = gap.lines.slice(start, start + COVERAGE_CHUNK_SIZE);
+      seeds.push({
+        concern: "coverage",
+        title: coverageTitle(gap.file, chunk),
+        doneCondition: coverageDoneCondition(gap.file, chunk),
+        promptNote: coveragePromptNote(gap.file, chunk),
+        coverageTarget: { file: gap.file, lines: chunk },
+      });
+    }
+  }
+  return seeds;
+}
+
+/**
+ * "Add tests for 12 untested lines in request.js (lines 74 to 308)"; a one-line
+ * chunk reads "Add a test for 1 untested line in lib/auth.js (line 23)".
+ */
+function coverageTitle(file: string, lines: readonly number[]): string {
+  const count = lines.length;
+  if (count === 1) {
+    return `Add a test for 1 untested line in ${file} (line ${lines[0]})`;
+  }
+  return `Add tests for ${count} untested lines in ${file} (lines ${lines[0]} to ${lines[count - 1]})`;
+}
+
+/**
+ * "new tests run at least 1 of the 12 untested lines in request.js from 74 to
+ * 308 and no other test starts failing"; one line: "...1 of the 1 untested
+ * line in lib/auth.js from 23 to 23...".
+ */
+function coverageDoneCondition(file: string, lines: readonly number[]): string {
+  const count = lines.length;
+  const unit = count === 1 ? "line" : "lines";
+  return `new tests run at least 1 of the ${count} untested ${unit} in ${file} from ${lines[0]} to ${lines[count - 1]} and no other test starts failing`;
+}
+
+/** The rules every coverage job carries, learned from tests that call code without checking it. */
+const COVERAGE_RULES: readonly string[] = [
+  "Read those lines and the code around them, then add tests that make the library take these paths and assert what it returns, sends or emits. A test that only calls code without checking a result is not accepted.",
+  "Put them in the existing test file for this area, or in a new tests/test-<topic>.js, in the style of the tests there. They run with tape on local servers only: no network.",
+  "Do not change library code or existing tests. If a line cannot be reached, leave it and say so.",
+  "If a new test shows a real bug in the library, do not change the library; describe the bug in your final answer.",
+];
+
+/** The prompt note of one coverage job: the line numbers, then the rules every coverage job carries. */
+function coveragePromptNote(file: string, lines: readonly number[]): string {
+  return [`Untested lines in ${file}: ${lines.join(", ")}`, ...COVERAGE_RULES, TIMEOUT_RULE].join("\n");
 }
 
 function testsSeed(tests: VitalsTestResult): JobSeed {
@@ -728,6 +804,9 @@ function failingTestsDone(count: number, file: string): string {
  */
 const MAX_PROMPT_TEST_NAMES = 20;
 
+/** The timeout rule the split tests jobs carry; the coverage jobs share it. */
+const TIMEOUT_RULE = "Wrap every command that can hang in timeout 60.";
+
 /**
  * The shared-cause rules every split tests job carries, learned from the night
  * that threw away 32 fixed tests behind one impossible job.
@@ -736,7 +815,7 @@ const TESTS_SPLIT_RULES: readonly string[] = [
   "Fix the shared cause, not each test one by one. Other files may fail for the same cause; that is fine, but keep the diff under 400 changed lines.",
   "If a TLS certificate fixture expired or is signed too weakly, sign a new certificate with the key that is already in the repo. Do not create new private keys.",
   "npm test also runs lint, which fails for older reasons. Do not fix lint; run only the test file named above.",
-  "Wrap every command that can hang in timeout 60.",
+  TIMEOUT_RULE,
 ];
 
 /** The prompt note of one split tests job: up to 20 distinct test names, the errors, then the shared-cause rules. */
@@ -755,7 +834,8 @@ function testsSplitNote(group: FailedTestGroup): string {
 
 /**
  * LAZARUS_PLAN_CONCERNS: an optional comma list of concerns (build, tests,
- * security, deps, smells, bugs). When it names at least one known concern,
+ * security, deps, smells, bugs, coverage). When it names at least one known
+ * concern,
  * planJobs keeps only those concerns, in the normal order, before the job cap
  * and before ids are given, so ids stay J01, J02, ... Unknown names are
  * ignored; an empty result keeps the full plan. Unset, the plan is unchanged.
@@ -789,6 +869,8 @@ const CONCERN_GUIDANCE: Record<Concern, string> = {
   deps: "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test. Install at most twice. Run npm audit once at the end to confirm, not after every step. Do not reformat or edit source or test files to satisfy a newer linter or formatter; the night's test command does not run lint. Change only the dependency unless a test fails because of the new version.",
   smells: SONAR_FIX_RULES.join(" "),
   bugs: SONAR_FIX_RULES.join(" "),
+  coverage:
+    "Write new tests for the listed untested lines; never change library code or existing tests. Run only the tests you wrote, wrapped in timeout 60.",
 };
 
 /** Fills in the id, branch and tirionPrompt from the seed and its position. */
@@ -821,6 +903,7 @@ function toJob(seed: JobSeed, index: number): Job {
     sonarIssues: seed.sonarIssues,
     targetTests: seed.targetTests,
     testFile: seed.testFile,
+    coverageTarget: seed.coverageTarget,
   };
 }
 

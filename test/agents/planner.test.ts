@@ -75,6 +75,21 @@ function sickVitals(): PatientVitals {
   };
 }
 
+/** sickVitals plus two files with uncovered lines, for the coverage tests. */
+function sickVitalsWithCoverageGaps(): PatientVitals {
+  const base = sickVitals();
+  return {
+    ...base,
+    tests: {
+      ...base.tests,
+      coverageGaps: [
+        { file: "request.js", lines: [74, 101, 205], total: 310 },
+        { file: "lib/auth.js", lines: [23], total: 120 },
+      ],
+    },
+  };
+}
+
 const ISSUES: OpenIssue[] = [
   { number: 17, title: "Request hangs on redirects", summary: "After 10 redirects the agent hangs forever." },
 ];
@@ -134,8 +149,8 @@ async function readEvents(logger: JsonlLogger): Promise<LoggedEvent[]> {
 // -- planJobs -----------------------------------------------------------------
 
 describe("planJobs", () => {
-  it("orders the treatment build, tests, security, deps, smells, bugs", () => {
-    const plan = planJobs(sickVitals(), ISSUES);
+  it("orders the treatment build, tests, security, deps, smells, bugs, coverage", () => {
+    const plan = planJobs(sickVitalsWithCoverageGaps(), ISSUES);
 
     expect(plan.jobs.map((job) => job.concern)).toEqual([
       "build", // install first: the dependency tree is resolved before build code changes
@@ -150,8 +165,12 @@ describe("planJobs", () => {
       "smells",
       "smells",
       "bugs",
+      // coverage last: the crew plans tests for untested lines only after
+      // every other concern is on its way.
+      "coverage",
+      "coverage",
     ]);
-    expect(plan.totalFindings).toBe(12);
+    expect(plan.totalFindings).toBe(14);
     expect(plan.droppedCount).toBe(0);
   });
 
@@ -1356,6 +1375,109 @@ describe("security planning edge cases", () => {
   });
 });
 
+// -- coverage jobs --------------------------------------------------------------
+
+describe("coverage jobs", () => {
+  it("plans one job per chunk of at most 12 uncovered lines, chunks in line order", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: {
+        ...HEALTHY.tests,
+        coverageGaps: [{ file: "big.js", lines: Array.from({ length: 25 }, (_, index) => index + 1), total: 100 }],
+      },
+    };
+    const plan = planJobs(vitals);
+
+    expect(plan.jobs.map((job) => job.title)).toEqual([
+      "Add tests for 12 untested lines in big.js (lines 1 to 12)",
+      "Add tests for 12 untested lines in big.js (lines 13 to 24)",
+      "Add a test for 1 untested line in big.js (line 25)",
+    ]);
+    expect(plan.jobs.map((job) => job.coverageTarget)).toEqual([
+      { file: "big.js", lines: Array.from({ length: 12 }, (_, index) => index + 1) },
+      { file: "big.js", lines: Array.from({ length: 12 }, (_, index) => index + 13) },
+      { file: "big.js", lines: [25] },
+    ]);
+  });
+
+  it("names the exact title and done condition of a 12-line and a 1-line chunk", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: {
+        ...HEALTHY.tests,
+        coverageGaps: [
+          { file: "request.js", lines: [74, 90, 106, 122, 138, 154, 170, 186, 202, 218, 234, 308], total: 308 },
+          { file: "lib/auth.js", lines: [23], total: 40 },
+        ],
+      },
+    };
+    const plan = planJobs(vitals);
+
+    // Files with the fewest uncovered lines first: lib/auth.js (1), then request.js (12).
+    expect(plan.jobs.map((job) => job.title)).toEqual([
+      "Add a test for 1 untested line in lib/auth.js (line 23)",
+      "Add tests for 12 untested lines in request.js (lines 74 to 308)",
+    ]);
+    expect(plan.jobs[0].doneCondition).toBe(
+      "new tests run at least 1 of the 1 untested line in lib/auth.js from 23 to 23 and no other test starts failing",
+    );
+    expect(plan.jobs[1].doneCondition).toBe(
+      "new tests run at least 1 of the 12 untested lines in request.js from 74 to 308 and no other test starts failing",
+    );
+  });
+
+  it("orders files with the fewest uncovered lines first, ties by file name", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: {
+        ...HEALTHY.tests,
+        coverageGaps: [
+          { file: "zulu.js", lines: [5, 6], total: 10 },
+          { file: "alpha.js", lines: [1, 2], total: 10 },
+          { file: "mid.js", lines: [3], total: 10 },
+        ],
+      },
+    };
+    const plan = planJobs(vitals);
+    expect(plan.jobs.map((job) => job.coverageTarget?.file)).toEqual(["mid.js", "alpha.js", "zulu.js"]);
+  });
+
+  it("carries the line numbers and the rules in the Surgeon's prompt", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: {
+        ...HEALTHY.tests,
+        coverageGaps: [{ file: "request.js", lines: [74, 308], total: 400 }],
+      },
+    };
+    const plan = planJobs(vitals);
+    const prompt = plan.jobs[0].tirionPrompt;
+
+    expect(prompt).toContain("Untested lines in request.js: 74, 308");
+    expect(prompt).toContain(
+      "Read those lines and the code around them, then add tests that make the library take these paths and assert what it returns, sends or emits. A test that only calls code without checking a result is not accepted.",
+    );
+    expect(prompt).toContain(
+      "Put them in the existing test file for this area, or in a new tests/test-<topic>.js, in the style of the tests there. They run with tape on local servers only: no network.",
+    );
+    expect(prompt).toContain(
+      "Do not change library code or existing tests. If a line cannot be reached, leave it and say so.",
+    );
+    expect(prompt).toContain(
+      "If a new test shows a real bug in the library, do not change the library; describe the bug in your final answer.",
+    );
+    expect(prompt).toContain("Wrap every command that can hang in timeout 60.");
+    expect(prompt).toContain(
+      "Write new tests for the listed untested lines; never change library code or existing tests. Run only the tests you wrote, wrapped in timeout 60.",
+    );
+  });
+
+  it("plans no coverage job when the vitals carry no gaps", () => {
+    const plan = planJobs(sickVitals());
+    expect(plan.jobs.filter((job) => job.concern === "coverage")).toHaveLength(0);
+  });
+});
+
 // -- LAZARUS_PLAN_CONCERNS ------------------------------------------------------
 
 describe("LAZARUS_PLAN_CONCERNS", () => {
@@ -1402,13 +1524,21 @@ describe("LAZARUS_PLAN_CONCERNS", () => {
     expect(full.jobs).toHaveLength(12);
   });
 
+  it("allows the coverage concern on its own", () => {
+    vi.stubEnv("LAZARUS_PLAN_CONCERNS", "coverage");
+    const plan = planJobs(sickVitalsWithCoverageGaps(), ISSUES);
+    expect(plan.jobs.map((job) => job.concern)).toEqual(["coverage", "coverage"]);
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J01", "J02"]);
+  });
+
   it("leaves the plan unchanged when unset", () => {
     delete process.env.LAZARUS_PLAN_CONCERNS;
-    const plan = planJobs(sickVitals(), ISSUES);
+    const plan = planJobs(sickVitalsWithCoverageGaps(), ISSUES);
 
-    expect(plan.jobs).toHaveLength(12);
+    expect(plan.jobs).toHaveLength(14);
     expect(plan.jobs.map((job) => job.concern)).toEqual([
       "build", "build", "tests", "security", "security", "deps", "deps", "smells", "smells", "smells", "smells", "bugs",
+      "coverage", "coverage",
     ]);
   });
 });

@@ -1224,10 +1224,20 @@ function testFileFromToken(token: string, repoRoot: string): string | undefined 
   if (segments.includes("node_modules")) {
     return undefined;
   }
+  return isTestFilePath(relative) ? relative : undefined;
+}
+
+/**
+ * True when a repo-relative path is a test file: under a test/ or tests/
+ * directory, or named *.test.js or *.spec.js. The failing-test groups and the
+ * lcov gap parser both use it, so a test file never gets a coverage job.
+ */
+function isTestFilePath(relative: string): boolean {
+  const segments = relative.split(/[\\/]/);
   const inTestDir = segments[0] === "test" || segments[0] === "tests";
   const base = segments[segments.length - 1];
   const namedAsTest = base.endsWith(".test.js") || base.endsWith(".spec.js");
-  return inTestDir || namedAsTest ? relative : undefined;
+  return inTestDir || namedAsTest;
 }
 
 /** At most MAX_GROUP_ERRORS distinct values, each cut to GROUP_ERROR_CHARS characters. */
@@ -1242,6 +1252,154 @@ function distinctGroupErrors(values: readonly string[]): string[] {
     }
   }
   return distinct.map((value) => value.slice(0, GROUP_ERROR_CHARS));
+}
+
+// ---------------------------------------------------------------------------
+// coverage gaps
+// ---------------------------------------------------------------------------
+
+/**
+ * One patient file's uncovered lines, as lcov lists them. `total` counts
+ * every DA line of the file, covered or not, so the planner can tell a file
+ * with a few gaps from one the report never measured.
+ */
+export interface CoverageGap {
+  /** The file relative to the patient checkout. */
+  file: string;
+  /** The uncovered line numbers, ascending, each listed once. */
+  lines: number[];
+  /** The number of DA lines the report carries for the file. */
+  total: number;
+}
+
+/** A DA record: a line number and its hit count, both non-negative integers. */
+const LCOV_DA = /^DA:(\d+),(\d+)/;
+
+/**
+ * Parses an lcov report into the patient files that carry uncovered lines.
+ *
+ * Each SF: opens a record whose DA: lines carry "line,count"; end_of_record
+ * closes it. A file's `lines` are the DA lines whose count is 0, ascending
+ * and de-duplicated; `total` counts every well-formed DA line of the file.
+ * Records skipped: files with no uncovered line, SF paths that resolve
+ * outside repoPath, anything under node_modules, and test files (the same
+ * definition the failing-test groups use). Two records for one file merge:
+ * the uncovered lines union, the totals add. Sorted by file, so the same
+ * report always gives the same list.
+ */
+export function parseLcovGaps(report: string, repoPath: string): CoverageGap[] {
+  const repoRoot = path.resolve(repoPath);
+  const gaps = new Map<string, CoverageGap>();
+  let file: string | undefined;
+  let lines: number[] = [];
+  let total = 0;
+
+  const flush = (): void => {
+    if (file === undefined) {
+      return;
+    }
+    const relative = lcovRelativeFile(file, repoRoot);
+    if (relative !== undefined && lines.length > 0) {
+      const gap = gaps.get(relative);
+      if (gap === undefined) {
+        gaps.set(relative, { file: relative, lines: [...lines].sort((a, b) => a - b), total });
+      } else {
+        for (const line of lines) {
+          if (!gap.lines.includes(line)) {
+            gap.lines.push(line);
+          }
+        }
+        gap.lines.sort((a, b) => a - b);
+        gap.total += total;
+      }
+    }
+    file = undefined;
+    lines = [];
+    total = 0;
+  };
+
+  for (const raw of report.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("SF:")) {
+      // A new record: close the previous one, whatever it was.
+      flush();
+      const source = line.slice(3).trim();
+      file = source === "" ? undefined : source;
+    } else if (line.startsWith("DA:")) {
+      if (file === undefined) {
+        continue;
+      }
+      const match = LCOV_DA.exec(line);
+      if (match === null) {
+        continue;
+      }
+      total += 1;
+      if (Number(match[2]) === 0) {
+        lines.push(Number(match[1]));
+      }
+    } else if (line === "end_of_record") {
+      flush();
+    }
+  }
+  flush();
+
+  const result = [...gaps.values()];
+  result.sort((a, b) => compareStrings(a.file, b.file));
+  return result;
+}
+
+/**
+ * The SF path as a repo-relative path, or undefined when the record names no
+ * file, sits outside the patient checkout, lives in node_modules, or is a
+ * test file: only the patient's own library code gets coverage jobs.
+ */
+function lcovRelativeFile(sf: string, repoRoot: string): string | undefined {
+  if (sf === "") {
+    return undefined;
+  }
+  const resolved = path.isAbsolute(sf) ? path.normalize(sf) : path.resolve(repoRoot, sf);
+  const relative = path.relative(repoRoot, resolved);
+  if (relative === "" || relative.startsWith("..")) {
+    return undefined;
+  }
+  const segments = relative.split(/[\\/]/);
+  if (segments.includes("node_modules")) {
+    return undefined;
+  }
+  if (isTestFilePath(relative)) {
+    return undefined;
+  }
+  return relative;
+}
+
+/** The lcov report the tests step reads after the test run, under the checkout. */
+const LCOV_REPORT = ["coverage", "lcov.info"] as const;
+
+/**
+ * Deletes a stale coverage/lcov.info before the test run: a report from a
+ * previous run would name gaps that are gone, and the planner would plan
+ * jobs for lines that are already covered. A removal that fails (a directory
+ * in the way, ...) leaves the file to the read below, which decides.
+ */
+async function removeLcovReport(repoPath: string): Promise<void> {
+  try {
+    await fs.rm(path.join(repoPath, ...LCOV_REPORT), { force: true });
+  } catch {
+    // Nothing to do: readCoverageGaps reads whatever remains.
+  }
+}
+
+/**
+ * The coverage gaps of the fresh lcov report, or undefined when the file is
+ * missing or cannot be read: the tests result then carries no coverageGaps.
+ */
+async function readCoverageGaps(repoPath: string): Promise<CoverageGap[] | undefined> {
+  try {
+    const report = await fs.readFile(path.join(repoPath, ...LCOV_REPORT), "utf8");
+    return parseLcovGaps(report, repoPath);
+  } catch {
+    return undefined;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1489,6 +1647,12 @@ export interface VitalsTestResult {
   failedNames?: string[];
   /** The failing tests grouped by test file, for per-file test jobs. */
   failedGroups?: FailedTestGroup[];
+  /**
+   * The uncovered lines per file, from the lcov report the test run left
+   * behind. Absent when there was no report to read: only a fresh
+   * coverage/lcov.info of this run fills it.
+   */
+  coverageGaps?: CoverageGap[];
 }
 
 export interface PatientVitals {
@@ -1566,11 +1730,15 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
 
   const testCommand = patientTestCommand(options.env ?? process.env);
   const tests = await step("tests", options, records, async () => {
+    // A stale lcov.info from a previous run would report gaps that are gone:
+    // delete it before the test run so only the fresh report counts.
+    await removeLcovReport(repoPath);
     const outcome = await runner(testCommand.file, testCommand.args, repoPath);
     const output = `${outcome.stdout}\n${outcome.stderr}`;
     const counts = parseTestOutput(output);
     const failedNames = parseFailedTestNames(output);
     const failedGroups = parseFailedTestGroups(output, repoPath);
+    const coverageGaps = await readCoverageGaps(repoPath);
     const result: VitalsTestResult =
       counts !== undefined
         ? {
@@ -1581,6 +1749,7 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
             parsed: true,
             failedNames,
             failedGroups,
+            ...(coverageGaps !== undefined ? { coverageGaps } : {}),
           }
         : {
             // The output was unparseable: the exit status decides, one failure at least.
@@ -1591,6 +1760,7 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
             parsed: false,
             failedNames,
             failedGroups,
+            ...(coverageGaps !== undefined ? { coverageGaps } : {}),
           };
     return result;
   });

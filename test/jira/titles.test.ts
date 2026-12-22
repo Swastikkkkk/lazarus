@@ -87,6 +87,31 @@ describe("ticketTitle", () => {
     );
   });
 
+  it("names a coverage job after the file the title adds tests for", () => {
+    expect(
+      ticketTitle({
+        id: "J07",
+        title: "Add tests for 12 untested lines in request.js (lines 74 to 308)",
+        concern: "coverage",
+      }),
+    ).toBe("Add tests for request.js");
+    expect(
+      ticketTitle({
+        id: "J07",
+        title: "Add a test for 1 untested line in lib/auth.js (line 23)",
+        concern: "coverage",
+      }),
+    ).toBe("Add tests for lib/auth.js");
+  });
+
+  it("falls back for a coverage job whose title names no file, or grows too long", () => {
+    expect(ticketTitle({ id: "J07", title: "Add tests for untested code", concern: "coverage" })).toBe(
+      "Add tests for untested lines",
+    );
+    const long = `Add tests for 12 untested lines in ${"deep/".repeat(15)}request.js (lines 1 to 12)`;
+    expect(ticketTitle({ id: "J07", title: long, concern: "coverage" })).toBe("Add tests for untested lines");
+  });
+
   it("uses a generic name for a concern it does not know", () => {
     expect(ticketTitle({ id: "J01", title: "Rename the helper", concern: "" })).toBe("Fix a flagged issue");
     expect(ticketTitle({ id: "J01", title: "Fix the 34 failing tests", concern: "nonsense" })).toBe(
@@ -109,6 +134,13 @@ describe("ticketTitle", () => {
     expect(ticketTitle({ id: "J01", title: "Fix the 34 failing tests", concern: "" })).toBe(
       "Get the test suite passing",
     );
+    expect(
+      ticketTitle({
+        id: "J07",
+        title: "Add tests for 12 untested lines in request.js (lines 74 to 308)",
+        concern: "",
+      }),
+    ).toBe("Add tests for request.js");
   });
 
   it("keeps the generic name for a job the plan never named whose words imply no concern", () => {
@@ -219,6 +251,17 @@ describe("guessConcern", () => {
     expect(guessConcern("Tidy up the parser")).toBe("smells");
     expect(guessConcern("Refactor the planner")).toBe("smells");
     expect(guessConcern("Fix code in request.js")).toBe("smells");
+  });
+
+  it("guesses coverage from untested lines", () => {
+    expect(guessConcern("Add tests for 12 untested lines in request.js (lines 74 to 308)")).toBe("coverage");
+    expect(guessConcern("Add a test for 1 untested line in lib/auth.js (line 23)")).toBe("coverage");
+    expect(
+      guessConcern(
+        "Add tests for request.js",
+        "new tests run at least 1 of the 12 untested lines in request.js from 74 to 308",
+      ),
+    ).toBe("coverage");
   });
 
   it("guesses no concern for words that carry none", () => {
