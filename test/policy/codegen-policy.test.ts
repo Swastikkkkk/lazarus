@@ -867,47 +867,83 @@ describe("checkCodegenPolicy", () => {
   });
 
   describe("no-secrets", () => {
+    // Tokens are built by joining strings so no real-looking token ever
+    // appears literally in this file.
+    const NVIDIA_TOKEN = "nvapi" + "-" + "abc123def456";
+    const GITHUB_TOKEN = "ghp" + "_" + "abc123def456";
+    const GITHUB_PAT = "github_pat" + "_" + "abc123def456";
+    const AWS_KEY = "AKIA" + "ABCDEF1234567890";
+    const secretTail = "abc123def456";
+
+    const headerDiff = (path: string, lines: string[]): string =>
+      `--- a/${path}\n+++ b/${path}\n${lines.join("\n")}\n`;
+
     it("passes when no secret patterns", () => {
       const input = { ...baseInput };
       const result = checkCodegenPolicy(input);
       const rule = result.find((r) => r.rule === "no-secrets")!;
       expect(rule.ok).toBe(true);
+      expect(rule.detail).toBe("No secret patterns found");
     });
 
     it("fails for nvapi-", () => {
-      const diff = `+const key = "nvapi-abc123";`;
+      const diff = `+const key = "${NVIDIA_TOKEN}";`;
       const input = { ...baseInput, diff };
       const result = checkCodegenPolicy(input);
       const rule = result.find((r) => r.rule === "no-secrets")!;
       expect(rule.ok).toBe(false);
       expect(rule.detail).toContain("nvapi-");
+      expect(rule.detail).not.toContain(secretTail);
     });
 
     it("fails for ghp_", () => {
-      const diff = `+const token = "ghp_abc123";`;
+      const diff = `+const token = "${GITHUB_TOKEN}";`;
       const input = { ...baseInput, diff };
       const result = checkCodegenPolicy(input);
       const rule = result.find((r) => r.rule === "no-secrets")!;
       expect(rule.ok).toBe(false);
       expect(rule.detail).toContain("ghp_");
+      expect(rule.detail).not.toContain(secretTail);
     });
 
     it("fails for github_pat_", () => {
-      const diff = `+const token = "github_pat_abc123";`;
+      const diff = `+const token = "${GITHUB_PAT}";`;
       const input = { ...baseInput, diff };
       const result = checkCodegenPolicy(input);
       const rule = result.find((r) => r.rule === "no-secrets")!;
       expect(rule.ok).toBe(false);
       expect(rule.detail).toContain("github_pat_");
+      expect(rule.detail).not.toContain(secretTail);
     });
 
     it("fails for AKIA", () => {
-      const diff = `+const key = "AKIA123456";`;
+      const diff = `+const key = "${AWS_KEY}";`;
       const input = { ...baseInput, diff };
       const result = checkCodegenPolicy(input);
       const rule = result.find((r) => r.rule === "no-secrets")!;
       expect(rule.ok).toBe(false);
       expect(rule.detail).toContain("AKIA");
+      expect(rule.detail).not.toContain("ABCDEF1234567890");
+    });
+
+    it("shows the pattern and the file but never the line for a token", () => {
+      const diff = headerDiff("lib/client.js", [`+const key = "${GITHUB_TOKEN}";`]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "lib/client.js", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("ghp_");
+      expect(rule.detail).toContain("lib/client.js");
+      expect(rule.detail).not.toContain(secretTail);
+    });
+
+    it("rejects a token in a test file too", () => {
+      const diff = headerDiff("test/policy/fixture.test.ts", [`+const key = "${AWS_KEY}";`]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "test/policy/fixture.test.ts", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("AKIA");
+      expect(rule.detail).toContain("test/policy/fixture.test.ts");
+      expect(rule.detail).not.toContain("ABCDEF1234567890");
     });
 
     it("fails for -----BEGIN", () => {
@@ -917,13 +953,123 @@ describe("checkCodegenPolicy", () => {
       const rule = result.find((r) => r.rule === "no-secrets")!;
       expect(rule.ok).toBe(false);
       expect(rule.detail).toContain("-----BEGIN");
+      expect(rule.detail).toContain("unknown file");
     });
 
     it("only checks added lines", () => {
-      const diff = `-const key = "ghp_old";\n+const key = "new-key";`;
+      const diff = `-const key = "${GITHUB_TOKEN}";\n+const key = "new-key";`;
       const input = { ...baseInput, diff };
       const result = checkCodegenPolicy(input);
       const rule = result.find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(true);
+    });
+
+    it("passes for PEM headers that are public by nature", () => {
+      const labels = ["CERTIFICATE", "TRUSTED CERTIFICATE", "CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST", "X509 CRL", "PUBLIC KEY"];
+      for (const label of labels) {
+        const diff = headerDiff("tests/ssl/ca/server.crt", [`+-----BEGIN ${label}-----`]);
+        const input = { ...baseInput, diff, changedFiles: [{ path: "tests/ssl/ca/server.crt", status: "modified" }] };
+        const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+        expect(rule.ok).toBe(true);
+        expect(rule.detail).toBe("No secret patterns found");
+      }
+    });
+
+    it("rejects a replaced private key in a non-test file", () => {
+      const diff = headerDiff("src/tls/server.key", ["- -----BEGIN RSA PRIVATE KEY-----", "+-----BEGIN OPENSSH PRIVATE KEY-----"]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/server.key", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("src/tls/server.key");
+      expect(rule.detail).toContain("-----BEGIN");
+    });
+
+    it("rejects an unknown PEM label", () => {
+      const diff = headerDiff("src/tls/mystery.pem", ["+-----BEGIN MYSTERY LABEL-----"]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/mystery.pem", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("src/tls/mystery.pem");
+    });
+
+    it("rejects a -----BEGIN line without a proper header", () => {
+      const diff = headerDiff("src/tls/broken.pem", ['+const s = "-----BEGIN";']);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/broken.pem", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+    });
+
+    it("rejects a new key file even under tests/", () => {
+      const diff = `--- /dev/null\n+++ b/test/fixtures/brand-new.key\n+-----BEGIN PRIVATE KEY-----\n`;
+      const input = { ...baseInput, diff, changedFiles: [{ path: "test/fixtures/brand-new.key", status: "added" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("test/fixtures/brand-new.key");
+    });
+
+    it("rejects a key in a test file that changedFiles marks added even with an old side", () => {
+      const diff = headerDiff("tests/ssl/ca/client.key", ["- -----BEGIN RSA PRIVATE KEY-----", "+-----BEGIN EC PRIVATE KEY-----"]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "tests/ssl/ca/client.key", status: "added" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+    });
+
+    it("rejects a key added to a test file that had none", () => {
+      const diff = headerDiff("tests/ssl/ca/client.key", ["+-----BEGIN PRIVATE KEY-----"]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "tests/ssl/ca/client.key", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("tests/ssl/ca/client.key");
+    });
+
+    it("passes when a published fixture key is replaced in a test file", () => {
+      const diff = headerDiff("tests/ssl/ca/client.key", ["- -----BEGIN RSA PRIVATE KEY-----", "+-----BEGIN OPENSSH PRIVATE KEY-----"]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "tests/ssl/ca/client.key", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(true);
+      expect(rule.detail).toBe("Replaced fixture keys in tests/ssl/ca/client.key");
+    });
+
+    it("names each file once when one file replaces several fixture keys", () => {
+      const diff = headerDiff("tests/ssl/ca/client.key", [
+        "- -----BEGIN RSA PRIVATE KEY-----",
+        "+-----BEGIN OPENSSH PRIVATE KEY-----",
+        "+-----BEGIN EC PRIVATE KEY-----",
+      ]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "tests/ssl/ca/client.key", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(true);
+      expect(rule.detail).toBe("Replaced fixture keys in tests/ssl/ca/client.key");
+    });
+
+    it("names both files when two test files replace fixture keys", () => {
+      const diff = `--- a/tests/ssl/ca/client.key\n+++ b/tests/ssl/ca/client.key\n- -----BEGIN RSA PRIVATE KEY-----\n+-----BEGIN OPENSSH PRIVATE KEY-----\n--- a/tests/ssl/ca/server.key\n+++ b/tests/ssl/ca/server.key\n- -----BEGIN RSA PRIVATE KEY-----\n+-----BEGIN EC PRIVATE KEY-----\n`;
+      const input = {
+        ...baseInput,
+        diff,
+        changedFiles: [
+          { path: "tests/ssl/ca/client.key", status: "modified" },
+          { path: "tests/ssl/ca/server.key", status: "modified" },
+        ],
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(true);
+      expect(rule.detail).toBe("Replaced fixture keys in tests/ssl/ca/client.key, tests/ssl/ca/server.key");
+    });
+
+    it("never applies the fixture exception to a diff without file headers", () => {
+      const diff = `- -----BEGIN RSA PRIVATE KEY-----\n+-----BEGIN OPENSSH PRIVATE KEY-----\n`;
+      const input = { ...baseInput, diff };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("unknown file");
+      expect(rule.detail).toContain("-----BEGIN");
+    });
+
+    it("passes when a job only deletes a fixture key file", () => {
+      const diff = `--- a/tests/ssl/ca/old.key\n+++ /dev/null\n- -----BEGIN RSA PRIVATE KEY-----\n`;
+      const input = { ...baseInput, diff, changedFiles: [{ path: "tests/ssl/ca/old.key", status: "deleted" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
       expect(rule.ok).toBe(true);
     });
   });

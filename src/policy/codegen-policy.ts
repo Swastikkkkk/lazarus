@@ -88,13 +88,32 @@ const SKIPPED_TEST_PATTERNS = [
   "tape.only(",
 ];
 
-const SECRET_PATTERNS = [
+/** Token patterns that are secrets in every file, test files included. */
+const SECRET_TOKEN_PATTERNS = [
   "nvapi-",
   "ghp_",
   "github_pat_",
   "AKIA",
-  "-----BEGIN",
 ];
+
+/** The marker every PEM header line carries. */
+const PEM_HEADER_MARKER = "-----BEGIN";
+
+/** PEM labels that are public by nature and never a secret (night 143). */
+const PUBLIC_PEM_LABELS = new Set([
+  "CERTIFICATE",
+  "TRUSTED CERTIFICATE",
+  "CERTIFICATE REQUEST",
+  "NEW CERTIFICATE REQUEST",
+  "X509 CRL",
+  "PUBLIC KEY",
+]);
+
+/** The label inside a PEM header line, e.g. "PRIVATE KEY" or "CERTIFICATE". */
+const PEM_LABEL_RE = /-----BEGIN ([^-]+)-----/;
+
+/** A removed line whose PEM header is a private key header, so the key was already published. */
+const PRIVATE_KEY_HEADER_RE = /-----BEGIN .*PRIVATE KEY-----/;
 
 const ATTRIBUTION_PATTERNS = [
   "Co-Authored-By",
@@ -438,22 +457,122 @@ function checkTestExpectationChanged(input: CodegenPolicyInput): PolicyRuleResul
   return { rule: "test-expectation-changed", ok: true, detail: "No existing test file lines were removed or changed" };
 }
 
-function checkNoSecrets(diff: string): PolicyRuleResult {
-  const addedLines = diff
-    .split("\n")
-    .filter((line) => line.startsWith("+"))
-    .map((line) => line.slice(1));
+/** One file section of a unified diff, as far as the secret check needs it. */
+interface DiffSecretSection {
+  /** The b/ path, the old path when the file is deleted, or "unknown file". */
+  path: string;
+  /** True when a "--- a/" or "--- /dev/null" header opened the section, so the old side is known. */
+  hadOldHeader: boolean;
+  /** True when the old side is /dev/null, so the file is new. */
+  oldSideMissing: boolean;
+  addedLines: string[];
+  /** True when the section removes a "-----BEGIN ... PRIVATE KEY-----" header line. */
+  removedPrivateKeyHeader: boolean;
+}
 
-  for (const line of addedLines) {
-    for (const pattern of SECRET_PATTERNS) {
-      if (line.includes(pattern)) {
-        return {
-          rule: "no-secrets",
-          ok: false,
-          detail: `Added line contains secret pattern "${pattern}": ${line.trim()}`,
+/**
+ * Splits a unified diff into per-file sections using the "--- a/", "+++ b/"
+ * and "/dev/null" headers. Lines before any file header, and every line of a
+ * diff that has no file headers at all, land in an "unknown file" section
+ * that never gets the fixture-key exception.
+ */
+function diffSecretSections(diff: string): DiffSecretSection[] {
+  const sections: DiffSecretSection[] = [];
+  let current: DiffSecretSection | null = null;
+  for (const rawLine of diff.split("\n")) {
+    if (rawLine.startsWith("--- a/") || rawLine.startsWith("--- /dev/null")) {
+      current = {
+        path: rawLine.startsWith("--- a/") ? rawLine.slice(6) : "",
+        hadOldHeader: true,
+        oldSideMissing: rawLine.startsWith("--- /dev/null"),
+        addedLines: [],
+        removedPrivateKeyHeader: false,
+      };
+      sections.push(current);
+      continue;
+    }
+    if (rawLine.startsWith("+++ b/") || rawLine.startsWith("+++ /dev/null")) {
+      if (current === null) {
+        current = {
+          path: rawLine.startsWith("+++ b/") ? rawLine.slice(6) : "",
+          hadOldHeader: false,
+          oldSideMissing: false,
+          addedLines: [],
+          removedPrivateKeyHeader: false,
         };
+        sections.push(current);
+      } else if (rawLine.startsWith("+++ b/")) {
+        current.path = rawLine.slice(6);
+      }
+      continue;
+    }
+    if (rawLine.startsWith("+")) {
+      if (current === null) {
+        current = { path: "unknown file", hadOldHeader: false, oldSideMissing: false, addedLines: [], removedPrivateKeyHeader: false };
+        sections.push(current);
+      }
+      current.addedLines.push(rawLine.slice(1));
+      continue;
+    }
+    if (rawLine.startsWith("-")) {
+      if (current === null) {
+        current = { path: "unknown file", hadOldHeader: false, oldSideMissing: false, addedLines: [], removedPrivateKeyHeader: false };
+        sections.push(current);
+      }
+      if (PRIVATE_KEY_HEADER_RE.test(rawLine.slice(1))) {
+        current.removedPrivateKeyHeader = true;
       }
     }
+  }
+  return sections;
+}
+
+function checkNoSecrets(input: CodegenPolicyInput): PolicyRuleResult {
+  const testPaths = sonarTestPaths(input.env);
+  const replacedFixtureFiles: string[] = [];
+  for (const section of diffSecretSections(input.diff)) {
+    const markedAdded = input.changedFiles.some((file) => file.path === section.path && file.status === "added");
+    for (const line of section.addedLines) {
+      for (const pattern of SECRET_TOKEN_PATTERNS) {
+        if (line.includes(pattern)) {
+          // Never echo the line: the token itself could land in a log.
+          return {
+            rule: "no-secrets",
+            ok: false,
+            detail: `Added line in ${section.path} contains secret pattern "${pattern}"`,
+          };
+        }
+      }
+      if (!line.includes(PEM_HEADER_MARKER)) {
+        continue;
+      }
+      const label = PEM_LABEL_RE.exec(line)?.[1];
+      if (label !== undefined && PUBLIC_PEM_LABELS.has(label)) {
+        continue;
+      }
+      if (
+        section.hadOldHeader &&
+        !section.oldSideMissing &&
+        !markedAdded &&
+        section.removedPrivateKeyHeader &&
+        isTestFilePath(section.path, testPaths)
+      ) {
+        // A published fixture key replaced by another fixture key in an existing test file.
+        if (!replacedFixtureFiles.includes(section.path)) {
+          replacedFixtureFiles.push(section.path);
+        }
+        continue;
+      }
+      // The header line itself is not secret, so it stays in the detail.
+      return {
+        rule: "no-secrets",
+        ok: false,
+        detail: `Added line in ${section.path} contains secret pattern "${PEM_HEADER_MARKER}": ${line.trim()}`,
+      };
+    }
+  }
+  if (replacedFixtureFiles.length > 0) {
+    return { rule: "no-secrets", ok: true, detail: `Replaced fixture keys in ${replacedFixtureFiles.join(", ")}` };
   }
   return { rule: "no-secrets", ok: true, detail: "No secret patterns found" };
 }
@@ -490,7 +609,7 @@ export function checkCodegenPolicy(input: CodegenPolicyInput): PolicyResult {
     checkNoExclusion(input.changedFiles, input.diff),
     checkNoSkippedTests(input.diff, input.testCountsBefore, input.testCountsAfter, input.changedFiles),
     checkTestExpectationChanged(input),
-    checkNoSecrets(input.diff),
+    checkNoSecrets(input),
     checkNoAttribution(input.commitMessage),
     checkDiffBudget(input.diff),
   ];
