@@ -16,6 +16,35 @@ describe("ticketTitle", () => {
     );
   });
 
+  it("names a per-file tests job after the file's base name and the count", () => {
+    expect(
+      ticketTitle({ id: "J03", title: "Fix the 10 failing tests in tests/test-https.js", concern: "tests" }),
+    ).toBe("Fix 10 failing tests in test-https.js");
+    expect(
+      ticketTitle({ id: "J03", title: "Fix the 1 failing test in test/socket.test.js", concern: "tests" }),
+    ).toBe("Fix 1 failing test in socket.test.js");
+  });
+
+  it("names a per-file tests job without a count by the file alone", () => {
+    expect(
+      ticketTitle({ id: "J03", title: "Fix the failing tests in tests/test-https.js", concern: "tests" }),
+    ).toBe("Fix failing tests in test-https.js");
+  });
+
+  it("names the tests job for failures with no known file by its count", () => {
+    expect(
+      ticketTitle({ id: "J03", title: "Fix the 3 failing tests with no known file", concern: "tests" }),
+    ).toBe("Fix 3 failing tests");
+    expect(
+      ticketTitle({ id: "J03", title: "Fix the 1 failing test with no known file", concern: "tests" }),
+    ).toBe("Fix 1 failing test");
+  });
+
+  it("falls back for a tests job whose file name grows the name past 60 characters", () => {
+    const long = `Fix the 12 failing tests in tests/${"n".repeat(60)}.js`;
+    expect(ticketTitle({ id: "J03", title: long, concern: "tests" })).toBe("Fix failing tests");
+  });
+
   it("names a build job after the build", () => {
     expect(ticketTitle({ id: "J01", title: "Make npm run build exit 0", concern: "build" })).toBe(
       "Make the build pass again",
@@ -194,6 +223,12 @@ describe("ticketSummary", () => {
     expect(ticketSummary({ id: "J02", title: "Patch deps", concern: "deps" })).toBe(
       "Upgrade an outdated package (J02)",
     );
+  });
+
+  it("carries a per-file tests name with the job id", () => {
+    expect(
+      ticketSummary({ id: "J02", title: "Fix the 3 failing tests in tests/test-https.js", concern: "tests" }),
+    ).toBe("Fix 3 failing tests in test-https.js (J02)");
   });
 
   it("names a security job the plan never named after the package its title pins", () => {
