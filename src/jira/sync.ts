@@ -19,7 +19,9 @@
  * issue both ways. A link that failed retries on every later event of its
  * job, at most three tries per ticket, with issue writes spread one at a time
  * across all jobs; each failure warns once with the method, path and status,
- * never a token. A failing mirror only warns and never stops the night.
+ * never a token. A failing mirror only warns and never stops the night. A
+ * chat line that never arrives answers false; its short failure texts warn
+ * once each and never stop the ticket's own work.
  */
 
 import type { LogEvent } from "../log/jsonl-logger.js";
@@ -310,6 +312,8 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   const missingStatuses = new Set<string>();
   /** Agent names whose assign already failed; each is warned about once. */
   const failedAssignments = new Set<string>();
+  /** Chat failure texts already warned about; each distinct text warns once. */
+  const warnedNotifyFailures = new Set<string>();
   /** One promise chain per job: calls for one ticket run in order. */
   const chains = new Map<string, Promise<void>>();
   /** Issue-link tries spent per ticket; at most MAX_LINK_TRIES in total. */
@@ -325,6 +329,19 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       warn(message);
     } catch {
       // A broken warn must not take the night down; the chain moves on.
+    }
+  }
+
+  /**
+   * Warns each distinct failure text the notifier hands out, once per text.
+   * A failed chat line never stops the ticket's own work.
+   */
+  function drainNotifyFailures(chat: JiraNotifier): void {
+    for (const text of chat.lastFailures()) {
+      if (!warnedNotifyFailures.has(text)) {
+        warnedNotifyFailures.add(text);
+        warnMessage(text);
+      }
     }
   }
 
@@ -351,9 +368,10 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   async function notifyCreated(ticket: Ticket): Promise<void> {
     if (notifier === null) return;
     try {
-      await notifier.notify(
+      const ok = await notifier.notify(
         formatLine("created", { key: ticket.key, summary: ticket.summary, agent: "omega" }),
       );
+      if (!ok) drainNotifyFailures(notifier);
     } catch (error) {
       warnMessage(error instanceof Error ? error.message : String(error));
     }
@@ -502,7 +520,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   async function mirrorMove(ticket: Ticket, action: EventAction, status: string): Promise<void> {
     if (notifier !== null) {
       try {
-        await notifier.notify(
+        const ok = await notifier.notify(
           formatLine("moved", {
             key: ticket.key,
             summary: ticket.summary,
@@ -510,6 +528,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
             agent: agentNameFor(action.agentLabel),
           }),
         );
+        if (!ok) drainNotifyFailures(notifier);
       } catch (error) {
         warnMessage(error instanceof Error ? error.message : String(error));
       }

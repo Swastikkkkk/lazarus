@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { createJiraSync, parseAgentAccounts } from "../../src/jira/sync.js";
 import type { JiraClient, JiraIssueSummary } from "../../src/jira/client.js";
 import type { IssueTracker, TrackedIssue } from "../../src/jira/issues.js";
+import { createJiraNotifier } from "../../src/jira/notify.js";
 import type { JiraNotifier } from "../../src/jira/notify.js";
 import type { LogEvent } from "../../src/log/jsonl-logger.js";
 
 const NIGHT = "night-50683476196";
+const DISCORD_URL = "https://discord.example/webhooks/discord-secret-token";
+const SLACK_URL = "https://slack.example/webhooks/slack-secret-token";
 const LABEL_J01 = `lz-${NIGHT}-j01`;
 const LABEL_J02 = `lz-${NIGHT}-j02`;
 const LABEL_J03 = `lz-${NIGHT}-j03`;
@@ -461,15 +464,16 @@ describe("createJiraSync", () => {
 describe("createJiraSync with chat and GitHub issue wiring", () => {
   const JIRA_BASE = "https://jira.example.com";
 
-  /** A chat notifier fake that records every posted line, or throws. */
-  function fakeNotifier(settings: { fail?: boolean } = {}) {
+  /** A chat notifier fake that records every posted line, or throws or fails. */
+  function fakeNotifier(settings: { fail?: boolean; failTexts?: string[] } = {}) {
     const lines: string[] = [];
     const notifier: JiraNotifier = {
       notify: vi.fn(async (line: string) => {
         if (settings.fail) throw new Error("webhook down");
         lines.push(line);
-        return true;
+        return settings.failTexts === undefined;
       }),
+      lastFailures: vi.fn(() => settings.failTexts ?? []),
     };
     return { notifier, lines };
   }
@@ -666,6 +670,69 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     expect(calls).toContain(`labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`);
     // No token or webhook URL ever shows up in a warning.
     expect(warns.every((message) => !message.includes("https://"))).toBe(true);
+  });
+
+  it("warns once per distinct notify failure text and the night moves on", async () => {
+    const { client, calls } = fakeClient({});
+    const chat = fakeNotifier({
+      failTexts: ["Discord post failed with status 500 after 3 tries"],
+    });
+    const { sync, warns } = makeWiredSync(client, { notifier: chat.notifier });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    await sync.onEvent({ agent: "verifier", event: "tests.result", job: "J01", detail: {} });
+    // Every notify resolved false with the same text; the text warns once.
+    expect(warns).toEqual(["Discord post failed with status 500 after 3 tries"]);
+    // The failed chat lines never stopped the ticket's own work.
+    expect(calls).toContain("transition LAZ-1 In Progress");
+    expect(calls).toContain("transition LAZ-1 Gate");
+  });
+
+  it("stays quiet when a false notify hands out no failure text", async () => {
+    const { client } = fakeClient({});
+    const chat = fakeNotifier({ failTexts: [] });
+    const { sync, warns } = makeWiredSync(client, { notifier: chat.notifier });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    expect(warns).toEqual([]);
+  });
+
+  it("warns once for the down webhook while the healthy one keeps its line", async () => {
+    const discordLines: string[] = [];
+    const fetchImpl = vi.fn(async (url: unknown, init: RequestInit | undefined) => {
+      if (String(url) === DISCORD_URL) {
+        discordLines.push(String(JSON.parse(init?.body ?? "{}").content));
+        return new Response("{}", { status: 200 });
+      }
+      return new Response("{}", { status: 500 });
+    });
+    const notifier = createJiraNotifier({
+      env: {
+        JIRA_CHAT_UPDATES: "1",
+        DISCORD_WEBHOOK_URL: DISCORD_URL,
+        SLACK_WEBHOOK_URL: SLACK_URL,
+      },
+      fetch: fetchImpl as unknown as typeof fetch,
+      sleep: async () => {},
+    });
+    const { client, calls } = fakeClient({});
+    const { sync, warns } = makeWiredSync(client, { notifier });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    // Discord got both lines even though Slack never answers.
+    expect(discordLines).toEqual([
+      "🆕 LAZ-1 Make the build pass again (J01) · planned by Omega",
+      "🎫 LAZ-1 Make the build pass again (J01) → In Progress · Tirion",
+    ]);
+    // Slack's 500 fails three tries per line and warns once; no URL rides along.
+    expect(warns).toEqual(["Slack post failed with status 500 after 3 tries"]);
+    expect(
+      warns.every((message) => !message.includes("https://") && !message.includes("token")),
+    ).toBe(true);
+    // The ticket's own work went on.
+    expect(calls).toContain("transition LAZ-1 In Progress");
   });
 
   it("retries the failed issue link on the next event, giving one issue, one link and one comment", async () => {
