@@ -2,78 +2,134 @@ import { describe, expect, it } from "vitest";
 import { link, toSlack, toDiscord, toPlain } from "../../src/handover/links.js";
 
 describe("link", () => {
-  it("returns [label](url) for a valid http URL", () => {
-    expect(link("Upgrade uuid safely", "https://jira.example.com/browse/KAN-34")).toBe(
-      "[Upgrade uuid safely](https://jira.example.com/browse/KAN-34)",
-    );
+  it("renders [label](url) for an http or https url", () => {
+    expect(link("Upgrade uuid", "https://a.b/c")).toBe("[Upgrade uuid](https://a.b/c)");
+    expect(link("Upgrade uuid", "http://a.b/c")).toBe("[Upgrade uuid](http://a.b/c)");
   });
 
-  it("returns just the label when url is empty", () => {
-    expect(link("Upgrade uuid safely", "")).toBe("Upgrade uuid safely");
+  it("turns [ and ] in the label into ( and )", () => {
+    expect(link("Fix [x] now", "https://a.b/c")).toBe("[Fix (x) now](https://a.b/c)");
   });
 
-  it("returns just the label when url is not http/https", () => {
-    expect(link("Upgrade uuid safely", "ftp://example.com")).toBe("Upgrade uuid safely");
-    expect(link("Upgrade uuid safely", "mailto:test@example.com")).toBe("Upgrade uuid safely");
+  it("returns just the label when the url is empty, missing or not http(s)", () => {
+    expect(link("Upgrade uuid", "")).toBe("Upgrade uuid");
+    expect(link("Upgrade uuid", undefined)).toBe("Upgrade uuid");
+    expect(link("Upgrade uuid", "javascript:alert(1)")).toBe("Upgrade uuid");
+    expect(link("Upgrade uuid", "ftp://a.b")).toBe("Upgrade uuid");
   });
 
-  it("escapes [ and ] in the label to ( and )", () => {
-    expect(link("[test]", "https://example.com")).toBe("([test])(https://example.com)");
+  it("percent-encodes ) and spaces in the url so the link never ends early", () => {
+    expect(link("Upgrade uuid", "https://a.b/c)")).toBe("[Upgrade uuid](https://a.b/c%29)");
+    expect(link("Upgrade uuid", "https://a.b/c d")).toBe("[Upgrade uuid](https://a.b/c%20d)");
+    expect(link("Upgrade uuid", "https://a.b/c) d")).toBe("[Upgrade uuid](https://a.b/c%29%20d)");
   });
 });
 
 describe("toSlack", () => {
-  it("converts [label](url) to <label|url>", () => {
-    expect(toSlack("[Upgrade uuid safely](https://jira.example.com/browse/KAN-34)")).toBe(
-      "<Upgrade uuid safely|https://jira.example.com/browse/KAN-34>",
+  it("puts the url first: <url|label>", () => {
+    expect(toSlack("✅ [Upgrade uuid](https://a.b/c) · merged")).toBe(
+      "✅ <https://a.b/c|Upgrade uuid> · merged",
     );
   });
 
-  it("converts **bold** to *bold*", () => {
-    expect(toSlack("**Upgrade uuid safely**")).toBe("*Upgrade uuid safely*");
+  it("replaces a | inside a label with /", () => {
+    expect(toSlack("[a|b](https://a.b/c)")).toBe("<https://a.b/c|a/b>");
   });
 
-  it("replaces &, <, > with entities", () => {
-    expect(toSlack("a & b < c > d")).toBe("a &amp; b &lt; c &gt; d");
+  it("escapes &, < and > in the label and in the url", () => {
+    expect(toSlack("[a < b & c](https://a.b/?x=1&y=2)")).toBe(
+      "<https://a.b/?x=1&amp;y=2|a &lt; b &amp; c>",
+    );
   });
 
-  it("replaces | in label with /", () => {
-    expect(toSlack("[label|with|pipes](url)")).toBe("<label/with/pipes|url>");
+  it("escapes plain text but keeps a | outside a label", () => {
+    expect(toSlack("1 < 2 & 3 > 2 | ok")).toBe("1 &lt; 2 &amp; 3 &gt; 2 | ok");
   });
 
-  it("handles text with no links", () => {
-    expect(toSlack("just plain text")).toBe("just plain text");
+  it("turns **bold** into *bold*", () => {
+    expect(toSlack("**4 fixes** merged")).toBe("*4 fixes* merged");
+  });
+
+  it("turns two links in one text", () => {
+    expect(toSlack("a [one](https://a.b/1) b [two](https://a.b/2) c")).toBe(
+      "a <https://a.b/1|one> b <https://a.b/2|two> c",
+    );
+  });
+
+  it("keeps [not a link] and non-http links as they are", () => {
+    expect(toSlack("[not a link]")).toBe("[not a link]");
+    expect(toSlack("[x](ftp://a.b)")).toBe("[x](ftp://a.b)");
+  });
+
+  it("still escapes text that is not a link", () => {
+    expect(toSlack("[x](ftp://a.b/?q=1&2)")).toBe("[x](ftp://a.b/?q=1&amp;2)");
+  });
+
+  it("keeps an empty string empty", () => {
+    expect(toSlack("")).toBe("");
   });
 });
 
 describe("toDiscord", () => {
-  it("converts [label](url) to [label](<url>)", () => {
-    expect(
-      toDiscord("[Upgrade uuid safely](https://jira.example.com/browse/KAN-34)"),
-    ).toBe("[Upgrade uuid safely](<https://jira.example.com/browse/KAN-34>)");
+  it("wraps the url in angle brackets and escapes nothing", () => {
+    expect(toDiscord("✅ [Upgrade uuid](https://a.b/c) · merged")).toBe(
+      "✅ [Upgrade uuid](<https://a.b/c>) · merged",
+    );
   });
 
-  it("keeps **bold** as **bold**", () => {
-    expect(toDiscord("**Upgrade uuid safely**")).toBe("**Upgrade uuid safely**");
+  it("keeps <, &, | and ** as they are", () => {
+    expect(toDiscord("1 < 2 & 3")).toBe("1 < 2 & 3");
+    expect(toDiscord("**4 fixes** merged")).toBe("**4 fixes** merged");
   });
 
-  it("replaces &, <, > with entities", () => {
-    expect(toDiscord("a & b < c > d")).toBe("a &amp; b &lt; c &gt; d");
+  it("turns two links in one text", () => {
+    expect(toDiscord("a [one](https://a.b/1) b [two](https://a.b/2) c")).toBe(
+      "a [one](<https://a.b/1>) b [two](<https://a.b/2>) c",
+    );
+  });
+
+  it("keeps [not a link] and non-http links as they are", () => {
+    expect(toDiscord("[not a link]")).toBe("[not a link]");
+    expect(toDiscord("[x](ftp://a.b)")).toBe("[x](ftp://a.b)");
+  });
+
+  it("keeps an empty string empty", () => {
+    expect(toDiscord("")).toBe("");
   });
 });
 
 describe("toPlain", () => {
-  it("converts [label](url) to \"label: url\"", () => {
-    expect(
-      toPlain("[Upgrade uuid safely](https://jira.example.com/browse/KAN-34)"),
-    ).toBe("Upgrade uuid safely: https://jira.example.com/browse/KAN-34");
+  it("renders label: url", () => {
+    expect(toPlain("✅ [Upgrade uuid](https://a.b/c) · merged")).toBe(
+      "✅ Upgrade uuid: https://a.b/c · merged",
+    );
   });
 
-  it("converts **bold** to just the text inside", () => {
-    expect(toPlain("**Upgrade uuid safely**")).toBe("Upgrade uuid safely");
+  it("drops the ** bold markers and keeps < and & as they are", () => {
+    expect(toPlain("**4 fixes** merged")).toBe("4 fixes merged");
+    expect(toPlain("1 < 2 & 3")).toBe("1 < 2 & 3");
   });
 
-  it("replaces &, <, > with entities", () => {
-    expect(toPlain("a & b < c > d")).toBe("a &amp; b &lt; c &gt; d");
+  it("turns two links in one text", () => {
+    expect(toPlain("a [one](https://a.b/1) b [two](https://a.b/2) c")).toBe(
+      "a one: https://a.b/1 b two: https://a.b/2 c",
+    );
+  });
+
+  it("keeps [not a link] and non-http links as they are", () => {
+    expect(toPlain("[not a link]")).toBe("[not a link]");
+    expect(toPlain("[x](ftp://a.b)")).toBe("[x](ftp://a.b)");
+  });
+
+  it("keeps an empty string empty", () => {
+    expect(toPlain("")).toBe("");
+  });
+});
+
+describe("malformed link syntax stays as it is", () => {
+  it("keeps unclosed brackets and parens as text", () => {
+    expect(toSlack("[unclosed label")).toBe("[unclosed label");
+    expect(toDiscord("[a]x(b)")).toBe("[a]x(b)");
+    expect(toPlain("[a](unclosed")).toBe("[a](unclosed");
   });
 });

@@ -1,60 +1,96 @@
 /** Pure text transformations for link rendering in different chat targets. */
 
-/** Returns "[label](url)" when url is a non-empty http or https URL, else just the label.
- * "[" and "]" in the label become "(" and "). */
-export function link(label: string, url: string): string {
-  if (/^https?:\/\//i.test(url)) {
-    // Check if label contains [ or ]
-    const hasBrackets = label.includes("[") || label.includes("]");
-    if (hasBrackets) {
-      // When label has brackets, keep them and wrap in (..) then add (url)
-      return `(${label})(${url})`;
+type TextPart = { kind: "text"; text: string };
+type LinkPart = { kind: "link"; label: string; url: string };
+type Part = TextPart | LinkPart;
+
+/** Returns "[label](url)" when the url is an http or https URL, else just the label.
+ * "[" and "]" in the label become "(" and ")". ")" and spaces in the url are
+ * percent-encoded so the link never ends early. */
+export function link(label: string, url: string | undefined): string {
+  if (url === undefined || !/^https?:\/\//i.test(url)) return label;
+  const safeLabel = label.replaceAll("[", "(").replaceAll("]", ")");
+  const safeUrl = url.replaceAll(")", "%29").replaceAll(" ", "%20");
+  return `[${safeLabel}](${safeUrl})`;
+}
+
+/** Splits text into text and link parts. A "[label](url)" only becomes a link
+ * part when the url starts with http:// or https://; everything else stays text. */
+function splitLinks(text: string): Part[] {
+  const parts: Part[] = [];
+  let plain = "";
+  let i = 0;
+  while (i < text.length) {
+    const open = text.indexOf("[", i);
+    if (open < 0) {
+      plain += text.slice(i);
+      break;
+    }
+    const close = text.indexOf("]", open + 1);
+    const urlEnd = text.indexOf(")", open + 1);
+    const url =
+      close >= 0 && urlEnd >= close + 2 && text[close + 1] === "("
+        ? text.slice(close + 2, urlEnd)
+        : undefined;
+    if (url === undefined || !/^https?:\/\//i.test(url)) {
+      plain += text.slice(i, open + 1);
+      i = open + 1;
+      continue;
+    }
+    plain += text.slice(i, open);
+    if (plain !== "") {
+      parts.push({ kind: "text", text: plain });
+      plain = "";
+    }
+    parts.push({ kind: "link", label: text.slice(open + 1, close), url });
+    i = urlEnd + 1;
+  }
+  if (plain !== "") parts.push({ kind: "text", text: plain });
+  return parts;
+}
+
+/** Turns markdown links into Slack format: "<url|label>". In text and labels,
+ * "&", "<" and ">" become "&amp;", "&lt;" and "&gt;"; a "|" inside a label
+ * becomes "/" and "**bold**" becomes "*bold*". */
+export function toSlack(text: string): string {
+  const escaped = text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  let out = "";
+  for (const part of splitLinks(escaped)) {
+    if (part.kind === "link") {
+      out += `<${part.url}|${part.label.replaceAll("|", "/")}>`;
     } else {
-      // When label has no brackets, return [label](url)
-      return `[${label}](${url})`;
+      out += part.text;
     }
   }
-  return label;
+  return out.replace(/\*\*([^*]+)\*\*/g, "*$1*");
 }
 
-/** Turns links into Slack format: "<label|url>" and "*x*" for bold.
- * In all other text and in labels, "&", "<" and ">" become "&amp;", "&lt;" and "&gt;".
- * A "|" in a label becomes "/". */
-export function toSlack(text: string): string {
-  let result = text;
-  // Replace &, <, > first so they are not re-interpreted
-  result = result.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  // Replace | in labels with /
-  result = result.replace(/\|/g, "/");
-  // Convert [label](url) to <label|url>
-  result = result.replace(/\[([^\]]*)\]\(([^)]+)\)/g, "<$1|$2>");
-  // Convert **bold** to *bold*
-  result = result.replace(/\*\*([^*]+)\*\*/g, "*$1*");
-  return result;
-}
-
-/** Turns links into Discord format: "[label](<url>)" and keeps bold.
- * Discord shows no link preview, so the URL is in angle brackets but not auto-expanded. */
+/** Turns markdown links into Discord format: "[label](<url>)". No escaping. */
 export function toDiscord(text: string): string {
-  let result = text;
-  // Replace &, <, > first
-  result = result.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  // Convert [label](url) to [label](<url>)
-  result = result.replace(/\[([^\]]*)\]\(([^)]+)\)/g, "[$1](<$2>)");
-  // Convert **bold** to *bold* (keep as-is since bold stays)
-  // Actually bold stays as **bold** in Discord per the spec
-  return result;
+  let out = "";
+  for (const part of splitLinks(text)) {
+    if (part.kind === "link") {
+      out += `[${part.label}](<${part.url}>)`;
+    } else {
+      out += part.text;
+    }
+  }
+  return out;
 }
 
-/** Turns links into plain format: "label: url" and "x" for bold.
- * "**x**" becomes "x". */
+/** Turns markdown links into "label: url" and drops the "**" bold markers.
+ * No escaping. */
 export function toPlain(text: string): string {
-  let result = text;
-  // Replace &, <, >
-  result = result.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  // Convert [label](url) to "label: url"
-  result = result.replace(/\[([^\]]*)\]\(([^)]+)\)/g, "$1: $2");
-  // Convert **bold** to just the text inside
-  result = result.replace(/\*\*([^*]+)\*\*/g, "$1");
-  return result;
+  let out = "";
+  for (const part of splitLinks(text)) {
+    if (part.kind === "link") {
+      out += `${part.label}: ${part.url}`;
+    } else {
+      out += part.text;
+    }
+  }
+  return out.replace(/\*\*([^*]+)\*\*/g, "$1");
 }
