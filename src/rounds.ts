@@ -302,7 +302,14 @@ function watchFailureReason(error: unknown): string {
  * check that was not taken. Returns the watch and change counts.
  */
 export async function runWatch(deps: WatchDeps): Promise<WatchResult> {
-  let baseline = await deps.check();
+  let baseline: WatchCheck;
+  try {
+    baseline = await deps.check();
+  } catch (error) {
+    // The very first check failed: log and return with no watches taken.
+    await deps.log("night.watch.failed", { watch: 0, reason: watchFailureReason(error) });
+    return { watches: 0, changes: 0 };
+  }
   let watches = 0;
   let changes = 0;
   while (deps.hasRoomForWatch()) {
