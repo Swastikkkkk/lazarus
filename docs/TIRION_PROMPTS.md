@@ -162,6 +162,31 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 138 | Readable ticket names for logs with no plan, guessed from the job title | built (bca628d); 1452 tests |
 | 140 | Retry a GitHub issue link that failed, after KAN-18 missed its issue in the 6-hour night | built (d725444); 1455 tests; applies from the next leg or night |
 | 141 | GitHub issue text: "Night:" on its own paragraph; "advisories" counts as security for names | built (87d2bd3); 1457 tests |
+| 142 | Clear the 9 findings that turned the SonarQube gate red | built (4124003); 1475 tests; gate on main green again |
+| 143 | A public certificate or a replaced fixture key passes the policy, real secrets still fail | built (2c4c9a3); 1489 tests |
+| 144 | One job per failing test file, with a done condition that can be met | built (c9d1174); 1507 tests |
+| 145 | Renamed assertions, partly fixed jobs, a second pass for verification and gate | built (a4b82e9); committed with 2 failing tests; repaired by 154, and the workflow now tests before it commits |
+| 146 | Retries change the model, throttled work is kept, the Planner asks again after bad JSON | built (8f34313); 1532 tests |
+| 147 | No repeated Jira moves; GitHub labels are made once; issue writes in one queue | built (6d33425); 1515 tests |
+| 149 | Slack and Discord posts in order, with retries and a warning when one is lost | built (8450f03); 1560 tests, with the 2 failures from 145 |
+| 150 | Every key header on a line is judged; the key itself never reaches a log | built (5e93b47); policy tests 132 |
+| 151 | Label color GitHub accepts; long test errors read in full | built (7755155); 1568 tests, with the 2 failures from 145 |
+| 152 | Partly fixed jobs in the report | built (5ca667c); 1640 tests; first run lost to a merge conflict, tests added by 164 |
+| 153 | Model rotation goes around the list | built (610a05e); 1570 tests, with the 2 failures from 145 |
+| 154 | The last retry is a real third attempt | built (bb46dde); 1585 tests, all pass; the rest moved to 157 |
+| 155 | Jobs that write tests for untested lines, instead of idling | built (273d6ee); 1639 tests |
+| 156 | One log per night, across restarts | built (2f5facc); 1617 tests |
+| 157 | A crashed test run never counts as a fix | built (7690d84); 1606 tests |
+| 159 | The Verifier checks test-writing jobs; the baseline moves with each merge | built (3b241af); 1662 tests |
+| 160 | Restarts and time down in the report | built (f5a6734); 1680 tests |
+| 161 | "/lazarus goodnight 6" gives at least 6 hours | built (86b73c6); 1640 tests |
+| 162 | Findings with no safe fix are remembered between nights | built (47104a5); 1697 tests; merged from its saved patch after a conflict in two report files (both sides kept, one duplicate import line dropped by hand) |
+| 163 | Each test job has its own ticket name | built (802b468); built |
+| 164 | Partly fixed notes on Jira and GitHub; tests for 152 | built (b4a278d); 1710 tests |
+| 165 | A timed-out Surgeon continues its session; a model that keeps failing is benched | built (7df8b46); 1680 tests; its own tests came with 167 |
+| 166 | The Surgeon may run a fast suite, and looks for state shared between test files | built (b19e0e8); 1666 tests |
+| 168 | A failed gate names the rule, file and line | built (f6c4787); 1728 tests |
+| 169 | Known findings leave the Planner's counts too | built (f602192); 1739 tests |
 
 ## Standing rules
 
