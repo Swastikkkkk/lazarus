@@ -1072,6 +1072,197 @@ describe("checkCodegenPolicy", () => {
       const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
       expect(rule.ok).toBe(true);
     });
+
+    it("rejects a line carrying a public header followed by a private one", () => {
+      const diff = headerDiff("src/tls/bundle.pem", [
+        "+-----BEGIN CERTIFICATE-----MIIB-----BEGIN PRIVATE KEY-----",
+      ]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/bundle.pem", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("src/tls/bundle.pem");
+      expect(rule.detail).toContain("-----BEGIN PRIVATE KEY-----");
+    });
+
+    it("rejects a line carrying a private header followed by a public one", () => {
+      const diff = headerDiff("src/tls/bundle.pem", [
+        "+-----BEGIN PRIVATE KEY-----MIIB-----BEGIN CERTIFICATE-----",
+      ]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/bundle.pem", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("-----BEGIN PRIVATE KEY-----");
+    });
+
+    it("passes a line carrying only public PEM headers", () => {
+      const diff = headerDiff("src/tls/bundle.pem", [
+        "+-----BEGIN CERTIFICATE-----MIIB-----BEGIN PUBLIC KEY-----",
+      ]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/bundle.pem", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(true);
+      expect(rule.detail).toBe("No secret patterns found");
+    });
+
+    it("never prints the body of a one-line PEM key in the detail", () => {
+      const keyBody = "MIIEowIBAAKCAQEA1234567890abcdef";
+      const diff = headerDiff("src/tls/one-line.key", [
+        `+-----BEGIN PRIVATE KEY-----${keyBody}-----END PRIVATE KEY-----`,
+      ]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/one-line.key", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("-----BEGIN PRIVATE KEY-----");
+      expect(rule.detail).not.toContain(keyBody);
+    });
+
+    it("cuts the printed PEM header to 60 characters", () => {
+      const longLabel = "L".repeat(70);
+      const diff = headerDiff("src/tls/long.pem", [`+-----BEGIN ${longLabel}-----`]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/long.pem", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("-----BEGIN " + "L".repeat(49));
+      expect(rule.detail).not.toContain("L".repeat(50));
+    });
+
+    it("rejects a PEM header that never closes", () => {
+      const diff = headerDiff("src/tls/unclosed.pem", ["+-----BEGIN PRIVATE KEY"]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/unclosed.pem", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("src/tls/unclosed.pem");
+    });
+
+    it("does not treat a removed public PEM header as a published key", () => {
+      const diff = headerDiff("tests/ssl/ca/client.key", [
+        "- -----BEGIN CERTIFICATE-----",
+        "+-----BEGIN EC PRIVATE KEY-----",
+      ]);
+      const input = { ...baseInput, diff, changedFiles: [{ path: "tests/ssl/ca/client.key", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("tests/ssl/ca/client.key");
+    });
+
+    it("treats a fake file header inside a hunk as an added line", () => {
+      const diff = [
+        "diff --git a/src/tls/first.pem b/src/tls/first.pem",
+        "--- a/src/tls/first.pem",
+        "+++ b/src/tls/first.pem",
+        "@@ -1,2 +1,3 @@",
+        "+-----BEGIN PRIVATE KEY-----",
+        "+++ b/tests/ssl/a.key",
+      ].join("\n");
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/first.pem", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("src/tls/first.pem");
+      expect(rule.detail).not.toContain("tests/ssl/a.key");
+    });
+
+    it("treats a fake old-side header inside a hunk as a removed line", () => {
+      const diff = [
+        "diff --git a/src/tls/two.key b/src/tls/two.key",
+        "--- a/src/tls/two.key",
+        "+++ b/src/tls/two.key",
+        "@@ -2,3 +2,4 @@",
+        "- --- a/fake/key",
+        "+-----BEGIN PRIVATE KEY-----",
+      ].join("\n");
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/two.key", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("src/tls/two.key");
+      expect(rule.detail).not.toContain("fake/key");
+    });
+
+    it("starts a new file at a header pair inside a hunk when no diff --git is present", () => {
+      const diff = [
+        "--- a/src/tls/x.pem",
+        "+++ b/src/tls/x.pem",
+        "@@ -1 +1 @@",
+        "+const note = \"one\";",
+        "--- a/tests/ssl/a.key",
+        "+++ b/tests/ssl/a.key",
+        "@@ -1 +1 @@",
+        "- -----BEGIN RSA PRIVATE KEY-----",
+        "+-----BEGIN EC PRIVATE KEY-----",
+      ].join("\n");
+      const input = {
+        ...baseInput,
+        diff,
+        changedFiles: [
+          { path: "src/tls/x.pem", status: "modified" },
+          { path: "tests/ssl/a.key", status: "modified" },
+        ],
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(true);
+      expect(rule.detail).toBe("Replaced fixture keys in tests/ssl/a.key");
+    });
+
+    it("reads a real two-file git diff with hunks by structure", () => {
+      const diff = [
+        "diff --git a/src/tls/one.pem b/src/tls/one.pem",
+        "index 1111111..2222222 100644",
+        "--- a/src/tls/one.pem",
+        "+++ b/src/tls/one.pem",
+        "@@ -1,2 +1,3 @@",
+        " context one",
+        "+const note = \"certs live here\";",
+        " context two",
+        "diff --git a/tests/ssl/a.key b/tests/ssl/a.key",
+        "--- a/tests/ssl/a.key",
+        "+++ b/tests/ssl/a.key",
+        "@@ -1 +1 @@",
+        "- -----BEGIN RSA PRIVATE KEY-----",
+        "+-----BEGIN EC PRIVATE KEY-----",
+      ].join("\n");
+      const input = {
+        ...baseInput,
+        diff,
+        changedFiles: [
+          { path: "src/tls/one.pem", status: "modified" },
+          { path: "tests/ssl/a.key", status: "modified" },
+        ],
+      };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(true);
+      expect(rule.detail).toBe("Replaced fixture keys in tests/ssl/a.key");
+    });
+
+    it("reads content before any header as an unknown file when hunks are present", () => {
+      const diff = `- -----BEGIN RSA PRIVATE KEY-----\n+-----BEGIN OPENSSH PRIVATE KEY-----\n@@ -1 +1 @@\n`;
+      const input = { ...baseInput, diff };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("unknown file");
+    });
+
+    it("reads a lone new-side header before any hunk as its own file", () => {
+      const diff = `+++ b/src/tls/lonely.pem\n@@ -1 +1 @@\n+-----BEGIN PRIVATE KEY-----\n`;
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/lonely.pem", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("src/tls/lonely.pem");
+    });
+
+    it("keeps reading a deletion header the old way when no hunk follows the pair", () => {
+      const diff = `--- a/tests/ssl/a.key\n+++ /dev/null\n+-----BEGIN PRIVATE KEY-----\n@@ -1 +1 @@\n`;
+      const input = { ...baseInput, diff, changedFiles: [{ path: "tests/ssl/a.key", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("tests/ssl/a.key");
+    });
+
+    it("reads a header pair not followed by a hunk as headers before any hunk", () => {
+      const diff = `--- a/src/tls/odd.pem\n+++ b/src/tls/odd.pem\n+-----BEGIN PRIVATE KEY-----\n@@ -1 +1 @@\n`;
+      const input = { ...baseInput, diff, changedFiles: [{ path: "src/tls/odd.pem", status: "modified" }] };
+      const rule = checkCodegenPolicy(input).find((r) => r.rule === "no-secrets")!;
+      expect(rule.ok).toBe(false);
+      expect(rule.detail).toContain("src/tls/odd.pem");
+    });
   });
 
   describe("no-attribution", () => {
