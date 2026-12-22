@@ -1070,6 +1070,19 @@ const STACK_PATH_TOKEN = /[^\s()[\]{},:;'"]*[\\/][^\s()[\]{},:;'"]*/g;
 const TAP_BLOCK_END = /^\s*\.\.\.\s*$/;
 
 /**
+ * A YAML block scalar indicator that may follow "actual:" when tape prints a
+ * long value: "|", "|-", "|+", ">", ">-", ">+", with an optional explicit
+ * indent digit. The value itself sits on the following deeper-indented lines,
+ * never on the "actual:" line.
+ */
+const TAP_BLOCK_SCALAR = /^[|>][+-]?[0-9]*$/;
+
+/** How much whitespace a line starts with, counted in characters. */
+function indentWidth(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+/**
  * Groups the failing tests of a TAP-style output by the test file they
  * belong to, so the planner can split one impossible "fix every failing
  * test" job into one doable job per test file.
@@ -1084,7 +1097,9 @@ const TAP_BLOCK_END = /^\s*\.\.\.\s*$/;
  * path is read against repoPath, the directory the tests ran in. Failures
  * with no test file found go into one group with file "". Groups are sorted
  * by file; errors holds at most 3 distinct "actual:" values per group, each
- * cut to 160 characters.
+ * cut to 160 characters. An "actual:" whose value is a YAML block indicator
+ * ("|-" and friends, which tape prints for long values) contributes the
+ * first non-empty line of that block instead of the indicator itself.
  */
 export function parseFailedTestGroups(output: string, repoPath: string): FailedTestGroup[] {
   const repoRoot = path.resolve(repoPath);
@@ -1136,10 +1151,26 @@ export function parseFailedTestGroups(output: string, repoPath: string): FailedT
       rawErrors.set(file, []);
     }
     group.names.push(failedTestName(currentHeader, assertion));
-    for (const blockLine of block) {
-      const actual = /^\s*actual:\s*(.*)$/.exec(blockLine);
-      if (actual !== null && actual[1].trim() !== "") {
-        rawErrors.get(file)?.push(actual[1].trim());
+    for (let lineIndex = 0; lineIndex < block.length; lineIndex++) {
+      const actual = /^\s*actual:\s*(.*)$/.exec(block[lineIndex]);
+      if (actual === null) continue;
+      const value = actual[1].trim();
+      if (value === "") continue;
+      if (!TAP_BLOCK_SCALAR.test(value)) {
+        rawErrors.get(file)?.push(value);
+        continue;
+      }
+      // Tape prints a long value as a YAML block ("actual: |-"): the value
+      // is on the following deeper-indented lines. Keep the first non-empty
+      // one; an empty block holds no error.
+      const actualIndent = indentWidth(block[lineIndex]);
+      for (let content = lineIndex + 1; content < block.length; content++) {
+        const contentLine = block[content];
+        if (contentLine.trim() === "") continue;
+        if (indentWidth(contentLine) > actualIndent) {
+          rawErrors.get(file)?.push(contentLine.trim());
+        }
+        break;
       }
     }
   }

@@ -58,8 +58,11 @@ export interface IssueTrackerOptions {
 
 const API_BASE = "https://api.github.com";
 
-/** The color GitHub gives a label the crew creates. */
-const LABEL_COLOR = "#0e8a16";
+/**
+ * The color GitHub gives a label the crew creates. GitHub's label API takes
+ * the six hex digits without the leading "#"; with it the API answers 422.
+ */
+const LABEL_COLOR = "0e8a16";
 
 /** The shape of one issue as the issues endpoints return it. */
 interface IssueResponse {
@@ -67,6 +70,28 @@ interface IssueResponse {
   html_url?: string;
   title?: unknown;
   body?: unknown;
+}
+
+/**
+ * True when a 422 label answer says the label already exists: the JSON body
+ * holds an errors entry with the code "already_exists". A body that does not
+ * parse, or one without that entry, is not "already exists".
+ */
+async function labelAlreadyExists(response: Response): Promise<boolean> {
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    return false;
+  }
+  const errors = (data as { errors?: unknown } | null | undefined)?.errors;
+  if (!Array.isArray(errors)) return false;
+  return errors.some(
+    (entry: unknown) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      (entry as { code?: unknown }).code === "already_exists",
+  );
 }
 
 /** Maps a GitHub issue answer onto the crew's view of it. */
@@ -131,22 +156,30 @@ export function createIssueTracker(
    * Makes sure the repository has a label before an issue call needs it:
    * GitHub creates a label on first use, and two requests doing that at once
    * can fail. One promise per name is remembered, so calls at the same time
-   * share one request; a 422 answer means the label already exists. A failed
-   * request is forgotten, so the next call tries again; any other failure
-   * only means the label could not be prepared, and the caller goes on with
-   * its own call.
+   * share one request. A 422 means the label already exists only when its
+   * answer says so; any other answer is a failure like a 500: the promise is
+   * forgotten, so the next call tries again, and the caller goes on with its
+   * own call either way.
    */
   function ensureLabel(name: string): Promise<void> {
     const preparing = preparingLabels.get(name);
     if (preparing !== undefined) return preparing;
     const started = request(`/repos/${repo}/labels`, "POST", { name, color: LABEL_COLOR }, [422])
-      .then(
-        () => undefined,
-        () => {
-          // A failed request is forgotten: the next call tries again.
-          preparingLabels.delete(name);
-        },
-      );
+      .then(async (response) => {
+        if (response.status === 422 && !(await labelAlreadyExists(response))) {
+          // A 422 that does not say "already exists" is a failure like any
+          // other: the catch below forgets it. The body stays out of it.
+          throw new Error(
+            `GitHub API POST /repos/${repo}/labels failed with status 422`,
+          );
+        }
+      })
+      .catch(() => {
+        // A failed request is forgotten: the next call tries again. The
+        // failure only means the label could not be prepared, so the caller
+        // goes on with its own issue call.
+        preparingLabels.delete(name);
+      });
     preparingLabels.set(name, started);
     return started;
   }

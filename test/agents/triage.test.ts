@@ -2635,6 +2635,63 @@ describe("parseFailedTestGroups", () => {
     expect(groups[0].errors).toEqual(["x".repeat(160)]);
   });
 
+  it("takes the first non-empty line of a YAML block value tape prints for long actuals", () => {
+    const output = [
+      "not ok 12 certificate expired",
+      "  ---",
+      "    actual: |-",
+      "",
+      "      { [Error: certificate has expired] code: 'CERT_HAS_EXPIRED' }",
+      "        further lines of the block are not kept",
+      "    at: Test.<anonymous> (/repo/tests/test-tls.js:9:9)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      {
+        file: "tests/test-tls.js",
+        names: ["certificate expired"],
+        errors: ["{ [Error: certificate has expired] code: 'CERT_HAS_EXPIRED' }"],
+      },
+    ]);
+  });
+
+  it("reads a folded block value (\">-\") the same way", () => {
+    const output = [
+      "not ok 3 folded",
+      "  ---",
+      "    actual: >-",
+      "      socket hang up",
+      "    at: Test.<anonymous> (/repo/tests/test-fold.js:2:2)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "tests/test-fold.js", names: ["folded"], errors: ["socket hang up"] },
+    ]);
+  });
+
+  it("holds no error for an empty block value", () => {
+    const output = [
+      "not ok 1 empty",
+      "  ---",
+      "    actual: |-",
+      "    at: Test.<anonymous> (/repo/tests/test-empty.js:1:1)",
+      "  ...",
+      "not ok 2 empty folded",
+      "  ---",
+      "    actual: >",
+      "    at: Test.<anonymous> (/repo/tests/test-empty.js:2:2)",
+      "  ...",
+      "not ok 3 empty value",
+      "  ---",
+      "    actual:",
+      "    at: Test.<anonymous> (/repo/tests/test-empty.js:3:3)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "tests/test-empty.js", names: ["empty", "empty folded", "empty value"], errors: [] },
+    ]);
+  });
+
   it("ends a block at the next TAP record when there is no '  ...' line", () => {
     const output = [
       "not ok 1 first",

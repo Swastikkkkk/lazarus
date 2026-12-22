@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/151-label-color.md",
+  "model": "nvidia2/qwen/qwen4-35b-a3b",
+  "started": "2026-12-22T08:20:39Z",
+  "finished": "2026-12-22T08:35:45Z",
+  "exit": 0,
+  "run_id": "51008879825"
+}
