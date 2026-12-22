@@ -1769,7 +1769,7 @@ describe("buildVitals", () => {
     // no lockfile in the checkout: npm install, not npm ci
     expect(vitals.install).toEqual({ command: "npm install", exitCode: 0, ok: true });
     expect(vitals.build).toMatchObject({ command: "npm run build", exitCode: 0, ok: true, outputTail: "built" });
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true, failedNames: [], failedGroups: [] });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true, durationSeconds: 0, failedNames: [], failedGroups: [] });
     expect(vitals.audit.counts).toEqual({ info: 0, low: 1, moderate: 2, high: 1, critical: 1 });
     expect(vitals.audit.packages).toEqual(["form-data", "tough-cookie"]);
     expect(vitals.outdated).toEqual({ count: 2, names: ["form-data", "uuid"] });
@@ -1924,9 +1924,10 @@ describe("buildVitals", () => {
       checkpoints,
       runner: fakeRunner(PLAIN_RESPONSES, calls),
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+      now: FIXED_NOW,
     });
     expect(calls).toEqual(["npm test -- --coverage", "npm audit --json", "npm outdated --json"]);
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true, failedNames: [], failedGroups: [] });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true, durationSeconds: 0, failedNames: [], failedGroups: [] });
   });
 
   it("records an unparseable test output via the exit status", async () => {
@@ -1944,8 +1945,36 @@ describe("buildVitals", () => {
       env: NIGHT_ENV,
       runner,
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+      now: FIXED_NOW,
     });
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: null, failed: 1, parsed: false, failedNames: [], failedGroups: [] });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: null, failed: 1, parsed: false, durationSeconds: 0, failedNames: [], failedGroups: [] });
+  });
+
+  it("measures the wall time of the test command with the injected clock, rounded up", async () => {
+    const repoPath = await writePatient({ build: "true", test: "true" });
+    let ms = Date.parse("2026-12-19T21:04:11.532Z");
+    const now = (): Date => new Date(ms);
+    const inner = fakeRunner(PLAIN_RESPONSES);
+    // The clock only moves while the test command runs: 4.5 seconds of wall
+    // time, which rounds up to 5 whole seconds. The other commands see no time
+    // pass, so only the test command carries a duration.
+    const runner: CommandRunner = async (file, args, cwd) => {
+      const outcome = await inner(file, args, cwd);
+      if ([file, ...args].join(" ") === "npm test -- --coverage") {
+        ms += 4_500;
+      }
+      return outcome;
+    };
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+      now,
+    });
+
+    expect(vitals.tests.durationSeconds).toBe(5);
   });
 
   it("runs LAZARUS_PATIENT_TEST_COMMAND instead of the default", async () => {
@@ -1961,8 +1990,9 @@ describe("buildVitals", () => {
       env: { ...NIGHT_ENV, LAZARUS_PATIENT_TEST_COMMAND: "npm run test-cov" },
       runner,
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+      now: FIXED_NOW,
     });
-    expect(vitals.tests).toEqual({ command: "npm run test-cov", exitCode: 0, passed: 4, failed: 0, parsed: true, failedNames: [], failedGroups: [] });
+    expect(vitals.tests).toEqual({ command: "npm run test-cov", exitCode: 0, passed: 4, failed: 0, parsed: true, durationSeconds: 0, failedNames: [], failedGroups: [] });
     expect(calls).toContain("npm run test-cov");
   });
 
@@ -2000,8 +2030,9 @@ describe("buildVitals", () => {
       env: NIGHT_ENV,
       runner,
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+      now: FIXED_NOW,
     });
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: 3, failed: 2, parsed: true, failedNames: [], failedGroups: [] });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: 3, failed: 2, parsed: true, durationSeconds: 0, failedNames: [], failedGroups: [] });
   });
 
   it("groups the failing tests by file in the vitals", async () => {

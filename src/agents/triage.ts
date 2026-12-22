@@ -1643,6 +1643,12 @@ export interface VitalsTestResult {
   failed: number | null;
   /** True when the counts were parsed from the output; false means the exit status decided. */
   parsed: boolean;
+  /**
+   * The wall time of the test command in whole seconds, rounded up, measured
+   * with the injected clock. Absent when the checkpoint record predates the
+   * measurement: the planner then treats the duration as unknown.
+   */
+  durationSeconds?: number;
   /** Names of failing tests, capped at 500, when parsable from output. */
   failedNames?: string[];
   /** The failing tests grouped by test file, for per-file test jobs. */
@@ -1733,7 +1739,11 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
     // A stale lcov.info from a previous run would report gaps that are gone:
     // delete it before the test run so only the fresh report counts.
     await removeLcovReport(repoPath);
+    const startedAt = now().getTime();
     const outcome = await runner(testCommand.file, testCommand.args, repoPath);
+    // The wall time of the test command alone, rounded up to whole seconds:
+    // the planner uses it to tell a suite it can run whole from a slow one.
+    const durationSeconds = Math.ceil((now().getTime() - startedAt) / 1000);
     const output = `${outcome.stdout}\n${outcome.stderr}`;
     const counts = parseTestOutput(output);
     const failedNames = parseFailedTestNames(output);
@@ -1747,6 +1757,7 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
             passed: counts.passed,
             failed: counts.failed,
             parsed: true,
+            durationSeconds,
             failedNames,
             failedGroups,
             ...(coverageGaps !== undefined ? { coverageGaps } : {}),
@@ -1758,6 +1769,7 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
             passed: null,
             failed: outcome.exitCode === 0 ? 0 : 1,
             parsed: false,
+            durationSeconds,
             failedNames,
             failedGroups,
             ...(coverageGaps !== undefined ? { coverageGaps } : {}),

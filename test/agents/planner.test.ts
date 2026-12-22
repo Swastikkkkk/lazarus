@@ -629,7 +629,7 @@ describe("split tests jobs by test file", () => {
       "If a TLS certificate fixture expired or is signed too weakly, sign a new certificate with the key that is already in the repo. Do not create new private keys.",
     );
     expect(prompt).toContain(
-      "npm test also runs lint, which fails for older reasons. Do not fix lint; run only the test file named above.",
+      "npm test also runs lint, which fails for older reasons. Do not fix lint.",
     );
     expect(prompt).toContain("Wrap every command that can hang in timeout 60.");
     // the title and done condition still describe the whole group
@@ -665,6 +665,90 @@ describe("split tests jobs by test file", () => {
     expect(tests).toHaveLength(1);
     expect(tests[0].title).toBe("Fix the 2 failing tests");
     expect(tests[0].doneCondition).toBe("npm test exits 0 and reports 102 passing and 0 failing");
+  });
+});
+
+// -- fast suite guidance -----------------------------------------------------------
+
+describe("fast suite guidance", () => {
+  const FAST_LINE =
+    "The whole suite takes about 5 seconds: run it with LAZARUS_PATIENT_TEST_COMMAND to reproduce the failure first, and once more at the end to check that nothing else broke. Send its output to a file and read only the lines with 'not ok'.";
+  const SLOW_LINE =
+    "Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.";
+  const SHARED_STATE_LINE =
+    "If the file passes when it runs alone, an earlier test file in the same process leaves shared state behind (a pool, a global agent, a changed default). Find it by running that file together with the earlier ones, then fix the leak: in the library when the library shares state wrongly, else in the test file that leaves it behind.";
+  const MINIMAL_EDIT_LINE =
+    "Read at most a few files before the first edit. Make the smallest edit that could work early, run the check, then refine.";
+  const LINT_LINE = "npm test also runs lint, which fails for older reasons. Do not fix lint.";
+
+  /**
+   * Vitals with a known-file group, an unknown-file group, one coverage gap
+   * and the given suite duration: every job kind a fast suite can touch.
+   */
+  function vitalsWithDuration(durationSeconds: number | undefined): PatientVitals {
+    return {
+      ...HEALTHY,
+      tests: {
+        command: "npm test",
+        exitCode: 1,
+        passed: 100,
+        failed: 3,
+        parsed: true,
+        failedGroups: [
+          { file: "tests/test-https.js", names: ["https a", "https b"], errors: ["self signed certificate"] },
+          { file: "", names: ["orphan"], errors: ["boom"] },
+        ],
+        coverageGaps: [{ file: "request.js", lines: [74], total: 310 }],
+        ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+      },
+    };
+  }
+
+  it("gives a suite measured at 60 seconds or less the whole-suite line in the known-file tests and coverage jobs", () => {
+    for (const durationSeconds of [5, 60]) {
+      const plan = planJobs(vitalsWithDuration(durationSeconds));
+      const known = plan.jobs.find((job) => job.testFile === "tests/test-https.js");
+      const unknown = plan.jobs.find((job) => job.concern === "tests" && job.testFile === undefined);
+      const coverage = plan.jobs.find((job) => job.concern === "coverage");
+      expect(known?.tirionPrompt).toContain(FAST_LINE);
+      expect(known?.tirionPrompt).not.toContain(SLOW_LINE);
+      expect(coverage?.tirionPrompt).toContain(FAST_LINE);
+      expect(coverage?.tirionPrompt).not.toContain(SLOW_LINE);
+      // The replacement names only the jobs with a known file: the unknown-file
+      // tests job keeps the old line.
+      expect(unknown?.tirionPrompt).toContain(SLOW_LINE);
+      expect(unknown?.tirionPrompt).not.toContain(FAST_LINE);
+    }
+  });
+
+  it("carries the shared-state and minimal-edit rules and the short lint line in the known-file tests job", () => {
+    const plan = planJobs(vitalsWithDuration(5));
+    const known = plan.jobs.find((job) => job.testFile === "tests/test-https.js");
+    expect(known?.tirionPrompt).toContain(SHARED_STATE_LINE);
+    expect(known?.tirionPrompt).toContain(MINIMAL_EDIT_LINE);
+    expect(known?.tirionPrompt).toContain(LINT_LINE);
+    expect(known?.tirionPrompt).not.toContain("run only the test file named above");
+
+    // The two rules stay with the known-file jobs: the unknown-file group gets
+    // the short lint line but not them, and the coverage job gets neither.
+    const unknown = plan.jobs.find((job) => job.concern === "tests" && job.testFile === undefined);
+    expect(unknown?.tirionPrompt).toContain(LINT_LINE);
+    expect(unknown?.tirionPrompt).not.toContain(SHARED_STATE_LINE);
+    expect(unknown?.tirionPrompt).not.toContain(MINIMAL_EDIT_LINE);
+    const coverage = plan.jobs.find((job) => job.concern === "coverage");
+    expect(coverage?.tirionPrompt).not.toContain(SHARED_STATE_LINE);
+    expect(coverage?.tirionPrompt).not.toContain(MINIMAL_EDIT_LINE);
+  });
+
+  it("keeps the old whole-suite line for a long suite and for an unknown duration", () => {
+    for (const durationSeconds of [61, 600, undefined]) {
+      const plan = planJobs(vitalsWithDuration(durationSeconds));
+      expect(plan.jobs.length).toBeGreaterThan(0);
+      for (const job of plan.jobs) {
+        expect(job.tirionPrompt).toContain(SLOW_LINE);
+        expect(job.tirionPrompt).not.toContain(FAST_LINE);
+      }
+    }
   });
 });
 

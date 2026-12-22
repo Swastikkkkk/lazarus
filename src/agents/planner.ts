@@ -129,10 +129,15 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
   // down the plan. When triage grouped the failures by test file, one job per
   // file instead of one job for everything: a single job for every failing
   // test has a done condition that can never hold.
+  // A suite triage measured at FAST_SUITE_MAX_SECONDS or less is cheap enough
+  // to run whole: the guidance below then tells the Surgeon to do so instead
+  // of hiding behind single files. An absent duration stays "unknown".
+  const suiteFast =
+    vitals.tests.durationSeconds !== undefined && vitals.tests.durationSeconds <= FAST_SUITE_MAX_SECONDS;
   if (vitals.tests.failed !== 0 || vitals.tests.exitCode !== 0) {
     const failedGroups = vitals.tests.failedGroups ?? [];
     if (failedGroups.some((group) => group.file !== "")) {
-      seeds.push(...testsGroupSeeds(failedGroups));
+      seeds.push(...testsGroupSeeds(failedGroups, suiteFast));
     } else {
       seeds.push(testsSeed(vitals.tests));
     }
@@ -636,7 +641,7 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
 
   // coverage — tests for the lines no test runs, last of all concerns: the
   // crew reaches them only when every other job is already planned.
-  seeds.push(...coverageSeeds(vitals.tests.coverageGaps ?? []));
+  seeds.push(...coverageSeeds(vitals.tests.coverageGaps ?? [], suiteFast));
 
   const keep = planConcernFilter();
   const selected = keep === undefined ? seeds : seeds.filter((seed) => keep.has(seed.concern));
@@ -668,6 +673,8 @@ interface JobSeed {
   testFile?: string;
   /** For coverage jobs: the untested lines this job should cover. */
   coverageTarget?: { file: string; lines: number[] };
+  /** True when triage measured the test suite fast enough that the Surgeon may run it whole. */
+  fastSuite?: boolean;
 }
 
 /** How many uncovered lines one coverage job carries. */
@@ -678,7 +685,7 @@ const COVERAGE_CHUNK_SIZE = 12;
  * chunks in line order, files with the fewest uncovered lines first (ties by
  * file name). The re-sort keeps the job order independent of the report's.
  */
-function coverageSeeds(gaps: readonly CoverageGap[]): JobSeed[] {
+function coverageSeeds(gaps: readonly CoverageGap[], suiteFast: boolean): JobSeed[] {
   const seeds: JobSeed[] = [];
   const ordered = [...gaps].sort(
     (a, b) => a.lines.length - b.lines.length || compareStrings(a.file, b.file),
@@ -692,6 +699,7 @@ function coverageSeeds(gaps: readonly CoverageGap[]): JobSeed[] {
         doneCondition: coverageDoneCondition(gap.file, chunk),
         promptNote: coveragePromptNote(gap.file, chunk),
         coverageTarget: { file: gap.file, lines: chunk },
+        ...(suiteFast ? { fastSuite: true } : {}),
       });
     }
   }
@@ -757,7 +765,7 @@ function testsSeed(tests: VitalsTestResult): JobSeed {
  * file, smallest group first and then by file name, and the group with no
  * known file ("") as one last job.
  */
-function testsGroupSeeds(groups: readonly FailedTestGroup[]): JobSeed[] {
+function testsGroupSeeds(groups: readonly FailedTestGroup[], suiteFast: boolean): JobSeed[] {
   const seeds: JobSeed[] = [];
   const named = groups
     .filter((group) => group.file !== "")
@@ -767,9 +775,10 @@ function testsGroupSeeds(groups: readonly FailedTestGroup[]): JobSeed[] {
       concern: "tests",
       title: failingTestsTitle(group.names.length, `in ${group.file}`),
       doneCondition: failingTestsDone(group.names.length, group.file),
-      promptNote: testsSplitNote(group),
+      promptNote: testsSplitNote(group, true),
       targetTests: group.names,
       testFile: group.file,
+      ...(suiteFast ? { fastSuite: true } : {}),
     });
   }
   const unknown = groups.find((group) => group.file === "");
@@ -778,7 +787,7 @@ function testsGroupSeeds(groups: readonly FailedTestGroup[]): JobSeed[] {
       concern: "tests",
       title: failingTestsTitle(unknown.names.length, "with no known file"),
       doneCondition: failingTestsDone(unknown.names.length, "unknown"),
-      promptNote: testsSplitNote(unknown),
+      promptNote: testsSplitNote(unknown, false),
       targetTests: unknown.names,
     });
   }
@@ -814,12 +823,37 @@ const TIMEOUT_RULE = "Wrap every command that can hang in timeout 60.";
 const TESTS_SPLIT_RULES: readonly string[] = [
   "Fix the shared cause, not each test one by one. Other files may fail for the same cause; that is fine, but keep the diff under 400 changed lines.",
   "If a TLS certificate fixture expired or is signed too weakly, sign a new certificate with the key that is already in the repo. Do not create new private keys.",
-  "npm test also runs lint, which fails for older reasons. Do not fix lint; run only the test file named above.",
+  "npm test also runs lint, which fails for older reasons. Do not fix lint.",
   TIMEOUT_RULE,
 ];
 
-/** The prompt note of one split tests job: up to 20 distinct test names, the errors, then the shared-cause rules. */
-function testsSplitNote(group: FailedTestGroup): string {
+/**
+ * The rule every tests job with a known file carries: a test that only fails
+ * in the full run was poisoned by an earlier file, not by its own code.
+ */
+const SHARED_STATE_RULE =
+  "If the file passes when it runs alone, an earlier test file in the same process leaves shared state behind (a pool, a global agent, a changed default). Find it by running that file together with the earlier ones, then fix the leak: in the library when the library shares state wrongly, else in the test file that leaves it behind.";
+
+/** The rule every tests job with a known file carries: edit little, check early. */
+const MINIMAL_EDIT_RULE =
+  "Read at most a few files before the first edit. Make the smallest edit that could work early, run the check, then refine.";
+
+/**
+ * The suite counts as fast when triage measured it at this many seconds or
+ * fewer; the whole suite is then cheap enough to run before and after the fix.
+ */
+const FAST_SUITE_MAX_SECONDS = 60;
+
+/** The whole-suite guidance of a fast suite, replacing the "do not run the whole suite" line. */
+const FAST_SUITE_RULE =
+  "The whole suite takes about 5 seconds: run it with LAZARUS_PATIENT_TEST_COMMAND to reproduce the failure first, and once more at the end to check that nothing else broke. Send its output to a file and read only the lines with 'not ok'.";
+
+/**
+ * The prompt note of one split tests job: up to 20 distinct test names, the
+ * errors, then the shared-cause rules. The jobs with a known file also carry
+ * the shared-state and minimal-edit rules.
+ */
+function testsSplitNote(group: FailedTestGroup, fileKnown: boolean): string {
   const lines: string[] = [];
   const distinctNames = [...new Set(group.names)].slice(0, MAX_PROMPT_TEST_NAMES);
   for (const name of distinctNames) {
@@ -829,6 +863,10 @@ function testsSplitNote(group: FailedTestGroup): string {
     lines.push(`Error: ${error}`);
   }
   lines.push(...TESTS_SPLIT_RULES);
+  if (fileKnown) {
+    lines.push(SHARED_STATE_RULE);
+    lines.push(MINIMAL_EDIT_RULE);
+  }
   return lines.join("\n");
 }
 
@@ -887,7 +925,11 @@ function toJob(seed: JobSeed, index: number): Job {
     lines.push(seed.promptNote);
   }
   lines.push(CONCERN_GUIDANCE[seed.concern]);
-  lines.push("Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.");
+  if (seed.fastSuite === true) {
+    lines.push(FAST_SUITE_RULE);
+  } else {
+    lines.push("Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.");
+  }
   lines.push("Aim to finish in under 10 minutes. Prefer the change the job title names over research.");
   lines.push("Change only what this job needs; leave the work on the branch for the Verifier.");
   lines.push(
