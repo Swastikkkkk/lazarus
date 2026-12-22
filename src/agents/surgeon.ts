@@ -1138,11 +1138,11 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
 
   const models = readSurgeonModels(options.env);
   const stalledModels = await loadStalledModels(options.stalledModelsPath, options.runId);
-  let startIndex = models.findIndex((entry) => !isEntryStalled(stalledModels, entry));
-  if (startIndex < 0) {
-    // Every model stalled earlier tonight: start again from the top of the list.
-    startIndex = 0;
-  }
+  const firstUnstalled = models.findIndex((entry) => !isEntryStalled(stalledModels, entry));
+  // When every model stalled earlier tonight, the behaviour stays as today:
+  // start at the top of the list and try them all, stalled or not.
+  const allStalled = firstUnstalled < 0;
+  let startIndex = allStalled ? 0 : firstUnstalled;
   // A retry must not repeat the model the try before it ended on: start after
   // that entry, going around the list, and skip stalled models as always. With
   // one model, or nothing remembered, the start above already stands.
@@ -1163,108 +1163,118 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
   const jsonlDir = path.dirname(options.jsonlPath);
   const jsonlBase = path.parse(options.jsonlPath).name;
   try {
-    for (let index = startIndex; index < models.length; index += 1) {
-    if (budgetLeftMs <= 0) {
-      break;
-    }
-    const entry = models[index];
-    lastTriedKey = `${entry.profile}|${entry.model}`;
-    const modelJsonlPath = 
-      models.length > 1 ? path.join(jsonlDir, `${jsonlBase}-m${index + 1}.jsonl`) : options.jsonlPath;
-    lastJsonlPath = modelJsonlPath;
-    const modelStartedAt = options.nowMs();
-    const execution = await executeTirion({
-      job: options.job,
-      worktreePath: options.worktreePath,
-      answerPath: options.answerPath,
-      jsonlPath: modelJsonlPath,
-      env: options.env,
-      timeoutMs: budgetLeftMs,
-      firstAnswerMs: options.firstAnswerMs,
-      model: entry.model,
-      profile: entry.profile,
-      commandRunner: options.commandRunner,
-      sessionStore: options.sessionStore,
-      sessionStorePath: options.sessionStorePath,
-      workflowRunId: options.workflowRunId,
-      attempt: options.attempt,
-      runId: options.runId,
-    });
-    budgetLeftMs -= Math.max(0, options.nowMs() - modelStartedAt);
-    if (execution.detail.ok) {
-      return execution;
-    }
-    const afterSeconds = Math.max(0, Math.round((options.nowMs() - modelStartedAt) / 1000));
-    // Quick failure: non-zero exit within quickFailMs, not timed out, no worktree changes.
-    // Treat like a stall (try next model) but do not add to stalled list.
-    const isQuickFailure =
-      !execution.detail.stalled &&
-      !execution.detail.timedOut &&
-      execution.detail.exitCode !== 0 &&
-      afterSeconds * 1000 <= options.quickFailMs;
-    if (isQuickFailure) {
-      const status = await options.gitRunner(["status", "--porcelain"], options.worktreePath);
-      if (status.exitCode === 0 && status.stdout.trim() === "") {
-        // Only log and continue if there's a next model to try.
-        if (index + 1 < models.length) {
-          await options.logger.log({
-            agent: "surgeon",
-            event: "surgeon.model_failed_fast",
-            job: options.job.id,
-            detail: { model: entry.model, profile: entry.profile, afterSeconds, exitCode: execution.detail.exitCode },
-          });
-          await cleanStalledWorktree(options.gitRunner, options.worktreePath);
-          continue;
-        }
-        // Last model or single model: return the actual failure.
+    // Every try can visit each model once: start at startIndex, go around the
+    // list, and stop after models.length entries.
+    for (let step = 0; step < models.length; step += 1) {
+      if (budgetLeftMs <= 0) {
+        break;
+      }
+      const index = (startIndex + step) % models.length;
+      const entry = models[index];
+      if (!allStalled && isEntryStalled(stalledModels, entry)) {
+        // The night remembers this one going silent: skip it without spending a try.
+        continue;
+      }
+      lastTriedKey = `${entry.profile}|${entry.model}`;
+      // The jsonl name keeps the model's position in the list, never the visit order.
+      const modelJsonlPath =
+        models.length > 1
+          ? path.join(jsonlDir, `${jsonlBase}-m${index + 1}.jsonl`)
+          : options.jsonlPath;
+      lastJsonlPath = modelJsonlPath;
+      const modelStartedAt = options.nowMs();
+      const execution = await executeTirion({
+        job: options.job,
+        worktreePath: options.worktreePath,
+        answerPath: options.answerPath,
+        jsonlPath: modelJsonlPath,
+        env: options.env,
+        timeoutMs: budgetLeftMs,
+        firstAnswerMs: options.firstAnswerMs,
+        model: entry.model,
+        profile: entry.profile,
+        commandRunner: options.commandRunner,
+        sessionStore: options.sessionStore,
+        sessionStorePath: options.sessionStorePath,
+        workflowRunId: options.workflowRunId,
+        attempt: options.attempt,
+        runId: options.runId,
+      });
+      budgetLeftMs -= Math.max(0, options.nowMs() - modelStartedAt);
+      if (execution.detail.ok) {
         return execution;
       }
-    }
-    // Throttled run: the provider key or model is exhausted. Log it, clean the worktree
-    // and try the next entry, but never remember it as stalled. Unless the try
-    // already changed the worktree: that work is kept and returned, so the
-    // night commits and verifies it instead of the next model cleaning it away.
-    if (
-      execution.throttleReason !== undefined &&
-      index + 1 < models.length &&
-      budgetLeftMs > options.firstAnswerMs
-    ) {
-      const status = await options.gitRunner(["status", "--porcelain"], options.worktreePath);
-      if (status.exitCode === 0 && status.stdout.trim() !== "") {
+      const afterSeconds = Math.max(0, Math.round((options.nowMs() - modelStartedAt) / 1000));
+      // Quick failure: non-zero exit within quickFailMs, not timed out, no worktree changes.
+      // Treat like a stall (try next model) but do not add to stalled list.
+      const isQuickFailure =
+        !execution.detail.stalled &&
+        !execution.detail.timedOut &&
+        execution.detail.exitCode !== 0 &&
+        afterSeconds * 1000 <= options.quickFailMs;
+      if (isQuickFailure) {
+        const status = await options.gitRunner(["status", "--porcelain"], options.worktreePath);
+        if (status.exitCode === 0 && status.stdout.trim() === "") {
+          // Only log and continue if this try has another model to ask.
+          if (hasNextModel(models, stalledModels, allStalled, index, step + 1)) {
+            await options.logger.log({
+              agent: "surgeon",
+              event: "surgeon.model_failed_fast",
+              job: options.job.id,
+              detail: { model: entry.model, profile: entry.profile, afterSeconds, exitCode: execution.detail.exitCode },
+            });
+            await cleanStalledWorktree(options.gitRunner, options.worktreePath);
+            continue;
+          }
+          // Every model is visited or stalled by now: return the actual failure.
+          return execution;
+        }
+      }
+      // Throttled run: the provider key or model is exhausted. Log it, clean the worktree
+      // and try the next entry, but never remember it as stalled. Unless the try
+      // already changed the worktree: that work is kept and returned, so the
+      // night commits and verifies it instead of the next model cleaning it away.
+      if (
+        execution.throttleReason !== undefined &&
+        hasNextModel(models, stalledModels, allStalled, index, step + 1) &&
+        budgetLeftMs > options.firstAnswerMs
+      ) {
+        const status = await options.gitRunner(["status", "--porcelain"], options.worktreePath);
+        if (status.exitCode === 0 && status.stdout.trim() !== "") {
+          await options.logger.log({
+            agent: "surgeon",
+            event: "surgeon.kept_partial_work",
+            job: options.job.id,
+            detail: { model: entry.model, profile: entry.profile, afterSeconds, reason: execution.throttleReason },
+          });
+          return execution;
+        }
         await options.logger.log({
           agent: "surgeon",
-          event: "surgeon.kept_partial_work",
+          event: "surgeon.model_throttled",
           job: options.job.id,
           detail: { model: entry.model, profile: entry.profile, afterSeconds, reason: execution.throttleReason },
         });
+        await cleanStalledWorktree(options.gitRunner, options.worktreePath);
+        continue;
+      }
+      if (execution.detail.stalled !== true) {
         return execution;
       }
+      // The model was silent: remember it, log it, drop its remains and try the next model.
+      stalledModels.add(`${entry.profile}|${entry.model}`);
+      await saveStalledModels(options.stalledModelsPath, options.runId, stalledModels);
       await options.logger.log({
         agent: "surgeon",
-        event: "surgeon.model_throttled",
+        event: "surgeon.model_stalled",
         job: options.job.id,
-        detail: { model: entry.model, profile: entry.profile, afterSeconds, reason: execution.throttleReason },
+        detail: {
+          model: entry.model,
+          profile: entry.profile,
+          afterSeconds,
+        },
       });
       await cleanStalledWorktree(options.gitRunner, options.worktreePath);
-      continue;
-    }
-    if (execution.detail.stalled !== true) {
-      return execution;
-    }
-    // The model was silent: remember it, log it, drop its remains and try the next model.
-    stalledModels.add(`${entry.profile}|${entry.model}`);
-    await saveStalledModels(options.stalledModelsPath, options.runId, stalledModels);
-    await options.logger.log({
-      agent: "surgeon",
-      event: "surgeon.model_stalled",
-      job: options.job.id,
-      detail: {
-        model: entry.model,
-        profile: entry.profile,
-        afterSeconds,
-      },
-    });
-    await cleanStalledWorktree(options.gitRunner, options.worktreePath);
     }
 
     return {
@@ -1306,6 +1316,31 @@ function nextUnstalledIndex(
     }
   }
   return 0;
+}
+
+/**
+ * True when this try still has a model to ask: one it has not walked to yet,
+ * going around the list from `index`, and that the night's memory has not
+ * stalled. `walked` is how many entries this try has visited so far, the
+ * current one included. When every model stalled, the plain rule of today
+ * stands: any entry that is not the last one of the list.
+ */
+function hasNextModel(
+  models: readonly SurgeonModelEntry[],
+  stalledModels: ReadonlySet<string>,
+  allStalled: boolean,
+  index: number,
+  walked: number,
+): boolean {
+  if (allStalled) {
+    return walked < models.length;
+  }
+  for (let offset = 1; offset <= models.length - walked; offset += 1) {
+    if (!isEntryStalled(stalledModels, models[(index + offset) % models.length])) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Executes one model's Tirion run through Omega's supervisor, with the stall watch around the process runner. */

@@ -2682,6 +2682,146 @@ describe("retry model rotation", () => {
       expect(seen[0]).toContain("model-a");
     }
   });
+
+  it("starts a retry at the last model, quick-fails there, and the wrap reaches the first model", async () => {
+    await writeLastModels({ runId: "night-test", lastModels: { J01: "nvidia|model-b" } });
+    const logger = openLogger();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      { lines: [], exitCode: 1, onRun: () => void (currentMs += 30_000) },
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b, model-c" },
+      logger,
+      checkpoints: await openCheckpoints("rotate-wrap-quick.json"),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: ["", " M package.json\n"] }).runner,
+      attempt: 2,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    // The retry starts at model-c, the entry after the remembered model-b; when
+    // it quick-fails the try walks around to model-a instead of ending.
+    expect(command.calls).toHaveLength(2);
+    expect(command.calls[0]?.args).toContain("model-c");
+    expect(command.calls[1]?.args).toContain("model-a");
+    const events = await readEvents(logger);
+    expect(events.find((event) => event.event === "surgeon.model_failed_fast")?.detail).toMatchObject({
+      model: "model-c",
+      exitCode: 1,
+    });
+    // The jsonl keeps each model's position in the list: -m3 for the start, -m1 after the wrap.
+    const artifactDir = path.join(logger.runsDir, logger.runStamp);
+    const startJsonl = await fs.readFile(path.join(artifactDir, "tirion-J01-attempt-2-m3.jsonl"), "utf8");
+    expect(startJsonl).not.toContain("text_delta");
+    await expect(
+      fs.readFile(path.join(artifactDir, "tirion-J01-attempt-2-m1.jsonl"), "utf8"),
+    ).resolves.toContain("text_delta");
+    const saved = JSON.parse(await fs.readFile(LAST_MODEL_STATE(), "utf8")) as {
+      runId: string;
+      lastModels: Record<string, string>;
+    };
+    expect(saved).toMatchObject({ runId: "night-test", lastModels: { J01: "nvidia|model-a" } });
+  });
+
+  it("asks every model exactly once on a retry where all of them quick-fail", async () => {
+    await writeLastModels({ runId: "night-test", lastModels: { J01: "nvidia|model-b" } });
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      { lines: [], exitCode: 1, onRun: () => void (currentMs += 30_000) },
+      { lines: [], exitCode: 1, onRun: () => void (currentMs += 30_000) },
+      { lines: [], exitCode: 1, onRun: () => void (currentMs += 30_000) },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b, model-c" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("rotate-wrap-all-fail.json"),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: "" }).runner,
+      attempt: 2,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "failed", exitCode: 1, error: "Tirion exited with code 1" });
+    // Start at model-c, then around to model-a and model-b: every model is asked
+    // exactly once and the last failure is the one returned.
+    expect(command.calls).toHaveLength(3);
+    expect(command.calls[0]?.args).toContain("model-c");
+    expect(command.calls[1]?.args).toContain("model-a");
+    expect(command.calls[2]?.args).toContain("model-b");
+    for (const model of ["model-a", "model-b", "model-c"]) {
+      expect(command.calls.filter((call) => call.args.includes(model))).toHaveLength(1);
+    }
+  });
+
+  it("skips a stalled model when the retry walks around the list", async () => {
+    await writeLastModels({ runId: "night-test", lastModels: { J01: "nvidia|model-c" } });
+    await writeStalledModels(["nvidia|model-b"]);
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      { lines: [], exitCode: 1, onRun: () => void (currentMs += 30_000) },
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b, model-c" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("rotate-wrap-stalled.json"),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: ["", " M package.json\n"] }).runner,
+      attempt: 2,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    // The start wraps past the last model to model-a; model-b is stalled and is
+    // skipped on the way around, so model-c answers next.
+    expect(command.calls).toHaveLength(2);
+    expect(command.calls[0]?.args).toContain("model-a");
+    expect(command.calls[1]?.args).toContain("model-c");
+  });
+
+  it("throttles on the last model of a retry and the wrap reaches the first one", async () => {
+    await writeLastModels({ runId: "night-test", lastModels: { J01: "nvidia|model-b" } });
+    const logger = openLogger();
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      {
+        lines: ['{"type":"run_outcome","data":{"outcome":{"status":"failed","reason":"recovery_exhausted"}}}'],
+        exitCode: 1,
+        onRun: () => void (currentMs += 10 * 60_000),
+      },
+      { lines: [DELTA] },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b, model-c" },
+      logger,
+      checkpoints: await openCheckpoints("rotate-wrap-throttle.json"),
+      commandRunner: command.runner,
+      gitRunner: fakeGit({ status: ["", " M package.json\n"] }).runner,
+      attempt: 2,
+      now: () => new Date(currentMs),
+    });
+    expect(result).toMatchObject({ status: "committed" });
+    expect(command.calls).toHaveLength(2);
+    expect(command.calls[0]?.args).toContain("model-c");
+    expect(command.calls[1]?.args).toContain("model-a");
+    const events = await readEvents(logger);
+    expect(events.find((event) => event.event === "surgeon.model_throttled")?.detail).toMatchObject({
+      model: "model-c",
+      reason: "recovery_exhausted",
+    });
+  });
 });
 
 describe("run_outcome reason in tirion.finished", () => {
