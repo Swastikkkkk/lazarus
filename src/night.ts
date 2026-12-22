@@ -10,6 +10,8 @@ import {
   TRIAGE_DIAGNOSIS_STEP,
   type BuildVitalsOptions,
   type PatientVitals,
+  type SonarIssue,
+  type SonarMetrics,
 } from "./agents/triage.js";
 import {
   diagnoseWithAgent,
@@ -730,9 +732,11 @@ async function rememberJobNoSafeFix(context: NightContext, job: Job, reason: str
 /**
  * The vitals for one planner call: the findings the crew already knows have
  * no safe fix are taken out of vitals.sonar.issues, so the planner never
- * plans them again. The log and the report keep the complete vitals; only
- * the planner sees the reduced list. Logs one planner.known_no_safe_fix
- * event for every plan that had something taken out.
+ * plans them again. The matching sonar metrics fall by the number of issues
+ * taken out, per issue type, so the planner's per-metric fallback stays quiet
+ * instead of planning work the memory already owns. The log and the report
+ * keep the complete vitals; only the planner sees the reduced copy. Logs one
+ * planner.known_no_safe_fix event for every plan that had something taken out.
  */
 async function plannerVitals(context: NightContext, vitals: PatientVitals): Promise<PatientVitals> {
   if (vitals.sonar.status !== "ok") {
@@ -751,12 +755,45 @@ async function plannerVitals(context: NightContext, vitals: PatientVitals): Prom
   }
   const openFindings = new Set(open);
   const openIssues = paired.filter((pair) => openFindings.has(pair.finding)).map((pair) => pair.issue);
+  const removedIssues = paired.filter((pair) => !openFindings.has(pair.finding)).map((pair) => pair.issue);
   await context.logger.log({
     agent: "planner",
     event: "planner.known_no_safe_fix",
     detail: { findings: known.map(({ file, rule, reason, nightId }) => ({ file, rule, reason, nightId })) },
   });
-  return { ...vitals, sonar: { ...vitals.sonar, issues: openIssues } };
+  return {
+    ...vitals,
+    sonar: {
+      ...vitals.sonar,
+      issues: openIssues,
+      metrics: lowerMetricsForRemoved(vitals.sonar.metrics, removedIssues),
+    },
+  };
+}
+
+/** The metric one Sonar issue type lowers when its issue leaves the planner's list. */
+const REMOVED_ISSUE_METRIC: Record<SonarIssue["type"], "bugs" | "vulnerabilities" | "codeSmells"> = {
+  VULNERABILITY: "vulnerabilities",
+  CODE_SMELL: "codeSmells",
+  BUG: "bugs",
+};
+
+/**
+ * Lowers each metric a taken-out issue matches by one: a known finding is no
+ * longer work the Planner should plan, so its metric count falls with it and
+ * the per-metric fallback stays quiet. A metric the patient reports as null
+ * stays null; no count falls below zero.
+ */
+function lowerMetricsForRemoved(metrics: SonarMetrics, removed: readonly SonarIssue[]): SonarMetrics {
+  const lowered: SonarMetrics = { ...metrics };
+  for (const issue of removed) {
+    const field = REMOVED_ISSUE_METRIC[issue.type];
+    const value = lowered[field];
+    if (value !== null) {
+      lowered[field] = Math.max(0, value - 1);
+    }
+  }
+  return lowered;
 }
 
 async function triageOnce(context: NightContext): Promise<PatientVitals> {

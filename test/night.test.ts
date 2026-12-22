@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NIGHT_AGENT, readJiraMaxTickets, runNight, type NightOptions, type NightSteps, withFailureReasons } from "../src/night.js";
-import type { Job, Plan } from "../src/agents/planner.js";
-import type { PatientVitals } from "../src/agents/triage.js";
+import { planJobs, type BuildPlanOptions, type Job, type Plan } from "../src/agents/planner.js";
+import { TRIAGE_JOB, type BuildVitalsOptions, type CoverageGap, type PatientVitals, type SonarIssue, type SonarMetrics } from "../src/agents/triage.js";
 import type { GateResult, MergeResult } from "../src/agents/gate.js";
 import type { VerificationResult } from "../src/agents/verifier.js";
 import type { SurgeonResult } from "../src/agents/surgeon.js";
@@ -2135,5 +2136,408 @@ describe("time budgets, resume states and pre-check errors", () => {
       }),
     ).rejects.toThrow(/ELOOP/);
     expect(gitRunner).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Known findings (prompt 169): the planner's copy of the vitals loses the
+// findings the no-safe-fix memory owns, issues and matching metrics alike.
+// ---------------------------------------------------------------------------
+
+const MD5_SOURCE = 'var crypto = require("crypto");\n  var hash = crypto.createHash("md5");\n';
+const SHA1_SOURCE = 'const sha1 = crypto.createHash("sha1");\n';
+const MD5_LINE_HASH = createHash("sha256").update('var hash = crypto.createHash("md5");').digest("hex");
+const SHA1_LINE_HASH = createHash("sha256").update('const sha1 = crypto.createHash("sha1");').digest("hex");
+const NO_SAFE_FIX_LINE = "no safe fix: MD5 in lib/md5.js is required by HTTP Digest authentication.";
+
+const MD5_ISSUE: SonarIssue = {
+  type: "CODE_SMELL",
+  rule: "javascript:S2137",
+  severity: "CRITICAL",
+  filePath: "lib/md5.js",
+  line: 2,
+  message: "Use a more powerful hash function than MD5",
+};
+const SHA1_ISSUE: SonarIssue = {
+  type: "CODE_SMELL",
+  rule: "javascript:S4426",
+  severity: "MAJOR",
+  filePath: "lib/sha1.js",
+  line: 1,
+  message: "Use a stronger hash function than SHA-1",
+};
+const VULN_ISSUE: SonarIssue = {
+  type: "VULNERABILITY",
+  rule: "javascript:S2076",
+  severity: "CRITICAL",
+  filePath: "lib/vuln.js",
+  line: 1,
+  message: "Make this OS command safer",
+};
+const BUG_ISSUE: SonarIssue = {
+  type: "BUG",
+  rule: "javascript:S4144",
+  severity: "MAJOR",
+  filePath: "lib/bug.js",
+  line: 1,
+  message: "Refactor this function to not have two parameters",
+};
+
+/** Patient vitals whose sonar step is ok, with the given issues and metric overrides. */
+function sonarVitals(
+  issues: readonly SonarIssue[],
+  metrics: Partial<SonarMetrics>,
+  tests?: PatientVitals["tests"],
+): PatientVitals {
+  return {
+    ...vitals(),
+    ...(tests !== undefined ? { tests } : {}),
+    sonar: {
+      status: "ok",
+      metrics: { bugs: 0, vulnerabilities: 0, codeSmells: 0, securityHotspots: 0, coverage: 100, ...metrics },
+      issues,
+    },
+  };
+}
+
+async function writePatientFile(file: string, content: string): Promise<void> {
+  const full = path.join(tmpDir, "workspace", "target", file);
+  await fs.mkdir(path.dirname(full), { recursive: true });
+  await fs.writeFile(full, content, "utf8");
+}
+
+/** Seeds the no-safe-fix memory the night reads from its state directory. */
+async function seedNoSafeFix(entries: readonly Record<string, unknown>[]): Promise<void> {
+  const stateDir = path.join(tmpDir, "runs", "state");
+  await fs.mkdir(stateDir, { recursive: true });
+  await fs.writeFile(path.join(stateDir, "no-safe-fix.json"), `${JSON.stringify(entries, null, 2)}\n`, "utf8");
+}
+
+async function memoryFile(): Promise<Array<Record<string, unknown>>> {
+  const raw = await fs.readFile(path.join(tmpDir, "runs", "state", "no-safe-fix.json"), "utf8");
+  return JSON.parse(raw) as Array<Record<string, unknown>>;
+}
+
+/** The deterministic planner behind a spy, so a test can see the vitals it got. */
+function realPlanner(): { planner: ReturnType<typeof vi.fn>; seen: PatientVitals[] } {
+  const seen: PatientVitals[] = [];
+  const planner = vi.fn(async (options: BuildPlanOptions): Promise<Plan> => {
+    seen.push(options.vitals);
+    return planJobs(options.vitals, options.openIssues ?? []);
+  });
+  return { planner, seen };
+}
+
+/** The sonar half of one vitals copy, narrowed to the ok shape. */
+function sonarOf(v: PatientVitals): { status: "ok"; issues: readonly SonarIssue[]; metrics: SonarMetrics } {
+  return v.sonar as { status: "ok"; issues: readonly SonarIssue[]; metrics: SonarMetrics };
+}
+
+describe("known findings lower the planner's metrics", () => {
+  it("plans no Sonar job at all when every finding is known, neither per file nor per metric", async () => {
+    await writePatientFile("lib/md5.js", MD5_SOURCE);
+    await writePatientFile("lib/sha1.js", SHA1_SOURCE);
+    await writePatientFile("lib/vuln.js", "var token = makeToken();\n");
+    await writePatientFile("lib/bug.js", "var counter = total;\n");
+    await seedNoSafeFix([
+      { file: "lib/md5.js", rule: "javascript:S2137", lineHash: MD5_LINE_HASH, reason: "no safe fix: MD5", nightId: "night-2026-12-18" },
+      { file: "lib/sha1.js", rule: "javascript:S4426", lineHash: SHA1_LINE_HASH, reason: "no safe fix: SHA-1", nightId: "night-2026-12-18" },
+      { file: "lib/vuln.js", rule: "javascript:S2076", lineHash: createHash("sha256").update("var token = makeToken();").digest("hex"), reason: "no safe fix: vuln", nightId: "night-2026-12-18" },
+      { file: "lib/bug.js", rule: "javascript:S4144", lineHash: createHash("sha256").update("var counter = total;").digest("hex"), reason: "no safe fix: bug", nightId: "night-2026-12-18" },
+    ]);
+    const issues = [MD5_ISSUE, SHA1_ISSUE, VULN_ISSUE, BUG_ISSUE];
+    const patientVitals = sonarVitals(issues, { bugs: 1, vulnerabilities: 1, codeSmells: 2 });
+    const { planner, seen } = realPlanner();
+    const steps = fakeSteps(plan(0));
+    steps.triage = vi.fn(async () => patientVitals);
+    steps.planner = planner;
+    const { result, logger } = await execute(steps);
+
+    expect(result).toMatchObject({ jobsAttempted: 0, jobsMerged: 0 });
+    // Both plans — the first one and the fix round's — saw the reduced vitals:
+    // no issues left, and every metric lowered to zero with them.
+    expect(seen).toHaveLength(2);
+    for (const v of seen) {
+      expect(sonarOf(v).issues).toEqual([]);
+      expect(sonarOf(v).metrics).toMatchObject({ bugs: 0, vulnerabilities: 0, codeSmells: 0 });
+    }
+    // The night's own vitals stay complete: only the planner saw the reduction.
+    expect(sonarOf(patientVitals).issues).toEqual(issues);
+    expect(sonarOf(patientVitals).metrics).toMatchObject({ bugs: 1, vulnerabilities: 1, codeSmells: 2 });
+    // No Sonar job at all: neither per file nor per metric.
+    const planEvents = (await events(logger)).filter((e) => e.event === "planner.plan");
+    expect(planEvents).toHaveLength(1);
+    expect(planEvents[0]?.detail?.jobs).toEqual([]);
+    expect(steps.surgeon).not.toHaveBeenCalled();
+  });
+
+  it("plans only the open finding when one is known and one is not", async () => {
+    await writePatientFile("lib/md5.js", MD5_SOURCE);
+    await writePatientFile("lib/sha1.js", SHA1_SOURCE);
+    await seedNoSafeFix([
+      { file: "lib/md5.js", rule: "javascript:S2137", lineHash: MD5_LINE_HASH, reason: "no safe fix: MD5", nightId: "night-2026-12-18" },
+    ]);
+    const patientVitals = sonarVitals([MD5_ISSUE, SHA1_ISSUE], { codeSmells: 2 });
+    const { planner, seen } = realPlanner();
+    const steps = fakeSteps(plan(0));
+    steps.triage = vi.fn(async () => patientVitals);
+    steps.planner = planner;
+    const { result, logger } = await execute(steps);
+
+    expect(result).toMatchObject({ jobsAttempted: 1, jobsMerged: 1 });
+    // Both plans saw only the open finding, its metric lowered by the known one.
+    expect(seen).toHaveLength(2);
+    for (const v of seen) {
+      expect(sonarOf(v).issues).toEqual([SHA1_ISSUE]);
+      expect(sonarOf(v).metrics.codeSmells).toBe(1);
+    }
+    // The plan carries the open finding's per-file job and nothing for the known one.
+    const planEvent = (await events(logger)).find((e) => e.event === "planner.plan");
+    expect(planEvent?.detail?.jobs).toEqual([
+      {
+        id: "J01",
+        title: "Fix 1 SonarQube code smell in lib/sha1.js",
+        concern: "smells",
+        doneCondition: "SonarQube reports none of these issues in lib/sha1.js",
+      },
+    ]);
+    expect(steps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01"]);
+  });
+
+  it("keeps both issues and the full metrics in the triage.vitals event", async () => {
+    await writePatientFile("lib/md5.js", MD5_SOURCE);
+    await writePatientFile("lib/sha1.js", SHA1_SOURCE);
+    await seedNoSafeFix([
+      { file: "lib/md5.js", rule: "javascript:S2137", lineHash: MD5_LINE_HASH, reason: "no safe fix: MD5", nightId: "night-2026-12-18" },
+      { file: "lib/sha1.js", rule: "javascript:S4426", lineHash: SHA1_LINE_HASH, reason: "no safe fix: SHA-1", nightId: "night-2026-12-18" },
+    ]);
+    const patientVitals = sonarVitals([MD5_ISSUE, SHA1_ISSUE], { codeSmells: 2 });
+    const steps = fakeSteps(plan(0));
+    // The fake triage logs its vitals the way the real buildVitals does.
+    steps.triage = vi.fn(async (options: BuildVitalsOptions) => {
+      await options.logger?.log({ agent: "triage", event: "triage.vitals", job: TRIAGE_JOB, detail: patientVitals });
+      return patientVitals;
+    });
+    const { planner } = realPlanner();
+    steps.planner = planner;
+    const { result, logger } = await execute(steps);
+
+    expect(result).toMatchObject({ jobsAttempted: 0 });
+    const logged = await events(logger);
+    const vitalsEvents = logged.filter((e) => e.event === "triage.vitals");
+    expect(vitalsEvents.length).toBeGreaterThan(0);
+    for (const event of vitalsEvents) {
+      const sonar = (event.detail as { sonar: { issues: readonly SonarIssue[]; metrics: SonarMetrics } }).sonar;
+      expect(sonar.issues).toEqual([MD5_ISSUE, SHA1_ISSUE]);
+      expect(sonar.metrics).toMatchObject({ codeSmells: 2 });
+    }
+    // The planner still saw the reduced copy.
+    expect(planner.mock.calls.length).toBeGreaterThan(0);
+    for (const [input] of planner.mock.calls as Array<[BuildPlanOptions]>) {
+      expect(sonarOf(input.vitals).issues).toEqual([]);
+      expect(sonarOf(input.vitals).metrics.codeSmells).toBe(0);
+    }
+  });
+
+  it("the second night knows what the first night refused", async () => {
+    await writePatientFile("lib/md5.js", MD5_SOURCE);
+    await writePatientFile("lib/sha1.js", SHA1_SOURCE);
+    const patientVitals = sonarVitals([MD5_ISSUE, SHA1_ISSUE], { codeSmells: 2 });
+    // Night one: no memory yet, so both findings are planned; the md5 job is refused.
+    const first = realPlanner();
+    const firstSteps = fakeSteps(plan(0));
+    firstSteps.triage = vi.fn(async () => patientVitals);
+    firstSteps.planner = first.planner;
+    firstSteps.surgeon = vi.fn(async ({ job }: { job: Job }): Promise<SurgeonResult> => {
+      if (job.id === "J01") {
+        const answerPath = path.join(tmpDir, `tirion-${job.id}.answer.md`);
+        await fs.writeFile(answerPath, NO_SAFE_FIX_LINE, "utf8");
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 0, duration: 1, answerPath, status: "no_change" };
+      }
+      return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "", status: "committed" };
+    });
+    const night1 = await execute(firstSteps, { env: { ...env, LAZARUS_RUN_ID: "night-2026-12-19" } });
+    expect(night1.result).toMatchObject({ jobsAttempted: 2, jobsMerged: 1, jobsNoSafeFix: 1 });
+    // The refusal is remembered under the first night's id.
+    expect(await memoryFile()).toEqual([
+      { file: "lib/md5.js", rule: "javascript:S2137", lineHash: MD5_LINE_HASH, reason: NO_SAFE_FIX_LINE, nightId: "night-2026-12-19" },
+    ]);
+    // Night two: the memory knows the md5 finding.
+    const second = realPlanner();
+    const secondSteps = fakeSteps(plan(0));
+    secondSteps.triage = vi.fn(async () => patientVitals);
+    secondSteps.planner = second.planner;
+    const night2 = await execute(secondSteps, {
+      env: { ...env, LAZARUS_RUN_ID: "night-2026-12-20" },
+      now: () => new Date("2026-12-20T21:04:11.532Z"),
+    });
+    expect(night2.result).toMatchObject({ jobsAttempted: 1, jobsMerged: 1 });
+    // Night two's planner saw only the open finding, with its metric lowered.
+    expect(second.seen.length).toBeGreaterThan(0);
+    for (const v of second.seen) {
+      expect(sonarOf(v).issues).toEqual([SHA1_ISSUE]);
+      expect(sonarOf(v).metrics.codeSmells).toBe(1);
+    }
+    const night2Events = await events(night2.logger);
+    const planEvent = night2Events.find((e) => e.event === "planner.plan");
+    expect(planEvent?.detail?.jobs).toEqual([
+      {
+        id: "J01",
+        title: "Fix 1 SonarQube code smell in lib/sha1.js",
+        concern: "smells",
+        doneCondition: "SonarQube reports none of these issues in lib/sha1.js",
+      },
+    ]);
+    // The known event names the night that found it.
+    const knownEvents = night2Events.filter((e) => e.event === "planner.known_no_safe_fix");
+    expect(knownEvents.length).toBeGreaterThan(0);
+    expect(knownEvents[0]?.detail).toMatchObject({
+      findings: [{ file: "lib/md5.js", rule: "javascript:S2137", reason: NO_SAFE_FIX_LINE, nightId: "night-2026-12-19" }],
+    });
+    expect(secondSteps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01"]);
+    // The memory still holds exactly the one refused finding.
+    expect(await memoryFile()).toHaveLength(1);
+  });
+});
+
+describe("coverage jobs and the night's slots", () => {
+  function coverageJob(): Job {
+    return {
+      id: "J03",
+      concern: "coverage",
+      title: "Add tests for 2 untested lines in lib/x.js (lines 1 to 2)",
+      doneCondition: "new tests run at least 1 of the 2 untested lines in lib/x.js from 1 to 2 and no other test starts failing",
+      branch: "lazarus/job-J03",
+      tirionPrompt: "Prompt for J03",
+      coverageTarget: { file: "lib/x.js", lines: [1, 2] },
+    };
+  }
+
+  it("leaves the coverage job out when no job slot is left", async () => {
+    const mixed: Plan = { jobs: [...jobs(2), coverageJob()], totalFindings: 3, droppedCount: 0 };
+    const steps = fakeSteps(mixed);
+    const { result, logger } = await execute(steps, { env: { ...env, NIGHT_MAX_JOBS: "2" } });
+    expect(result).toMatchObject({ jobsAttempted: 2, jobsMerged: 2 });
+    expect(steps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01", "J02"]);
+    const planEvents = (await events(logger)).filter((e) => e.event === "planner.plan");
+    expect(planEvents[0]?.detail?.jobs).toEqual([
+      { id: "J01", title: "Fix J01", concern: "build", doneCondition: "npm run build exits 0" },
+      { id: "J02", title: "Fix J02", concern: "build", doneCondition: "npm run build exits 0" },
+    ]);
+  });
+
+  it("keeps the coverage job when one job slot is left", async () => {
+    const mixed: Plan = { jobs: [...jobs(2), coverageJob()], totalFindings: 3, droppedCount: 0 };
+    const steps = fakeSteps(mixed);
+    const { result, logger } = await execute(steps, { env: { ...env, NIGHT_MAX_JOBS: "3" } });
+    expect(result).toMatchObject({ jobsAttempted: 3, jobsMerged: 3 });
+    expect(steps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01", "J02", "J03"]);
+    const planEvents = (await events(logger)).filter((e) => e.event === "planner.plan");
+    expect(planEvents[0]?.detail?.jobs).toHaveLength(3);
+  });
+
+  it("brings a partly covered chunk back in the next round with its new line list", async () => {
+    const gapsFirst: CoverageGap[] = [{ file: "lib/x.js", lines: [1, 2], total: 10 }];
+    const gapsSecond: CoverageGap[] = [{ file: "lib/x.js", lines: [2], total: 10 }];
+    let triageCall = 0;
+    const steps = fakeSteps(plan(0));
+    steps.triage = vi.fn(async () => {
+      triageCall += 1;
+      const gaps = triageCall === 1 ? gapsFirst : triageCall === 2 ? gapsSecond : [];
+      return {
+        ...vitals(),
+        tests: { command: "npm test", exitCode: 0, passed: 1, failed: 0, parsed: true, coverageGaps: gaps },
+      };
+    });
+    const { planner, seen } = realPlanner();
+    steps.planner = planner;
+    const { result, logger, checkpoints } = await execute(steps);
+
+    expect(result).toMatchObject({ jobsAttempted: 2, jobsMerged: 2, rounds: 1 });
+    // The first plan carried the whole chunk.
+    const planEvent = (await events(logger)).find((e) => e.event === "planner.plan");
+    expect(planEvent?.detail?.jobs).toEqual([
+      {
+        id: "J01",
+        title: "Add tests for 2 untested lines in lib/x.js (lines 1 to 2)",
+        concern: "coverage",
+        doneCondition: "new tests run at least 1 of the 2 untested lines in lib/x.js from 1 to 2 and no other test starts failing",
+      },
+    ]);
+    // The round planned again from fresh vitals: the new line list came back.
+    expect(seen[1]?.tests.coverageGaps).toEqual(gapsSecond);
+    const roundRecord = (await checkpoints.load()).find((r) => r.jobId === ROUNDS_JOB_ID && r.step === roundStepName(1));
+    expect(roundRecord?.detail).toEqual([
+      expect.objectContaining({ id: "J02", concern: "coverage", coverageTarget: { file: "lib/x.js", lines: [2] } }),
+    ]);
+    expect(steps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01", "J02"]);
+  });
+});
+
+describe("tests-latest baseline records", () => {
+  it("writes a tests-latest record after a merge that changed the counts", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.verifier = vi.fn(async ({ job }: { job: Job }) => ({
+      ...passingVerification(job),
+      tests: { command: "npm test", exitCode: 0, passed: 5, failed: 1, coverage: 100 },
+    }));
+    const { result, checkpoints } = await execute(steps);
+    expect(result.jobsMerged).toBe(1);
+    const record = (await checkpoints.load()).find((r) => r.jobId === TRIAGE_JOB && r.step === "tests-latest");
+    expect(record?.status).toBe("done");
+    expect(record?.detail).toMatchObject({ passed: 5, failed: 1 });
+  });
+
+  it("writes no tests-latest record when the merge ended with the same counts", async () => {
+    const { result, checkpoints } = await execute(fakeSteps(plan(1)));
+    expect(result.jobsMerged).toBe(1);
+    const record = (await checkpoints.load()).find((r) => r.jobId === TRIAGE_JOB && r.step === "tests-latest");
+    expect(record).toBeUndefined();
+  });
+
+  it("writes no tests-latest record when the verification counts are unparseable", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.verifier = vi.fn(async ({ job }: { job: Job }) => ({
+      ...passingVerification(job),
+      tests: { command: "npm test", exitCode: null, passed: null, failed: null, coverage: null },
+    }));
+    const { result, checkpoints } = await execute(steps);
+    expect(result.jobsMerged).toBe(1);
+    const record = (await checkpoints.load()).find((r) => r.jobId === TRIAGE_JOB && r.step === "tests-latest");
+    expect(record).toBeUndefined();
+  });
+});
+
+describe("no-safe-fix memory failure", () => {
+  it("logs night.no_safe_fix_memory_failed when the memory cannot be written", async () => {
+    await writePatientFile("lib/md5.js", MD5_SOURCE);
+    const answerPath = path.join(tmpDir, "tirion-J01.answer.md");
+    await fs.writeFile(answerPath, NO_SAFE_FIX_LINE, "utf8");
+    const job: Job = {
+      id: "J01",
+      concern: "smells",
+      title: "Fix javascript:S2137 in lib/md5.js",
+      doneCondition: "npm run build exits 0",
+      branch: "lazarus/job-J01",
+      tirionPrompt: "Prompt for J01",
+      sonarIssues: [{ file: "lib/md5.js", rule: "javascript:S2137", line: 2 }],
+    };
+    const steps = fakeSteps({ jobs: [job], totalFindings: 1, droppedCount: 0 });
+    steps.surgeon = vi.fn(async (): Promise<SurgeonResult> => ({
+      jobId: "J01", branch: "lazarus/job-J01", commitSha: null, exitCode: 0, duration: 1, answerPath, status: "no_change",
+    }));
+    // LAZARUS_STATE_DIR points under a regular file: the memory can never be written.
+    const blocker = path.join(tmpDir, "blocker");
+    await fs.writeFile(blocker, "not a directory", "utf8");
+    const { result, logger } = await execute(steps, { env: { ...env, LAZARUS_STATE_DIR: path.join(blocker, "state") } });
+
+    expect(result).toMatchObject({ jobsAttempted: 1, jobsMerged: 0, jobsNoSafeFix: 1 });
+    const logged = await events(logger);
+    const failed = logged.filter((e) => e.event === "night.no_safe_fix_memory_failed");
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ agent: "night", job: "J01" });
+    expect(typeof failed[0]?.detail?.reason).toBe("string");
+    expect(logged.some((e) => e.event === "job.no_safe_fix")).toBe(true);
+    expect(logged.at(-1)?.event).toBe("night.finished");
   });
 });
