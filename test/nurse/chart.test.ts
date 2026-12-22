@@ -283,3 +283,48 @@ describe("the restarts' stated gap in the model", () => {
     expect(model.restartsDownSeconds).toBeNull();
   });
 });
+
+describe("the partial text of merged jobs", () => {
+  function modelWith(...lines: string[]) {
+    return buildMorningModel({
+      events: parseNightEvents(lines.join("\n")),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: null,
+      runStamp: null,
+    });
+  }
+
+  it("carries one fully fixed and one partly fixed job, and the last job.partial counts", () => {
+    const model = modelWith(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      line(t(1), "night", "job.started", { job: "J01", detail: { title: "Fix the 10 failing tests" } }),
+      line(t(2), "merge", "job.merged", { job: "J01", detail: { commitSha: "a".repeat(40) } }),
+      line(t(3), "night", "job.started", { job: "J02", detail: { title: "Fix the remaining tests" } }),
+      line(t(4), "merge", "job.merged", { job: "J02", detail: { commitSha: "b".repeat(40) } }),
+      line(t(5), "night", "job.partial", { job: "J02", detail: { jobId: "J02", note: "fixed 5 of 10 target tests; 5 still fail: tests/a.test.js" } }),
+      line(t(6), "night", "job.partial", { job: "J02", detail: { jobId: "J02", note: "fixed 8 of 10 target tests; 2 still fail: tests/a.test.js, tests/b.test.js" } }),
+    );
+    expect(model.treatments.map((entry) => [entry.jobId, entry.partial])).toEqual([
+      ["J01", undefined],
+      ["J02", "fixed 8 of 10 target tests; 2 still fail"],
+    ]);
+  });
+
+  it("keeps a note without a list of names whole and skips a job.partial without a note", () => {
+    const model = modelWith(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      line(t(1), "night", "job.started", { job: "J03", detail: { title: "Fix J03" } }),
+      line(t(2), "merge", "job.merged", { job: "J03", detail: { commitSha: "c".repeat(40) } }),
+      line(t(3), "night", "job.partial", { job: "J03", detail: { jobId: "J03", note: "fixed 1 of 2 target tests; 1 still fail" } }),
+      line(t(4), "night", "job.started", { job: "J04", detail: { title: "Fix J04" } }),
+      line(t(5), "merge", "job.merged", { job: "J04", detail: { commitSha: "d".repeat(40) } }),
+      line(t(6), "night", "job.partial", { job: "J04", detail: { jobId: "J04" } }),
+    );
+    expect(model.treatments.map((entry) => [entry.jobId, entry.partial])).toEqual([
+      ["J03", "fixed 1 of 2 target tests; 1 still fail"],
+      ["J04", undefined],
+    ]);
+  });
+});

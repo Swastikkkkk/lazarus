@@ -881,6 +881,121 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     ]);
     expect(maxInFlight).toBe(1);
   });
+
+  it("comments a partly fixed job on the ticket and its issue without moving, relabelling or posting to chat", async () => {
+    const { client, calls } = fakeClient({});
+    const chat = fakeNotifier();
+    const tracker = fakeTracker();
+    const { sync, warns } = makeWiredSync(client, {
+      notifier: chat.notifier,
+      issues: tracker.tracker,
+      jiraBaseUrl: JIRA_BASE,
+    });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } });
+    expect(warns).toEqual([]);
+    // The ticket only got its create, its issue link and the partial note:
+    // no transition, no label change and no assign for the partial event.
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `create Make the build pass again (J01)`,
+      `remotelink LAZ-1 https://github.com/lazarus/repo/issues/1 GitHub issue #1`,
+      `comment LAZ-1 "GitHub issue: https://github.com/lazarus/repo/issues/1"`,
+      `comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`,
+    ]);
+    expect(chat.lines).toEqual(["🆕 LAZ-1 Make the build pass again (J01) · planned by Omega"]);
+    expect(tracker.calls).toEqual([
+      `findmarker ${LABEL_J01}`,
+      "open Make the build pass again (J01)",
+      `ghcomment #1 ${JSON.stringify("Partly fixed: fixed 8 of 10 target tests; 2 still fail")}`,
+    ]);
+  });
+
+  it("cuts a long partial note to 140 characters on the ticket and on the issue", async () => {
+    const { client, calls } = fakeClient({});
+    const tracker = fakeTracker();
+    const { sync } = makeWiredSync(client, { issues: tracker.tracker });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    const note = `fixed 8 of 10 target tests; 2 still fail: ${"x".repeat(300)}`;
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note } });
+    const expected = `Partly fixed: ${note}`.slice(0, 140);
+    expect(expected).toHaveLength(140);
+    const comment = calls.find((call) => call.startsWith(`comment LAZ-1 "Partly`)) ?? "";
+    expect(JSON.parse(comment.slice(comment.indexOf("\"")))).toBe(expected);
+    expect(tracker.calls).toContain(`ghcomment #1 ${JSON.stringify(expected)}`);
+  });
+
+  it("comments on the closed GitHub issue of a merged ticket when the job.partial arrives", async () => {
+    const { client, calls } = fakeClient({});
+    const chat = fakeNotifier();
+    const tracker = fakeTracker();
+    const { sync } = makeWiredSync(client, {
+      notifier: chat.notifier,
+      issues: tracker.tracker,
+      jiraBaseUrl: JIRA_BASE,
+    });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "merge", event: "job.merged", job: "J01", detail: { commitSha: "abc1234def5678" } });
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } });
+    // The merge closed the issue; the partial note still comments on it.
+    expect(tracker.calls).toEqual([
+      `findmarker ${LABEL_J01}`,
+      "open Make the build pass again (J01)",
+      `ghclose #1 ${JSON.stringify("Done · Omega\nMerged: abc1234")}`,
+      `ghcomment #1 ${JSON.stringify("Partly fixed: fixed 8 of 10 target tests; 2 still fail")}`,
+    ]);
+    // The partial event posted nothing new to chat and moved nothing.
+    expect(chat.lines).toEqual([
+      "🆕 LAZ-1 Make the build pass again (J01) · planned by Omega",
+      "🎫 LAZ-1 Make the build pass again (J01) → Done · Omega",
+    ]);
+    expect(calls).toContain(`comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`);
+  });
+
+  it("comments a partly fixed job on the ticket alone when no issue tracker is wired", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync, warns } = makeSync(client);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } });
+    expect(warns).toEqual([]);
+    expect(calls.filter((call) => call.startsWith("comment"))).toEqual([
+      `comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`,
+    ]);
+  });
+
+  it("comments on the ticket alone when the partial event's issue link could not open", async () => {
+    const { client, calls } = fakeClient({});
+    const tracker = fakeTracker({ failOnOpen: true });
+    const { sync, warns } = makeWiredSync(client, { issues: tracker.tracker });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } });
+    // The link failed once and warned; the partial note went to the ticket only.
+    expect(warns).toEqual(["GitHub API POST /repos/lazarus/repo/issues failed with status 500"]);
+    expect(tracker.calls.filter((call) => call.startsWith("ghcomment"))).toEqual([]);
+    expect(calls).toContain(`comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`);
+  });
+
+  it("warns when the partial note's issue comment fails and the night moves on", async () => {
+    const { client, calls } = fakeClient({});
+    const tracker: IssueTracker = {
+      findIssueByMarker: vi.fn(async () => ({ number: 7, url: "https://github.com/lazarus/repo/issues/7" })),
+      openIssue: vi.fn(async () => ({ number: 7, url: "https://github.com/lazarus/repo/issues/7" })),
+      comment: vi.fn(async () => {
+        throw new Error("GitHub API POST /repos/lazarus/repo/issues/7/comments failed with status 500");
+      }),
+      close: vi.fn(async () => {}),
+      label: vi.fn(async () => {}),
+    };
+    const { sync, warns } = makeWiredSync(client, { issues: tracker });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } });
+    // The Jira comment landed; the failed issue comment only warned.
+    expect(calls).toContain(`comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`);
+    expect(warns).toEqual(["GitHub API POST /repos/lazarus/repo/issues/7/comments failed with status 500"]);
+  });
 });
 
 describe("parseAgentAccounts", () => {

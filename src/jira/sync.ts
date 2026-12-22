@@ -14,6 +14,10 @@
  * event's work and its message goes to warn instead. Events named
  * "jira.*" are ignored, so the sync's own writes can never loop back.
  *
+ * A job.partial event only comments: "Partly fixed: <note>" goes to the
+ * ticket and, on the shared issue chain, to its GitHub issue, with no
+ * status, label or assignee change and no chat line, closed issues included.
+ *
  * With a notifier, every created ticket and every real status move posts one
  * line to chat; with an issue tracker, every ticket is linked to a GitHub
  * issue both ways. A link that failed retries on every later event of its
@@ -142,6 +146,8 @@ interface EventAction {
   status?: string;
   /** The comment to add, before cutting. */
   comment?: string;
+  /** True when the event's comment also goes to the ticket's GitHub issue, on the shared issue chain, with no status move and no chat line. */
+  issueComment?: boolean;
 }
 
 /** Lowercases and replaces every character outside a-z 0-9 - with a dash. */
@@ -255,6 +261,14 @@ function actionFor(event: LogEvent): EventAction | null {
       return { agentLabel: AGENT_OMEGA, status: STATUS_NO_SAFE_FIX, comment: detailString(event.detail, "reason") };
     case "job.needs_human":
       return { agentLabel: AGENT_HUMAN, status: STATUS_NEEDS_HUMAN, comment: detailFirstReason(event.detail) };
+    case "job.partial":
+      // A partly fixed job keeps its status, label and assignee; only the
+      // comment tells what is left, on the ticket and on its GitHub issue.
+      return {
+        agentLabel: AGENT_OMEGA,
+        comment: `Partly fixed: ${detailString(event.detail, "note")}`,
+        issueComment: true,
+      };
     case "job.rejected":
       // A rejected attempt keeps its status and label; the comment tells why.
       return { agentLabel: AGENT_OMEGA, comment: `Attempt rejected at ${detailString(event.detail, "stage")}: ${detailFirstReason(event.detail)}` };
@@ -554,6 +568,24 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     }
   }
 
+  /**
+   * Adds one plain comment to the ticket's GitHub issue on the shared issue
+   * chain, for events that comment without moving: a partly fixed job's
+   * note. A closed issue still takes the comment; a failure only warns.
+   */
+  async function mirrorIssueComment(ticket: Ticket, text: string): Promise<void> {
+    if (issues === null || ticket.issue === undefined) return;
+    const tracker: IssueTracker = issues;
+    const number = ticket.issue.number;
+    try {
+      await issueWriteOnChain(async () => {
+        await tracker.comment(number, text);
+      });
+    } catch (error) {
+      warnMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   /** Moves the ticket and hands it to the event's agent, then adds its comment. */
   async function moveAndRelabel(ticket: Ticket, action: EventAction): Promise<void> {
     /** The status name of a real move this event made; "" for no move or a repeat. */
@@ -586,7 +618,11 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       }
     }
     if (action.comment !== undefined) {
-      await client.addComment(ticket.key, cutComment(action.comment));
+      const cut = cutComment(action.comment);
+      await client.addComment(ticket.key, cut);
+      if (action.issueComment === true) {
+        await mirrorIssueComment(ticket, cut);
+      }
     }
     if (movedStatus !== "") {
       await mirrorMove(ticket, action, movedStatus);

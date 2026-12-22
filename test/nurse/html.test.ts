@@ -294,3 +294,38 @@ describe("arrowHtml default case and noSafeFix/skippedNoSafeFix sections", () =>
     expect(chartHtml("Replace tough-cookie 2.x")).not.toContain("Time down between restarts");
   });
 });
+
+describe("partly fixed jobs in the reports", () => {
+  function partialNightModel(): MorningModel {
+    return buildMorningModel({
+      events: parseNightEvents(
+        [
+          line("2026-12-22T21:00:00.000Z", "night", "night.started", { detail: { runId: "night-8" } }),
+          line("2026-12-22T21:01:00.000Z", "night", "job.started", { job: "J01", detail: { title: "Fix the 10 failing tests", branch: "lazarus/job-J01" } }),
+          line("2026-12-22T21:05:00.000Z", "merge", "job.merged", { job: "J01", detail: { jobId: "J01", commitSha: "5f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f90", status: "merged", passed: true, pushed: true } }),
+          line("2026-12-22T21:06:00.000Z", "night", "job.partial", { job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail: tests/test-https.js, tests/test-client.js" } }),
+          line("2026-12-22T21:07:00.000Z", "night", "job.started", { job: "J02", detail: { title: "Bump the semver range", branch: "lazarus/job-J02" } }),
+          line("2026-12-22T21:09:00.000Z", "merge", "job.merged", { job: "J02", detail: { jobId: "J02", commitSha: "6a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9001", status: "merged", passed: true, pushed: true } }),
+          line("2026-12-22T21:10:00.000Z", "night", "night.finished", { detail: { reason: "plan_complete" } }),
+        ].join("\n"),
+      ),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: ENV,
+      jsonlPath: "runs/2026-12-22T21-00-00Z.jsonl",
+      runStamp: "2026-12-22T21-00-00Z",
+    });
+  }
+
+  it("shows one fully and one partly fixed job in the Markdown report", () => {
+    const markdown = renderMorningMarkdown(partialNightModel());
+    expect(markdown).toContain("- J01 Fix the 10 failing tests (fixed 8 of 10 target tests; 2 still fail):");
+    expect(markdown).toContain("- J02 Bump the semver range:");
+  });
+
+  it("shows one fully and one partly fixed job in the HTML report", () => {
+    const html = renderChartHtml(partialNightModel());
+    expect(html).toContain("J01 Fix the 10 failing tests (fixed 8 of 10 target tests; 2 still fail)");
+    expect(html).toContain("J02 Bump the semver range</span>");
+  });
+});
