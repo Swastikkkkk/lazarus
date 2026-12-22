@@ -13,7 +13,7 @@ import {
   type OpenIssue,
   type Plan,
 } from "../../src/agents/planner.js";
-import type { AuditChainEntry, PatientVitals } from "../../src/agents/triage.js";
+import type { AuditChainEntry, FailedTestGroup, PatientVitals } from "../../src/agents/triage.js";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
 import { JsonlLogger } from "../../src/log/jsonl-logger.js";
 
@@ -452,7 +452,8 @@ describe("planJobs", () => {
 
     const tests = plan.jobs.find((job) => job.concern === "tests");
     expect(tests?.title).toBe("Fix the 2 failing tests");
-    expect(tests?.doneCondition).toBe("npm test exits 0 and reports 8 passing and 0 failing");
+    // possible done condition: the passing tests plus the ones the job fixes
+    expect(tests?.doneCondition).toBe("npm test exits 0 and reports 10 passing and 0 failing");
   });
 
   it("fills in defaults when triage could not record a detail", () => {
@@ -471,7 +472,7 @@ describe("planJobs", () => {
       tests: { command: "npm test", exitCode: 1, passed: null, failed: 2, parsed: true },
     };
     const tests = planJobs(vitals).jobs[0];
-    expect(tests.doneCondition).toBe("npm test exits 0 and reports 0 passing and 0 failing");
+    expect(tests.doneCondition).toBe("npm test exits 0 and reports 2 passing and 0 failing");
   });
 
   it("caps the plan at 60 jobs and records how many findings were dropped", () => {
@@ -521,6 +522,130 @@ describe("planJobs", () => {
     expect(bare.jobs).toHaveLength(1);
     expect(bare.jobs[0].title).toBe("Fix issue #9");
     expect(bare.jobs[0].tirionPrompt).not.toContain("says:");
+  });
+});
+
+// -- split tests jobs --------------------------------------------------------------
+
+describe("split tests jobs by test file", () => {
+  /** Vitals whose tests step recorded the given failed test groups. */
+  function vitalsWithFailedGroups(groups: FailedTestGroup[]): PatientVitals {
+    return {
+      ...HEALTHY,
+      tests: {
+        command: "npm test",
+        exitCode: 1,
+        passed: 100,
+        failed: groups.reduce((sum, group) => sum + group.names.length, 0),
+        parsed: true,
+        failedGroups: groups,
+      },
+    };
+  }
+
+  it("makes one job per group, smallest first and then by file name, the unknown-file group last", () => {
+    const vitals = vitalsWithFailedGroups([
+      { file: "tests/test-https.js", names: ["https a", "https b", "https c"], errors: ["self signed certificate"] },
+      { file: "tests/test-form-data.js", names: ["form a", "form b"], errors: ["400"] },
+      { file: "test/socket.test.js", names: ["socket"], errors: ["socket closed"] },
+      { file: "", names: ["orphan 1", "orphan 2", "orphan 3"], errors: ["boom"] },
+      { file: "tests/test-alpha.js", names: ["alpha a", "alpha b"], errors: ["alpha error"] },
+    ]);
+
+    const plan = planJobs(vitals);
+    const tests = plan.jobs.filter((job) => job.concern === "tests");
+
+    // smallest group first, equal sizes by file name, the "" group last
+    expect(tests.map((job) => job.title)).toEqual([
+      "Fix the 1 failing test in test/socket.test.js",
+      "Fix the 2 failing tests in tests/test-alpha.js",
+      "Fix the 2 failing tests in tests/test-form-data.js",
+      "Fix the 3 failing tests in tests/test-https.js",
+      "Fix the 3 failing tests with no known file",
+    ]);
+    expect(tests.map((job) => job.doneCondition)).toEqual([
+      "the 1 failing test in test/socket.test.js passes and no other test starts failing",
+      "the 2 failing tests in tests/test-alpha.js pass and no other test starts failing",
+      "the 2 failing tests in tests/test-form-data.js pass and no other test starts failing",
+      "the 3 failing tests in tests/test-https.js pass and no other test starts failing",
+      "the 3 failing tests in unknown pass and no other test starts failing",
+    ]);
+    expect(tests.map((job) => job.targetTests)).toEqual([
+      ["socket"],
+      ["alpha a", "alpha b"],
+      ["form a", "form b"],
+      ["https a", "https b", "https c"],
+      ["orphan 1", "orphan 2", "orphan 3"],
+    ]);
+    expect(tests.map((job) => job.testFile)).toEqual([
+      "test/socket.test.js",
+      "tests/test-alpha.js",
+      "tests/test-form-data.js",
+      "tests/test-https.js",
+      undefined,
+    ]);
+    // the split jobs are real jobs: ids and branches follow the plan order
+    expect(tests.map((job) => job.id)).toEqual(["J01", "J02", "J03", "J04", "J05"]);
+    expect(tests[0].branch).toBe("lazarus/job-J01");
+  });
+
+  it("lists up to 20 distinct test names and the errors, then the shared-cause rules", () => {
+    const names = Array.from({ length: 25 }, (_, i) => `name ${i}`);
+    const vitals = vitalsWithFailedGroups([
+      { file: "tests/test-many.js", names, errors: ["e1", "e2"] },
+    ]);
+
+    const prompt = planJobs(vitals).jobs[0].tirionPrompt;
+
+    for (let i = 0; i < 20; i++) {
+      expect(prompt).toContain(`Failing test: name ${i}`);
+    }
+    expect(prompt).not.toContain("Failing test: name 20");
+    expect(prompt).toContain("Error: e1");
+    expect(prompt).toContain("Error: e2");
+    expect(prompt).toContain(
+      "Fix the shared cause, not each test one by one. Other files may fail for the same cause; that is fine, but keep the diff under 400 changed lines.",
+    );
+    expect(prompt).toContain(
+      "If a TLS certificate fixture expired or is signed too weakly, sign a new certificate with the key that is already in the repo. Do not create new private keys.",
+    );
+    expect(prompt).toContain(
+      "npm test also runs lint, which fails for older reasons. Do not fix lint; run only the test file named above.",
+    );
+    expect(prompt).toContain("Wrap every command that can hang in timeout 60.");
+    // the title and done condition still describe the whole group
+    expect(planJobs(vitals).jobs[0].title).toBe("Fix the 25 failing tests in tests/test-many.js");
+  });
+
+  it("lists each distinct test name once when the group has duplicates", () => {
+    const vitals = vitalsWithFailedGroups([
+      { file: "tests/test-dupes.js", names: ["twice", "once", "twice"], errors: [] },
+    ]);
+
+    const prompt = planJobs(vitals).jobs[0].tirionPrompt;
+    expect(prompt.split("Failing test: twice").length - 1).toBe(1);
+    expect(prompt.split("Failing test: once").length - 1).toBe(1);
+  });
+
+  it("keeps the single job when triage recorded no failedGroups", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: { command: "npm test", exitCode: 1, passed: 8, failed: 2, parsed: true },
+    };
+    const tests = planJobs(vitals).jobs.filter((job) => job.concern === "tests");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].title).toBe("Fix the 2 failing tests");
+    expect(tests[0].doneCondition).toBe("npm test exits 0 and reports 10 passing and 0 failing");
+    expect(tests[0].targetTests).toBeUndefined();
+    expect(tests[0].testFile).toBeUndefined();
+  });
+
+  it("keeps the single job when every group has no known file", () => {
+    const vitals = vitalsWithFailedGroups([{ file: "", names: ["orphan 1", "orphan 2"], errors: ["boom"] }]);
+    const tests = planJobs(vitals).jobs.filter((job) => job.concern === "tests");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].title).toBe("Fix the 2 failing tests");
+    expect(tests[0].doneCondition).toBe("npm test exits 0 and reports 102 passing and 0 failing");
   });
 });
 

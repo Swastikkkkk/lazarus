@@ -1,7 +1,7 @@
 import type { OmegaAgent, RunOutput } from "@future-agi/omega-sdk";
 import type { CheckpointStore } from "../state/checkpoint-store.js";
 import type { JsonlLogger } from "../log/jsonl-logger.js";
-import type { PatientVitals, VitalsTestResult, AuditDetail, AuditChainEntry, SonarIssue } from "./triage.js";
+import type { PatientVitals, VitalsTestResult, AuditDetail, AuditChainEntry, SonarIssue, FailedTestGroup } from "./triage.js";
 
 /**
  * The Planner turns a vitals record from Triage into an ordered list of fix
@@ -49,6 +49,10 @@ export interface Job {
   tirionPrompt: string;
   /** For per-file SonarQube jobs: the specific issues this job should clear. */
   sonarIssues?: { file: string; rule: string; line: number | null }[];
+  /** For per-file test jobs: the failing test names this job should fix. */
+  targetTests?: string[];
+  /** For per-file test jobs: the test file this job should fix. */
+  testFile?: string;
 }
 
 /** One open issue on the patient's tracker, when the caller has any. */
@@ -116,9 +120,16 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
   }
 
   // tests — a red suite is diagnosed before anything else is touched further
-  // down the plan.
+  // down the plan. When triage grouped the failures by test file, one job per
+  // file instead of one job for everything: a single job for every failing
+  // test has a done condition that can never hold.
   if (vitals.tests.failed !== 0 || vitals.tests.exitCode !== 0) {
-    seeds.push(testsSeed(vitals.tests));
+    const failedGroups = vitals.tests.failedGroups ?? [];
+    if (failedGroups.some((group) => group.file !== "")) {
+      seeds.push(...testsGroupSeeds(failedGroups));
+    } else {
+      seeds.push(testsSeed(vitals.tests));
+    }
   }
 
   // security — group transitive packages by their first direct parent, then plan per parent.
@@ -641,19 +652,105 @@ interface JobSeed {
   promptNote?: string;
   /** For per-file SonarQube jobs: the specific issues this job should clear. */
   sonarIssues?: { file: string; rule: string; line: number | null }[];
+  /** For per-file test jobs: the failing test names this job should fix. */
+  targetTests?: string[];
+  /** For per-file test jobs: the test file this job should fix. */
+  testFile?: string;
 }
 
 function testsSeed(tests: VitalsTestResult): JobSeed {
   if (tests.failed !== null && tests.failed > 0) {
+    // The done condition has to be possible: the suite still reports the
+    // passing tests plus the ones this job fixes, not only the passing ones
+    // (the night of Dec 22 planned "1476 passing and 0 failing" for 34
+    // failures and threw the fix away).
+    const total = (tests.passed ?? 0) + tests.failed;
     return {
       concern: "tests",
       title: `Fix the ${tests.failed} failing tests`,
-      doneCondition: `npm test exits 0 and reports ${tests.passed ?? 0} passing and 0 failing`,
+      doneCondition: `npm test exits 0 and reports ${total} passing and 0 failing`,
     };
   }
   // No count to name (unparseable output, or the runner itself failed): the
   // exit status is the concrete check.
   return { concern: "tests", title: "Make npm test exit 0", doneCondition: "npm test exits 0" };
+}
+
+/**
+ * The tests concern split into one job per test file: the groups with a known
+ * file, smallest group first and then by file name, and the group with no
+ * known file ("") as one last job.
+ */
+function testsGroupSeeds(groups: readonly FailedTestGroup[]): JobSeed[] {
+  const seeds: JobSeed[] = [];
+  const named = groups
+    .filter((group) => group.file !== "")
+    .sort((a, b) => a.names.length - b.names.length || compareStrings(a.file, b.file));
+  for (const group of named) {
+    seeds.push({
+      concern: "tests",
+      title: failingTestsTitle(group.names.length, `in ${group.file}`),
+      doneCondition: failingTestsDone(group.names.length, group.file),
+      promptNote: testsSplitNote(group),
+      targetTests: group.names,
+      testFile: group.file,
+    });
+  }
+  const unknown = groups.find((group) => group.file === "");
+  if (unknown !== undefined) {
+    seeds.push({
+      concern: "tests",
+      title: failingTestsTitle(unknown.names.length, "with no known file"),
+      doneCondition: failingTestsDone(unknown.names.length, "unknown"),
+      promptNote: testsSplitNote(unknown),
+      targetTests: unknown.names,
+    });
+  }
+  return seeds;
+}
+
+/** "Fix the 3 failing tests in <where>" / "Fix the 1 failing test in <where>". */
+function failingTestsTitle(count: number, where: string): string {
+  return count === 1
+    ? `Fix the 1 failing test ${where}`
+    : `Fix the ${count} failing tests ${where}`;
+}
+
+/** "the 3 failing tests in <file> pass and no other test starts failing" (singular: "passes"). */
+function failingTestsDone(count: number, file: string): string {
+  return count === 1
+    ? `the 1 failing test in ${file} passes and no other test starts failing`
+    : `the ${count} failing tests in ${file} pass and no other test starts failing`;
+}
+
+/**
+ * How many distinct test names the prompt note of one split tests job lists.
+ */
+const MAX_PROMPT_TEST_NAMES = 20;
+
+/**
+ * The shared-cause rules every split tests job carries, learned from the night
+ * that threw away 32 fixed tests behind one impossible job.
+ */
+const TESTS_SPLIT_RULES: readonly string[] = [
+  "Fix the shared cause, not each test one by one. Other files may fail for the same cause; that is fine, but keep the diff under 400 changed lines.",
+  "If a TLS certificate fixture expired or is signed too weakly, sign a new certificate with the key that is already in the repo. Do not create new private keys.",
+  "npm test also runs lint, which fails for older reasons. Do not fix lint; run only the test file named above.",
+  "Wrap every command that can hang in timeout 60.",
+];
+
+/** The prompt note of one split tests job: up to 20 distinct test names, the errors, then the shared-cause rules. */
+function testsSplitNote(group: FailedTestGroup): string {
+  const lines: string[] = [];
+  const distinctNames = [...new Set(group.names)].slice(0, MAX_PROMPT_TEST_NAMES);
+  for (const name of distinctNames) {
+    lines.push(`Failing test: ${name}`);
+  }
+  for (const error of group.errors) {
+    lines.push(`Error: ${error}`);
+  }
+  lines.push(...TESTS_SPLIT_RULES);
+  return lines.join("\n");
 }
 
 /**
@@ -722,6 +819,8 @@ function toJob(seed: JobSeed, index: number): Job {
     branch,
     tirionPrompt: lines.join("\n"),
     sonarIssues: seed.sonarIssues,
+    targetTests: seed.targetTests,
+    testFile: seed.testFile,
   };
 }
 

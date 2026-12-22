@@ -9,6 +9,7 @@ import {
   fetchSonarIssues,
   parseAudit,
   parseFailedTestNames,
+  parseFailedTestGroups,
   parseOutdated,
   parseTestOutput,
   parseVersionRange,
@@ -1767,7 +1768,7 @@ describe("buildVitals", () => {
     // no lockfile in the checkout: npm install, not npm ci
     expect(vitals.install).toEqual({ command: "npm install", exitCode: 0, ok: true });
     expect(vitals.build).toMatchObject({ command: "npm run build", exitCode: 0, ok: true, outputTail: "built" });
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true, failedNames: [] });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true, failedNames: [], failedGroups: [] });
     expect(vitals.audit.counts).toEqual({ info: 0, low: 1, moderate: 2, high: 1, critical: 1 });
     expect(vitals.audit.packages).toEqual(["form-data", "tough-cookie"]);
     expect(vitals.outdated).toEqual({ count: 2, names: ["form-data", "uuid"] });
@@ -1924,7 +1925,7 @@ describe("buildVitals", () => {
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
     expect(calls).toEqual(["npm test -- --coverage", "npm audit --json", "npm outdated --json"]);
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true, failedNames: [] });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 0, passed: 3, failed: 0, parsed: true, failedNames: [], failedGroups: [] });
   });
 
   it("records an unparseable test output via the exit status", async () => {
@@ -1943,7 +1944,7 @@ describe("buildVitals", () => {
       runner,
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: null, failed: 1, parsed: false, failedNames: [] });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: null, failed: 1, parsed: false, failedNames: [], failedGroups: [] });
   });
 
   it("runs LAZARUS_PATIENT_TEST_COMMAND instead of the default", async () => {
@@ -1960,7 +1961,7 @@ describe("buildVitals", () => {
       runner,
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
-    expect(vitals.tests).toEqual({ command: "npm run test-cov", exitCode: 0, passed: 4, failed: 0, parsed: true, failedNames: [] });
+    expect(vitals.tests).toEqual({ command: "npm run test-cov", exitCode: 0, passed: 4, failed: 0, parsed: true, failedNames: [], failedGroups: [] });
     expect(calls).toContain("npm run test-cov");
   });
 
@@ -1999,7 +2000,32 @@ describe("buildVitals", () => {
       runner,
       sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
     });
-    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: 3, failed: 2, parsed: true, failedNames: [] });
+    expect(vitals.tests).toEqual({ command: "npm test -- --coverage", exitCode: 1, passed: 3, failed: 2, parsed: true, failedNames: [], failedGroups: [] });
+  });
+
+  it("groups the failing tests by file in the vitals", async () => {
+    const repoPath = await writePatient({ build: "true" });
+    const tap = [
+      "not ok 1 should be equal",
+      "  ---",
+      "    actual:   400",
+      `    at: Request._callback (${repoPath}/tests/test-form-data.js:114:9)`,
+      "  ...",
+    ].join("\n");
+    const runner = fakeRunner({
+      ...PLAIN_RESPONSES,
+      "npm test -- --coverage": { exitCode: 1, stdout: `Tests  1 failed | 3 passed (4)\n${tap}\n`, stderr: "" },
+    });
+
+    const vitals = await buildVitals({
+      repoPath,
+      env: NIGHT_ENV,
+      runner,
+      sonar: { fetchImpl: fakeFetch(SONAR_MEASURES).impl },
+    });
+    expect(vitals.tests.failedGroups).toEqual([
+      { file: "tests/test-form-data.js", names: ["should be equal"], errors: ["400"] },
+    ]);
   });
 
   it("skips build when there is no build script", async () => {
@@ -2426,5 +2452,234 @@ not ok 3 third
       "Suite B > third",
       "summary line > second",
     ]);
+  });
+});
+
+// -- parseFailedTestGroups --------------------------------------------------
+
+describe("parseFailedTestGroups", () => {
+  const REPO = "/repo";
+
+  it("groups the failures of three test files, sorted by file, unknown files first", () => {
+    const output = [
+      "TAP version 13",
+      "# Form data suite",
+      "not ok 314 should be equal",
+      "  ---",
+      "    operator: equal",
+      "    expected: 200",
+      "    actual:   400",
+      "    at: Request._callback (/repo/tests/test-form-data.js:114:9)",
+      "    stack: |-",
+      "      Error: should be equal",
+      "          at Request._callback (/repo/tests/test-form-data.js:114:9)",
+      "  ...",
+      "not ok 315 should be equal",
+      "  ---",
+      "    actual: 401",
+      "    at: Request._callback (/repo/tests/test-form-data.js:200:9)",
+      "  ...",
+      "# HTTPS suite",
+      "not ok 7 should connect",
+      "  ---",
+      "    actual:   self signed certificate",
+      "    at: TLSSocket.constructSecureContext (/repo/lib/https.js:55:12)",
+      "    stack: |-",
+      "      Error: should connect",
+      "          at TLSSocket.constructSecureContext (/repo/lib/https.js:55:12)",
+      "          at Test.<anonymous> (/repo/tests/test-https.js:88:3)",
+      "  ...",
+      "# Socket suite",
+      "not ok 9 should keep the socket open",
+      "  ---",
+      "    actual: socket closed",
+      "    at: Test.<anonymous> (/repo/test/socket.test.js:42:7)",
+      "  ...",
+      "# Orphan suite",
+      "not ok 12 nothing to point at",
+      "  ---",
+      "    actual: boom",
+      "    at: Test.<anonymous> (/repo/lib/request.js:12:1)",
+      "  ...",
+      "# Dependency suite",
+      "not ok 13 library leak",
+      "  ---",
+      "    actual: nope",
+      "    at: Test.<anonymous> (/repo/node_modules/tape/lib/results.js:9:9)",
+      "  ...",
+      "1..13",
+    ].join("\n");
+
+    const groups = parseFailedTestGroups(output, REPO);
+
+    expect(groups).toEqual([
+      {
+        file: "",
+        names: ["Orphan suite > nothing to point at", "Dependency suite > library leak"],
+        errors: ["boom", "nope"],
+      },
+      { file: "test/socket.test.js", names: ["Socket suite > should keep the socket open"], errors: ["socket closed"] },
+      {
+        file: "tests/test-form-data.js",
+        names: ["Form data suite > should be equal", "Form data suite > should be equal"],
+        errors: ["400", "401"],
+      },
+      { file: "tests/test-https.js", names: ["HTTPS suite > should connect"], errors: ["self signed certificate"] },
+    ]);
+  });
+
+  it("reads the stack lines when the at: line points at library code", () => {
+    const output = [
+      "not ok 1 should work",
+      "  ---",
+      "    at: exports.parse (/repo/lib/parser.js:10:5)",
+      "    stack: |-",
+      "      Error: should work",
+      "          at exports.parse (/repo/lib/parser.js:10:5)",
+      "          at Context.<anonymous> (/repo/tests/test-parser.js:20:3)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "tests/test-parser.js", names: ["should work"], errors: [] },
+    ]);
+  });
+
+  it("puts failures with no test path in the empty-file group", () => {
+    const output = [
+      "not ok 1 crash",
+      "  ---",
+      "    actual: ECONNREFUSED",
+      "    at: startServer (/repo/lib/server.js:3:1)",
+      "  ...",
+      "not ok 2 repo root",
+      "  ---",
+      "    at: Test.<anonymous> (/repo)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "", names: ["crash", "repo root"], errors: ["ECONNREFUSED"] },
+    ]);
+  });
+
+  it("reads relative paths against the repo path", () => {
+    const output = [
+      "not ok 1 should work",
+      "  ---",
+      "    at: Test.<anonymous> (tests/test-relative.js:3:1)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "tests/test-relative.js", names: ["should work"], errors: [] },
+    ]);
+  });
+
+  it("accepts *.test.js and *.spec.js files anywhere in the repo", () => {
+    const output = [
+      "not ok 1 spec case",
+      "  ---",
+      "    at: Test.<anonymous> (/repo/specs/unit.spec.js:4:4)",
+      "  ...",
+      "not ok 2 test case",
+      "  ---",
+      "    at: Test.<anonymous> (/repo/helpers/util.test.js:5:5)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "helpers/util.test.js", names: ["test case"], errors: [] },
+      { file: "specs/unit.spec.js", names: ["spec case"], errors: [] },
+    ]);
+  });
+
+  it("skips node_modules and paths outside the repo", () => {
+    const output = [
+      "not ok 1 outside",
+      "  ---",
+      "    at: Test.<anonymous> (/elsewhere/tests/outside.js:1:1)",
+      "  ...",
+      "not ok 2 escape",
+      "  ---",
+      "    at: Test.<anonymous> (../outside/tests/escape.js:1:1)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "", names: ["outside", "escape"], errors: [] },
+    ]);
+  });
+
+  it("keeps at most 3 distinct actual values per group", () => {
+    const block = (name: string, actual: string) =>
+      [
+        `not ok 1 ${name}`,
+        "  ---",
+        `    actual: ${actual}`,
+        "    at: Test.<anonymous> (/repo/tests/test-many.js:1:1)",
+        "  ...",
+      ].join("\n");
+    const output = ["first", "second", "first", "third", "fourth"]
+      .map((value, i) => block(`test ${i}`, value))
+      .join("\n");
+    const groups = parseFailedTestGroups(output, REPO);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].errors).toEqual(["first", "second", "third"]);
+  });
+
+  it("cuts each actual value to 160 characters", () => {
+    const output = [
+      "not ok 1 long",
+      "  ---",
+      `    actual:   ${"x".repeat(200)}`,
+      "    at: Test.<anonymous> (/repo/tests/test-many.js:1:1)",
+      "  ...",
+    ].join("\n");
+    const groups = parseFailedTestGroups(output, REPO);
+    expect(groups[0].errors).toEqual(["x".repeat(160)]);
+  });
+
+  it("ends a block at the next TAP record when there is no '  ...' line", () => {
+    const output = [
+      "not ok 1 first",
+      "    at: Test.<anonymous> (/repo/tests/test-a.js:1:1)",
+      "ok 2 passes",
+      "not ok 3 second",
+      "    at: Test.<anonymous> (/repo/tests/test-b.js:2:2)",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "tests/test-a.js", names: ["first"], errors: [] },
+      { file: "tests/test-b.js", names: ["second"], errors: [] },
+    ]);
+  });
+
+  it("ignores summary header lines like parseFailedTestNames does", () => {
+    const output = [
+      "# tests 3",
+      "# pass 1",
+      "# fail 2",
+      "not ok 1 should work",
+      "  ---",
+      "    at: Test.<anonymous> (/repo/tests/test-a.js:1:1)",
+      "  ...",
+      "# fail 1",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "tests/test-a.js", names: ["should work"], errors: [] },
+    ]);
+  });
+
+  it("ignores 'not ok' lines without a number, as parseFailedTestNames does", () => {
+    const output = [
+      "not ok should not parse",
+      "not ok 2 real failure",
+      "  ---",
+      "    at: Test.<anonymous> (/repo/tests/test-real.js:1:1)",
+      "  ...",
+    ].join("\n");
+    expect(parseFailedTestGroups(output, REPO)).toEqual([
+      { file: "tests/test-real.js", names: ["real failure"], errors: [] },
+    ]);
+  });
+
+  it("returns no groups for empty output and for output without failures", () => {
+    expect(parseFailedTestGroups("", REPO)).toEqual([]);
+    expect(parseFailedTestGroups("TAP version 13\nok 1 passes\n1..1\n", REPO)).toEqual([]);
   });
 });

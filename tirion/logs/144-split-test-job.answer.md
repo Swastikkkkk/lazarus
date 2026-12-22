@@ -1,0 +1,13 @@
+Done. Everything passes; no commit made (the workflow commits — standing rules forbid it from this run).
+
+**What changed** (only `src/agents/triage.ts`, `src/agents/planner.ts` and their tests):
+
+- **triage.ts**: added exported `FailedTestGroup { file, names, errors }` and `failedGroups?: FailedTestGroup[]` on `VitalsTestResult`; added `parseFailedTestGroups(output, repoPath)` — walks TAP "not ok" blocks up to their `  ...` line, names failures exactly as `parseFailedTestNames` does (shared helpers `tapFailureAssertion`/`failedTestName`, duplicates kept), finds the file from the first stack/at path that is under repoPath, not in node_modules, and a test file (`test/`/`tests/` or `*.test.js`/`*.spec.js`), pathless failures collect in one `""` group, groups sorted by file, at most 3 distinct `actual:` values each cut to 160 chars. The tests step now fills `failedGroups` wherever it fills `failedNames` (both parsed and unparseable branches).
+- **planner.ts**: `Job`/`JobSeed` gained `targetTests?`/`testFile?`, carried through `toJob`. When `failedGroups` has a named group, the tests seed becomes one job per group (smallest first, then file name; the `""` group last): "Fix the N failing test(s) in <file>", done condition "the N failing test(s) in <file> pass(es) and no other test starts failing", prompt note listing up to 20 distinct names + errors + the four shared-cause/lint/timeout/TLS-cert lines. Without groups the single job stays, now with a possible done condition: `reports (passed + failed) passing and 0 failing`. The two planner tests asserting the impossible number were updated (8→10, 0→2).
+- **Tests**: new `parseFailedTestGroups` suite (three-file grouping, library-code `at:` read from stack, pathless and node_modules/outside-repo blocks, relative paths, `.test.js`/`.spec.js`, error cap/truncation, record boundaries, summary headers, empty output) plus a buildVitals test that the vitals carry `failedGroups`; new planner split-job suite (order, titles, done conditions, targetTests, testFile, prompt text, 20-name cap, duplicate names, both single-job fallbacks).
+
+**Checks**: `npm run build` ✓, `npx tsc --noEmit` ✓, full suite with coverage ✓ — **44 files, 1493 tests passed, 0 failed, 0 skipped**.
+
+**Coverage of touched files** (from lcov, above the 97.4% lines / 88.4% branches floor): `src/agents/triage.ts` 98.2% lines (663/675), 89.9% branches (470/523); `src/agents/planner.ts` 98.9% lines (356/360), 91.5% branches (257/281).
+
+Note: the Verifier's `checkDoneCondition` does not yet recognize the new per-file done conditions (it rejects unknown text) — that is the separate prompt that comes later, as instructed.
