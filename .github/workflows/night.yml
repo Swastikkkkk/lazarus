@@ -321,6 +321,8 @@ jobs:
           DISCORD_BOT_TOKEN: ${{ (steps.night.outcome == 'success' || ((inputs.legs_left == '0' || inputs.legs_left == '') && (steps.night.outcome == 'failure' || steps.night.outcome == 'cancelled'))) && secrets.DISCORD_BOT_TOKEN || '' }}
           DISCORD_CHANNEL_ID: ${{ (steps.night.outcome == 'success' || ((inputs.legs_left == '0' || inputs.legs_left == '') && (steps.night.outcome == 'failure' || steps.night.outcome == 'cancelled'))) && secrets.DISCORD_CHANNEL_ID || '' }}
           LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.ref_name }}/reports/${{ github.run_id }}
+          LAZARUS_SITE_URL: https://lazarus-nightshift.vercel.app
+          LAZARUS_TICKETS_URL: ${{ github.server_url }}/${{ github.repository }}/issues?q=label%3Anight-job
           FI_API_KEY: ${{ secrets.FI_API_KEY }}
           FI_SECRET_KEY: ${{ secrets.FI_SECRET_KEY }}
         run: |
@@ -368,9 +370,11 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: |
           if [ -z "$SLACK_WEBHOOK_URL" ]; then echo "No SLACK_WEBHOOK_URL secret, so no Slack post."; exit 0; fi
-          f=$(ls -t reports/morning-*.txt 2>/dev/null | head -1)
+          # The card with its buttons; the plain text when that file is missing.
+          f=$(ls -t reports/morning-*.slack reports/morning-*.txt 2>/dev/null | head -1)
           if [ -z "$f" ]; then echo "::warning::no morning report to post to Slack"; exit 0; fi
-          payload=$(jq -Rs '{text: .}' "$f")
+          s=$(ls -t reports/morning-*.slack 2>/dev/null | head -1)
+          if [ -n "$s" ]; then payload=$(cat "$s"); else payload=$(jq -Rs '{text: .}' "$f"); fi
           code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -H 'Content-Type: application/json' -d "$payload" "$SLACK_WEBHOOK_URL") || code=000
           if [ "$code" = "200" ]; then echo "Slack: posted"; else echo "::warning::Slack post failed ($code)"; fi
 

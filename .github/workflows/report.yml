@@ -39,6 +39,8 @@ jobs:
           TARGET_REPO_URL: ${{ inputs.target_repo_url }}
           DISCORD_WEBHOOK_URL: ${{ inputs.post && secrets.DISCORD_WEBHOOK_URL || '' }}
           LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/main/reports/${{ inputs.folder }}
+          LAZARUS_SITE_URL: https://lazarus-nightshift.vercel.app
+          LAZARUS_TICKETS_URL: ${{ github.server_url }}/${{ github.repository }}/issues?q=label%3Anight-job
           FI_API_KEY: ${{ secrets.FI_API_KEY }}
           FI_SECRET_KEY: ${{ secrets.FI_SECRET_KEY }}
         run: |
@@ -69,7 +71,8 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: |
           if [ -z "$SLACK_WEBHOOK_URL" ]; then echo "No SLACK_WEBHOOK_URL secret, so no Slack post."; exit 0; fi
+          s=$(ls -t reports/${{ inputs.folder }}/morning-*.slack 2>/dev/null | head -1)
           f=$(ls -t reports/${{ inputs.folder }}/morning-*.txt | head -1)
-          payload=$(jq -Rs '{text: .}' "$f")
+          if [ -n "$s" ]; then payload=$(cat "$s"); else payload=$(jq -Rs '{text: .}' "$f"); fi
           code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -H 'Content-Type: application/json' -d "$payload" "$SLACK_WEBHOOK_URL") || code=000
           if [ "$code" = "200" ]; then echo "Slack: posted"; else echo "::warning::Slack post failed ($code)"; fi
