@@ -27,9 +27,11 @@ Triage, Planner and Nurse each think with a model through Omega (NVIDIA's free e
 1. The Planner writes a job with a done condition a machine can check, like `npm audit reports no advisories for braces`. Jobs that share one fix (several advisories cleared by the same upgrade) become one job.
 2. Before the Surgeon starts, the night checks whether the condition already holds on the patient. If an earlier job already fixed it, the job is marked done and no Tirion time is spent.
 3. Tirion makes the change on the job's branch. Nothing else touches the patient's code.
-4. The Verifier reruns the build and tests and compares failing tests by name with the baseline, so a test that was already broken doesn't block a fix and a newly broken one always does.
+4. The Verifier reruns the build and tests and compares failing tests by name with the baseline, so a test that was already broken doesn't block a fix and a newly broken one always does. If fewer assertions ran than before, the result is rejected: a crashed test run never counts as a fix.
 5. The Sonar gate scans the job. On SonarQube Cloud's free plan only the main branch has a quality gate, so Lazarus scans each job as the main branch with its own version (`<run>-<job>-a<attempt>`) and reads the gate for that exact analysis. If the gate fails, it scans the untouched branch again so main's state is restored.
-6. A green gate merges. A fail goes back to the Surgeon with the reasons, at most twice, then the job is marked for a human.
+6. A green gate merges. A fail goes back to the Surgeon with the reasons. After two tries the other jobs go first, then it gets one last try, and only then is it marked for a human.
+7. Failing tests are split into one job per test file. A job that fixes 8 of 10 merges as "partly fixed: 8 of 10", everywhere it is shown, and the next round plans the 2 that are left.
+8. When repairs run out, the crew writes tests for library lines that no test runs. Those jobs may only touch test files, and must cover new lines with new passing assertions.
 
 ## Your team sees the night where it already works
 
@@ -74,12 +76,23 @@ These environment variables shape a night:
 - `LAZARUS_SURGEON_TIMEOUT_MINUTES`: time limit for one Surgeon try, in minutes (default 90). It must be a positive number; an invalid value stops the night before the first job starts.
 - `LAZARUS_ALLOWED_PATHS`: comma-separated path prefixes the codegen policy allows on the patient; unset means "tracked at the job's base commit, or new files in directories that already held tracked files".
 - `LAZARUS_PATIENT_INSTALL_COMMAND`: shell-free install command line for the patient checkout (for example `npm install --legacy-peer-deps --no-audit --no-fund`); unset runs `npm ci` with a lockfile, `npm install` without.
-- `LAZARUS_PLAN_CONCERNS`: comma list of concerns the planner keeps (build, tests, security, deps, smells, bugs); unset plans every concern the vitals call for.
+- `LAZARUS_PLAN_CONCERNS`: comma list of concerns the planner keeps (build, tests, security, deps, smells, bugs, coverage); unset plans every concern the vitals call for.
 - `LAZARUS_SONAR_GATE_MODE`: `branch` (default, for paid plans with branch analysis) or `main` (for the free plan, as described above). The night workflow uses `main`.
 
 ## Crash safe
 
 Every finished step is saved to disk before the next one starts. Kill the process at any point and restart it: it picks up at the job it was on ("resumed at job 23 of 60"), and nothing that already passed is redone.
+
+One night writes one log, `runs/<start>.jsonl`, also across restarts and runners. Each restart adds a `night.resumed` line that states how many seconds the crew was down.
+
+### Pull the plug yourself
+
+1. Copy `.env.example` to `.env` and fill it in (see [docs/SETUP.md](docs/SETUP.md)). Set `LAZARUS_RUN_ID=plug-test`, so both starts belong to one night.
+2. Start it: `npm ci && npm run build && set -a && . ./.env && set +a && npm run night`
+3. When the log shows `surgeon.started`, press Ctrl+C or close the terminal.
+4. Run the same command again. The log goes on in the same file with `night.resumed`, and finished jobs are not run again.
+
+On GitHub: cancel a running `night` workflow, then start it again with `prev_run` and `night_id` set to the cancelled run's id.
 
 ## The morning report
 
@@ -102,11 +115,13 @@ Night 3 cut npm audit findings on the patient from 72 to 63. Each "needs a human
 
 ## Tools used
 
-- Tirion (Sonar): writes the code in this repo and the fixes on the patient.
+- Tirion (Sonar): writes the code in this repo and the fixes on the patient. It runs on free models: Qwen and Nemotron on NVIDIA's endpoint, gpt-oss on Groq as a backup.
 - Omega (Future AGI): runs the agents and traces every agent call.
 - SonarQube Cloud: quality gate for this repo and for every fix on the patient.
 - Future AGI evaluation SDK: checks each morning report against the night's log.
 - Jira, GitHub issues, Slack and Discord: where the team follows the night.
+
+Other AI tools besides Tirion: Claude (Anthropic) helped plan the work, write the Tirion prompts, the GitHub workflows and the docs, and review what Tirion wrote. The TypeScript in `src/` and `test/` is written by Tirion; every run's log is in `tirion/logs/`.
 
 ## License
 
