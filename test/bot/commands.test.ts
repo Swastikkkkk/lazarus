@@ -219,28 +219,76 @@ describe("runCommand goodnight", () => {
         max_jobs: "60",
         surgeon_minutes: "20",
         fresh: "true",
-        plan_concerns: "security,deps,smells,bugs,tests",
+        plan_concerns: "tests,security,deps,smells,bugs,coverage",
         sonar_sources: "index.js,request.js,lib",
         sonar_tests: "tests",
         nvidia_key: "1",
         surgeon_first: "nvidia",
         minutes: "330",
         legs_left: "1",
-        night_hours: "7",
+        night_hours: "7.75",
       },
     });
   });
 
-  it("starts a 3-hour night as one short leg", async () => {
+  it("starts a 6-hour night with the exact inputs and a topped-up night_hours", async () => {
+    const { ctx, requests } = makeCtx([runsAnswer([]), { status: 204, body: null }]);
+
+    const result = await runCommand("goodnight", ["6"], ctx);
+
+    expect(result.text).toBe("🌙 Good night. 6 h shift starting.");
+    expect(requests[1]?.url).toBe("https://api.github.com/repos/acme/lazarus/actions/workflows/night.yml/dispatches");
+    expect(requests[1]?.method).toBe("POST");
+    expect(JSON.parse(requests[1]?.body ?? "{}")).toEqual({
+      ref: "main",
+      inputs: {
+        target_repo_url: "https://github.com/Swastikkkkk/request.git",
+        target_branch: "master",
+        sonar_project_key: "Swastikkkkk_request",
+        push_patient: "false",
+        runner: "ubuntu-latest",
+        max_jobs: "60",
+        surgeon_minutes: "20",
+        fresh: "true",
+        plan_concerns: "tests,security,deps,smells,bugs,coverage",
+        sonar_sources: "index.js,request.js,lib",
+        sonar_tests: "tests",
+        nvidia_key: "1",
+        surgeon_first: "nvidia",
+        minutes: "330",
+        legs_left: "1",
+        night_hours: "6.75",
+      },
+    });
+  });
+
+  it("starts a 3-hour night as one short leg with the exact inputs", async () => {
     const { ctx, requests } = makeCtx([runsAnswer([]), { status: 204, body: null }]);
 
     const result = await runCommand("goodnight", ["3"], ctx);
 
     expect(result.text).toBe("🌙 Good night. 3 h shift starting.");
-    const body = JSON.parse(requests[1]?.body ?? "{}");
-    expect(body.inputs.minutes).toBe("192");
-    expect(body.inputs.legs_left).toBe("0");
-    expect(body.inputs.night_hours).toBe("");
+    expect(JSON.parse(requests[1]?.body ?? "{}")).toEqual({
+      ref: "main",
+      inputs: {
+        target_repo_url: "https://github.com/Swastikkkkk/request.git",
+        target_branch: "master",
+        sonar_project_key: "Swastikkkkk_request",
+        push_patient: "false",
+        runner: "ubuntu-latest",
+        max_jobs: "60",
+        surgeon_minutes: "20",
+        fresh: "true",
+        plan_concerns: "tests,security,deps,smells,bugs,coverage",
+        sonar_sources: "index.js,request.js,lib",
+        sonar_tests: "tests",
+        nvidia_key: "1",
+        surgeon_first: "nvidia",
+        minutes: "192",
+        legs_left: "0",
+        night_hours: "",
+      },
+    });
   });
 
   it("refuses hours outside 1 to 7 without calling GitHub", async () => {
