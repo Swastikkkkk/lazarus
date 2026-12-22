@@ -41,7 +41,7 @@ import {
 } from "./agents/surgeon.js";
 import { verifyJob, type VerificationResult, type VerifierOptions } from "./agents/verifier.js";
 import { checkDoneCondition, isPartialFixNote, TARGET_TESTS_DONE_CONDITION, type DoneConditionContext } from "./agents/verifier.js";
-import { patientInstallCommand, patientTestCommand, parseFailedTestNames, runCommand, fileExists, type CommandRunner } from "./agents/triage.js";
+import { patientInstallCommand, patientTestCommand, parseFailedTestNames, parseTestOutput, runCommand, fileExists, type CommandRunner } from "./agents/triage.js";
 import { canonicalTestName } from "./agents/test-names.js";
 import {
   mergeJob,
@@ -872,8 +872,9 @@ async function preCheckJob(job: Job, context: NightContext): Promise<boolean> {
  * Pre-checks a target-test done condition: one test run in the patient
  * checkout, which carries every merged fix so far. When none of the job's
  * target tests fail any more, an earlier job fixed the shared cause and the
- * job is already done. A timeout, or names that cannot be read while the run
- * exits non-zero, leave the job to run as normal.
+ * job is already done. A timeout, names that cannot be read while the run
+ * exits non-zero, or a run that cannot confirm enough assertions ran leave
+ * the job to run as normal: a crashed process must never look like a fix.
  */
 async function preCheckTargetTests(job: Job, context: NightContext, condition: string): Promise<boolean> {
   const targets = job.targetTests;
@@ -904,7 +905,45 @@ async function preCheckTargetTests(job: Job, context: NightContext, condition: s
     });
     return false; // Timed out, run the job
   }
-  const failedNames = parseFailedTestNames(`${testOutcome.stdout}\n${testOutcome.stderr}`);
+  const output = `${testOutcome.stdout}\n${testOutcome.stderr}`;
+  // The same two rules as the Verifier: enough assertions ran, and the target
+  // tests are compared with the failures by count. A run that cannot confirm
+  // both leaves the job to run as normal.
+  const counts = parseTestOutput(output);
+  if (counts === undefined) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.error",
+      job: job.id,
+      detail: { condition, error: "the test run reported no test counts" },
+    });
+    return false; // Crashed run, run the job
+  }
+  // The baseline total the triage "tests" checkpoint recorded, when both of
+  // its counts are numbers.
+  const triageRecords = await context.checkpoints.load();
+  const triageTests = triageRecords.find(
+    (entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done",
+  );
+  const detail = triageTests?.detail as { passed?: unknown; failed?: unknown } | undefined;
+  const baselinePassed = detail?.passed;
+  const baselineFailed = detail?.failed;
+  const baselineTotal =
+    typeof baselinePassed === "number" && typeof baselineFailed === "number" ? baselinePassed + baselineFailed : null;
+  const ranAssertions = (counts.passed ?? 0) + (counts.failed ?? 0);
+  if (baselineTotal !== null && ranAssertions < baselineTotal) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.error",
+      job: job.id,
+      detail: {
+        condition,
+        error: `only ${ranAssertions} of ${baselineTotal} baseline assertions ran, so the result cannot be trusted`,
+      },
+    });
+    return false; // Too few assertions ran, run the job
+  }
+  const failedNames = parseFailedTestNames(output);
   if (failedNames.length === 0 && testOutcome.exitCode !== 0) {
     await context.logger.log({
       agent: NIGHT_AGENT,
@@ -914,9 +953,21 @@ async function preCheckTargetTests(job: Job, context: NightContext, condition: s
     });
     return false; // Names unreadable on a failed run, run the job
   }
-  const failing = new Set(failedNames.map(canonicalTestName));
-  const remaining = targets.filter((name) => failing.has(canonicalTestName(name)));
-  if (remaining.length > 0) {
+  const failingCounts = new Map<string, number>();
+  for (const name of failedNames) {
+    const key = canonicalTestName(name);
+    failingCounts.set(key, (failingCounts.get(key) ?? 0) + 1);
+  }
+  let stillFailing = false;
+  for (const target of targets) {
+    const key = canonicalTestName(target);
+    const left = failingCounts.get(key) ?? 0;
+    if (left > 0) {
+      stillFailing = true;
+      failingCounts.set(key, left - 1);
+    }
+  }
+  if (stillFailing) {
     return false; // Target tests still fail; run the job
   }
   await context.logger.log({

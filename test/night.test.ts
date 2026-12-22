@@ -1251,6 +1251,188 @@ describe("already-done pre-check", () => {
   });
 });
 
+describe("target-test pre-check", () => {
+  const TARGET_DONE = "the 1 failing test in test/x.test.js passes and no other test starts failing";
+  const CLEAN_BASELINE: PatientVitals["tests"] = { command: "npm test", exitCode: 0, passed: 10, failed: 0, parsed: true };
+
+  function targetJob(overrides: Partial<Job> = {}): Job {
+    return {
+      id: "J01",
+      concern: "tests",
+      title: "Fix the failing test in test/x.test.js",
+      doneCondition: TARGET_DONE,
+      branch: "lazarus/job-J01",
+      tirionPrompt: "Prompt for J01",
+      targetTests: ["fix one > works"],
+      ...overrides,
+    };
+  }
+
+  /** A night whose triage baseline is the given tests vitals and whose only job is a target-test job. */
+  function targetSteps(tests: PatientVitals["tests"], job: Job = targetJob()) {
+    const steps = fakeSteps({ jobs: [job], totalFindings: 1, droppedCount: 0 });
+    steps.triage = vi.fn(async () => ({ ...vitals(), tests }));
+    return steps;
+  }
+
+  function precheckRunner(
+    testOutcome: { exitCode: number | null; stdout: string; stderr: string; timedOut?: boolean },
+    installExitCode = 0,
+  ) {
+    return vi.fn(async (file: string, args: readonly string[]) => {
+      if (file === "npm" && (args[0] === "install" || args[0] === "ci")) {
+        return installExitCode === 0
+          ? { exitCode: 0, stdout: "", stderr: "" }
+          : { exitCode: installExitCode, stdout: "", stderr: "install failed" };
+      }
+      if (file === "npm" && args[0] === "test") {
+        return testOutcome;
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+  }
+
+  it("already done: no target test fails and enough assertions ran", async () => {
+    const steps = targetSteps(CLEAN_BASELINE);
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" });
+    const { result, logger } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).not.toHaveBeenCalled();
+    expect(result.jobsAlreadyDone).toBe(1);
+    const logged = await events(logger);
+    expect(logged.some((e) => e.event === "job.already_done" && e.job === "J01")).toBe(true);
+  });
+
+  it("still failing: a target test still fails, surgeon is called", async () => {
+    const steps = targetSteps({ command: "npm test", exitCode: 1, passed: 9, failed: 1, parsed: true });
+    const commandRunner = precheckRunner({
+      exitCode: 1,
+      stdout: "Tests  1 failed | 9 passed (10)\nnot ok 1 fix one > works\n",
+      stderr: "",
+    });
+    const { result } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(result.jobsMerged).toBe(1);
+  });
+
+  it("compares targets by count: a duplicated target that still fails runs the job", async () => {
+    const job = targetJob({
+      doneCondition: "the 2 failing tests in test/x.test.js pass and no other test starts failing",
+      targetTests: ["fix one > works", "fix one > works"],
+    });
+    const steps = targetSteps({ command: "npm test", exitCode: 1, passed: 9, failed: 1, parsed: true }, job);
+    const commandRunner = precheckRunner({
+      exitCode: 1,
+      stdout: "Tests  1 failed | 9 passed (10)\nnot ok 1 fix one > works\n",
+      stderr: "",
+    });
+    const { result } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(result.jobsMerged).toBe(1);
+  });
+
+  it("install failed: job.precheck.install_failed event and surgeon called", async () => {
+    const steps = targetSteps(CLEAN_BASELINE);
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" }, 1);
+    const { logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(logged.some((e) => e.event === "job.precheck.install_failed" && e.job === "J01")).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
+  it("timeout: job.precheck.error with the timeout reason and surgeon called", async () => {
+    const steps = targetSteps(CLEAN_BASELINE);
+    const commandRunner = precheckRunner({ exitCode: null, stdout: "", stderr: "timed out after 15 minutes\n", timedOut: true });
+    const { logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(
+      logged.some((e) => e.event === "job.precheck.error" && e.job === "J01" && e.detail?.error === "the test run timed out"),
+    ).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
+  it("unreadable names: counts parsed but no failure names on a failed run, surgeon called", async () => {
+    const steps = targetSteps({ command: "npm test", exitCode: 1, passed: 9, failed: 1, parsed: true });
+    const commandRunner = precheckRunner({ exitCode: 1, stdout: "# pass 9\n# fail 1\n", stderr: "" });
+    const { logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(
+      logged.some(
+        (e) =>
+          e.event === "job.precheck.error" &&
+          e.job === "J01" &&
+          e.detail?.error === "failing test names could not be read",
+      ),
+    ).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
+  it("crashed run without counts: job.precheck.error and surgeon called", async () => {
+    const steps = targetSteps(CLEAN_BASELINE);
+    const commandRunner = precheckRunner({ exitCode: 1, stdout: "some error output\n", stderr: "" });
+    const { logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(
+      logged.some(
+        (e) =>
+          e.event === "job.precheck.error" &&
+          e.job === "J01" &&
+          e.detail?.error === "the test run reported no test counts",
+      ),
+    ).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
+  it("crashed run with too few assertions: the baseline total is not covered and the job runs", async () => {
+    const steps = targetSteps(CLEAN_BASELINE);
+    const commandRunner = precheckRunner({ exitCode: 1, stdout: "# pass 2\n# fail 0\n", stderr: "" });
+    const { logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(
+      logged.some(
+        (e) =>
+          e.event === "job.precheck.error" &&
+          e.job === "J01" &&
+          e.detail?.error === "only 2 of 10 baseline assertions ran, so the result cannot be trusted",
+      ),
+    ).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
+  it("no usable baseline total when the passed count is missing: a clean parsed run is already done", async () => {
+    const steps = targetSteps({ command: "npm test", exitCode: 1, passed: null, failed: 1, parsed: false });
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" });
+    const { result } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).not.toHaveBeenCalled();
+    expect(result.jobsAlreadyDone).toBe(1);
+  });
+
+  it("no usable baseline total when the failed count is missing: a clean parsed run is already done", async () => {
+    const steps = targetSteps({ command: "npm test", exitCode: 0, passed: 10, failed: null, parsed: false });
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" });
+    const { result } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).not.toHaveBeenCalled();
+    expect(result.jobsAlreadyDone).toBe(1);
+  });
+
+  it("no target tests on the job: the pre-check compares nothing and the job runs", async () => {
+    const steps = targetSteps(CLEAN_BASELINE, targetJob({ targetTests: undefined }));
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" });
+    const { result } = await execute(steps, { commandRunner });
+    expect(commandRunner).not.toHaveBeenCalled();
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(result.jobsMerged).toBe(1);
+  });
+
+  it("empty target tests list: the pre-check compares nothing and the job runs", async () => {
+    const steps = targetSteps(CLEAN_BASELINE, targetJob({ targetTests: [] }));
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" });
+    const { result } = await execute(steps, { commandRunner });
+    expect(commandRunner).not.toHaveBeenCalled();
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(result.jobsMerged).toBe(1);
+  });
+});
+
 describe("after vitals", () => {
   it("plan(1), all fakes pass: steps.triage called three times (baseline, fix-round plan, after-vitals), the after-vitals call has checkpoints undefined, events include triage.vitals with phase after", async () => {
     const steps = fakeSteps(plan(1));

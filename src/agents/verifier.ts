@@ -20,6 +20,7 @@ import {
   type CommandRunner,
   type FetchSonarOptions,
   type InstallResult,
+  type TestCounts,
 } from "./triage.js";
 import { runGitCommand, type GitRunner } from "./surgeon.js";
 import { canonicalTestName } from "./test-names.js";
@@ -216,6 +217,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   const testCommand = patientTestCommand(env);
   const baselineFailed = await readBaselineFailedTests(checkpoints);
   const baselineFailedNames = await readBaselineFailedNames(checkpoints);
+  const baselineTotal = await readBaselineTestTotal(checkpoints);
   
   let testOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
   if (testOutcome.timedOut === true) {
@@ -240,7 +242,15 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   let failedNames = parseFailedTestNames(`${testOutcome.stdout}\n${testOutcome.stderr}`);
   const coverage = await readLcovCoverage(path.join(worktreePath, "coverage", "lcov.info"));
   
+  // The assertions one run executed (passed + failed): a runner that died
+  // early reports fewer than the baseline recorded, which must never look
+  // like a fix. A target-test job with no parsed counts fails outright.
+  const firstRunAssertions = countAssertionsRun(counts);
+  const tooFewAssertions = baselineTotal !== null && firstRunAssertions !== null && firstRunAssertions < baselineTotal;
+  const isTargetTestsJob = TARGET_TESTS_DONE_CONDITION.test(job.doneCondition.trim());
+  
   let retried = false;
+  let retryAssertions: number | null = null;
   let newFailures: string[] = [];
   let newFailuresBeforeFlakyCheck = 0;
   let hadFlakyDrops = false;
@@ -293,7 +303,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     
     newFailures = newFailureNames(currentCounts, currentReals);
     
-    if (newFailures.length > 0 && !retried) {
+    if ((newFailures.length > 0 || tooFewAssertions) && !retried) {
       // Retry once: run tests again and take the smaller count per name
       await logger?.log({
         agent: VERIFIER_AGENT,
@@ -320,6 +330,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
         );
       }
       const retryCounts = parseTestOutput(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
+      retryAssertions = countAssertionsRun(retryCounts);
       const retryFailedNames = parseFailedTestNames(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
       const retryCountsMap = countNames(retryFailedNames);
       const retryReals = realNamesByCanonical(retryFailedNames);
@@ -373,6 +384,41 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
         detail: { secondRunFailed: retryFailedNames.length, newFailures: newFailures.length },
       });
     }
+  }
+  
+  if (tooFewAssertions && !retried) {
+    // The baseline recorded no failing names to compare against, but the run
+    // executed fewer assertions than the baseline: retry once and take the
+    // larger total of the two runs. The missing assertions could have been a
+    // crash that hides failing tests.
+    await logger?.log({
+      agent: VERIFIER_AGENT,
+      event: "verifier.tests.retry",
+      job: job.id,
+      detail: { reason: "too_few_assertions", firstRunAssertions: firstRunAssertions ?? 0, baselineAssertions: baselineTotal ?? 0 },
+    });
+    const retryOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
+    if (retryOutcome.timedOut === true) {
+      // The retry hit the time limit too: reject the attempt, like the first run.
+      return await testRunTimedOutResult(
+        job,
+        commitSha,
+        install,
+        build,
+        testCommand.command,
+        readCommandTimeoutMinutes(env),
+        policyResults,
+        logger,
+        checkpoints,
+        checkpointStep,
+        true,
+      );
+    }
+    counts = parseTestOutput(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
+    retryAssertions = countAssertionsRun(counts);
+    failedNames = parseFailedTestNames(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
+    testOutcome = retryOutcome;
+    retried = true;
   }
   
   // Save count before flaky check for the silent-pass guard
@@ -525,6 +571,21 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
         ? `${testCommand.command} failed ${tests.failed} tests with no recorded baseline`
         : `${testCommand.command} failed ${tests.failed} tests (baseline: ${baselineFailed})`,
     );
+  }
+  // A crashed test process is never a fix: when fewer assertions ran than the
+  // baseline recorded, the missing ones could have been any test. The larger
+  // total of the run and its retry decides.
+  let ranAssertions = firstRunAssertions;
+  if (retryAssertions !== null && (ranAssertions === null || retryAssertions > ranAssertions)) {
+    ranAssertions = retryAssertions;
+  }
+  if (baselineTotal !== null && ranAssertions !== null && ranAssertions < baselineTotal) {
+    reasons.push(`only ${ranAssertions} of ${baselineTotal} baseline assertions ran, so the result cannot be trusted`);
+  }
+  // A target-test job with no parsed counts can never show its target tests
+  // fixed: a crashed run leaves them out of the output and they read as done.
+  if (isTargetTestsJob && counts === undefined) {
+    reasons.push("the target tests cannot be compared: the test run reported no test counts");
   }
   // A passed done condition must not fail verification: only a failed one
   // contributes reasons. Its notes (e.g. a deferred SonarQube check) ride along.
@@ -884,10 +945,15 @@ function checkTargetTestsDoneCondition(job: Job, context: DoneConditionContext):
     const key = canonicalTestName(name);
     failingCounts.set(key, (failingCounts.get(key) ?? 0) + 1);
   }
+  // Count comparison: a name that is in targetTests twice and fails once is
+  // one fixed and one left. Each failing instance matches one target instance.
   const stillFailing: string[] = [];
   for (const target of targets) {
-    if ((failingCounts.get(canonicalTestName(target)) ?? 0) > 0) {
+    const key = canonicalTestName(target);
+    const left = failingCounts.get(key) ?? 0;
+    if (left > 0) {
       stillFailing.push(target);
+      failingCounts.set(key, left - 1);
     }
   }
   if (stillFailing.length === 0) {
@@ -1112,6 +1178,46 @@ async function readBaselineFailedNames(
     return null;
   }
   return failedNames.filter((n): n is string => typeof n === "string").sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * The total assertions Triage recorded at the base (the passed plus failed
+ * counts of the triage "tests" checkpoint). null when triage never ran, did
+ * not finish, or either count is not a finite number.
+ */
+async function readBaselineTestTotal(
+  checkpoints: CheckpointStore | undefined,
+): Promise<number | null> {
+  if (checkpoints === undefined) {
+    return null;
+  }
+  const record = (await checkpoints.load()).find(
+    (entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done",
+  );
+  const detail = record?.detail as { passed?: unknown; failed?: unknown } | undefined;
+  const passed = detail?.passed;
+  const failed = detail?.failed;
+  if (
+    typeof passed !== "number" ||
+    typeof failed !== "number" ||
+    !Number.isFinite(passed) ||
+    !Number.isFinite(failed)
+  ) {
+    return null;
+  }
+  return passed + failed;
+}
+
+/**
+ * The assertions one test run executed (passed + failed). null when no counts
+ * were parsed or either count is missing, so a crashed run reads as unknown,
+ * never as zero.
+ */
+function countAssertionsRun(counts: TestCounts | undefined): number | null {
+  if (counts === undefined || counts.passed === null || counts.failed === null) {
+    return null;
+  }
+  return counts.passed + counts.failed;
 }
 
 async function safeRun(
