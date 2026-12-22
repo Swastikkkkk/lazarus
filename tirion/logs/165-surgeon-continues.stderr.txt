@@ -1,0 +1,13 @@
+warning: Custom provider profile "nvidia2" bypasses the URL allow-list; verify base_url=https://integrate.api.nvidia.com is trusted before credentials are sent to it. (provider_profiles.nvidia2)
+tirion: session sess_140b53d9044c6746
+
+warning: --timeout elapsed; cancelling the run and finalizing the session
+error: interrupted by termination signal (SIGTERM)
+  next: continue it in the session with `tirion --resume sess_140b53d9044c6746`
+warning: Custom provider profile "nvidia2" bypasses the URL allow-list; verify base_url=https://integrate.api.nvidia.com is trusted before credentials are sent to it. (provider_profiles.nvidia2)
+tirion: session sess_140b53d9044c6746
+
+warning: --timeout elapsed; cancelling the run and finalizing the session
+error: interrupted by termination signal (SIGTERM)
+  next: continue it in the session with `tirion --resume sess_140b53d9044c6746`
+partial: kept work that builds and passes tests after exit 143

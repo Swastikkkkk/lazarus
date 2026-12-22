@@ -6,6 +6,7 @@ import type { SubagentSessionRecord, SubagentSessionStore } from "@future-agi/om
 import type { Job } from "../../src/agents/planner.js";
 import {
   ALL_MODELS_SILENT_REASON,
+  buildResumePrompt,
   buildTirionArgs,
   buildTirionEnv,
   classifyStallLine,
@@ -24,9 +25,11 @@ import {
   readNoSafeFixLine,
   readRunOutcomeReason,
   readSurgeonFirstAnswerSeconds,
+  readTirionSessionId,
   readSurgeonModels,
   readSurgeonQuickFailSeconds,
   readSurgeonTimeoutMinutes,
+  RESUME_PROMPT_INTRO,
   runGitCommand,
   runSurgeon,
   runTirionCommand,
