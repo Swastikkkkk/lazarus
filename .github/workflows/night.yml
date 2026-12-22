@@ -430,7 +430,10 @@ jobs:
         if: always() && steps.scan.outputs.clean == 'true'
         run: |
           mkdir -p carry-out runs/state
-          tar --exclude='node_modules' --exclude='.scannerwork' -czf carry-out/carry.tgz runs/state $( [ -d workspace ] && echo workspace )
+          # The night's own log goes along, so the next leg writes on in the same file.
+          stamp=$(ls -t runs/*.jsonl 2>/dev/null | head -n 1); stamp=${stamp%.jsonl}
+          tar --exclude='node_modules' --exclude='.scannerwork' -czf carry-out/carry.tgz runs/state \
+            $( [ -n "$stamp" ] && ls -d "$stamp" "$stamp.jsonl" "$stamp.log" 2>/dev/null ) $( [ -d workspace ] && echo workspace )
           ls -la carry-out
 
       - name: Upload the state for the next leg
