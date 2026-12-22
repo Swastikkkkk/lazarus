@@ -11,6 +11,12 @@
  *
  * fetch is injected (defaulting to the global fetch) so tests can run without
  * any network.
+ *
+ * Every label an issue call needs is made sure to exist in the repository
+ * first: GitHub creates a label on first use, and two requests doing that at
+ * once can fail. One promise per label name is remembered, so calls at the
+ * same time share one request; a failed request is forgotten, so the next
+ * call tries again.
  */
 
 /** A GitHub issue the night crew linked to a Jira ticket. */
@@ -52,6 +58,9 @@ export interface IssueTrackerOptions {
 
 const API_BASE = "https://api.github.com";
 
+/** The color GitHub gives a label the crew creates. */
+const LABEL_COLOR = "#0e8a16";
+
 /** The shape of one issue as the issues endpoints return it. */
 interface IssueResponse {
   number?: number;
@@ -81,11 +90,15 @@ export function createIssueTracker(
   if (!repo || !token) return null;
   const fetchImpl = options.fetch ?? fetch;
 
-  /** Performs one request; every non-2xx answer becomes a status+method+path error. */
+  /**
+   * Performs one request; every non-2xx answer becomes a status+method+path
+   * error, unless the answer's status is in tolerate.
+   */
   async function request(
     path: string,
     method: "GET" | "POST" | "PATCH",
     body?: unknown,
+    tolerate: number[] = [],
   ): Promise<Response> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${token}`,
@@ -101,7 +114,7 @@ export function createIssueTracker(
       headers,
       body: payload,
     });
-    if (!response.ok) {
+    if (!response.ok && !tolerate.includes(response.status)) {
       // Method, path and status only: the response body can carry anything,
       // and the token must never surface in an error message.
       throw new Error(
@@ -109,6 +122,33 @@ export function createIssueTracker(
       );
     }
     return response;
+  }
+
+  /** One label-creation promise per label name, shared by concurrent callers. */
+  const preparingLabels = new Map<string, Promise<void>>();
+
+  /**
+   * Makes sure the repository has a label before an issue call needs it:
+   * GitHub creates a label on first use, and two requests doing that at once
+   * can fail. One promise per name is remembered, so calls at the same time
+   * share one request; a 422 answer means the label already exists. A failed
+   * request is forgotten, so the next call tries again; any other failure
+   * only means the label could not be prepared, and the caller goes on with
+   * its own call.
+   */
+  function ensureLabel(name: string): Promise<void> {
+    const preparing = preparingLabels.get(name);
+    if (preparing !== undefined) return preparing;
+    const started = request(`/repos/${repo}/labels`, "POST", { name, color: LABEL_COLOR }, [422])
+      .then(
+        () => undefined,
+        () => {
+          // A failed request is forgotten: the next call tries again.
+          preparingLabels.delete(name);
+        },
+      );
+    preparingLabels.set(name, started);
+    return started;
   }
 
   /** Posts one plain-text comment; shared by comment() and close(). */
@@ -120,6 +160,7 @@ export function createIssueTracker(
 
   return {
     async openIssue(input: OpenIssueInput): Promise<TrackedIssue> {
+      await Promise.all(input.labels.map((name) => ensureLabel(name)));
       const response = await request(`/repos/${repo}/issues`, "POST", {
         title: input.title,
         body: input.body,
@@ -142,6 +183,7 @@ export function createIssueTracker(
     },
 
     async label(number: number, name: string): Promise<void> {
+      await ensureLabel(name);
       await request(`/repos/${repo}/issues/${number}/labels`, "POST", {
         labels: [name],
       });

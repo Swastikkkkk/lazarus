@@ -17,7 +17,7 @@
  * With a notifier, every created ticket and every real status move posts one
  * line to chat; with an issue tracker, every ticket is linked to a GitHub
  * issue both ways. A link that failed retries on every later event of its
- * job, at most three tries per ticket, with issue opens spread one at a time
+ * job, at most three tries per ticket, with issue writes spread one at a time
  * across all jobs; each failure warns once with the method, path and status,
  * never a token. A failing mirror only warns and never stops the night.
  */
@@ -316,7 +316,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   const linkTries = new Map<string, number>();
   /** Tickets whose link failure already went to warn; each warns once. */
   const linkWarned = new Set<string>();
-  /** One shared chain: issue links across all jobs run one at a time. */
+  /** One shared chain: issue writes across all jobs run one at a time. */
   let issueChain: Promise<void> = Promise.resolve();
 
   /** Reports a failure through warn; warn itself must never break the chain. */
@@ -383,12 +383,12 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   }
 
   /**
-   * Runs one ticket's link attempt on the shared issue chain, so opens for
+   * Runs one GitHub issue task on the shared issue chain, so issue writes for
    * different jobs never run at the same moment. The chain itself never
    * rejects; every caller sees its own task's result.
    */
-  function linkOnChain(ticket: Ticket): Promise<void> {
-    const run = issueChain.then(() => linkIssue(ticket));
+  function issueWriteOnChain(task: () => Promise<void>): Promise<void> {
+    const run = issueChain.then(task);
     issueChain = run.then(
       () => undefined,
       () => undefined,
@@ -408,7 +408,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     if (spent >= MAX_LINK_TRIES) return;
     linkTries.set(ticket.key, spent + 1);
     try {
-      await linkOnChain(ticket);
+      await issueWriteOnChain(() => linkIssue(ticket));
     } catch (error) {
       if (!linkWarned.has(ticket.key)) {
         linkWarned.add(ticket.key);
@@ -515,16 +515,21 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       }
     }
     if (issues === null || ticket.issue === undefined) return;
+    const tracker: IssueTracker = issues;
+    const number = ticket.issue.number;
     const text = moveText(status, action.agentLabel, action.comment);
     try {
-      if (status === STATUS_DONE || status === STATUS_NO_SAFE_FIX) {
-        await issues.close(ticket.issue.number, text);
-        return;
-      }
-      await issues.comment(ticket.issue.number, text);
-      if (status === STATUS_NEEDS_HUMAN) {
-        await issues.label(ticket.issue.number, ISSUE_NEEDS_HUMAN_LABEL);
-      }
+      // The mirror writes run on the shared issue chain, one at a time.
+      await issueWriteOnChain(async () => {
+        if (status === STATUS_DONE || status === STATUS_NO_SAFE_FIX) {
+          await tracker.close(number, text);
+          return;
+        }
+        await tracker.comment(number, text);
+        if (status === STATUS_NEEDS_HUMAN) {
+          await tracker.label(number, ISSUE_NEEDS_HUMAN_LABEL);
+        }
+      });
     } catch (error) {
       warnMessage(error instanceof Error ? error.message : String(error));
     }
@@ -535,17 +540,23 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     /** The status name of a real move this event made; "" for no move or a repeat. */
     let movedStatus = "";
     if (action.status !== undefined) {
-      const isRepeat = ticket.status === action.status;
-      const moved = await client.transitionTo(ticket.key, action.status);
-      if (moved) {
-        if (!isRepeat) movedStatus = action.status;
-        ticket.status = action.status;
-      } else {
-        // The board has no such status: say so on the ticket instead.
-        await client.addComment(ticket.key, cutComment(`Status: ${action.status}`));
-        if (!missingStatuses.has(action.status)) {
-          missingStatuses.add(action.status);
-          warnMessage(`Jira board has no status "${action.status}"`);
+      // A found ticket carries Jira's own spelling, so a repeat compares
+      // ignoring case. A repeat skips the transition — a board without a self
+      // transition would answer "no such status" — but still relabels, reassigns
+      // and comments below.
+      const isRepeat = ticket.status.toLowerCase() === action.status.toLowerCase();
+      if (!isRepeat) {
+        const moved = await client.transitionTo(ticket.key, action.status);
+        if (moved) {
+          movedStatus = action.status;
+          ticket.status = action.status;
+        } else {
+          // The board has no such status: say so on the ticket instead.
+          await client.addComment(ticket.key, cutComment(`Status: ${action.status}`));
+          if (!missingStatuses.has(action.status)) {
+            missingStatuses.add(action.status);
+            warnMessage(`Jira board has no status "${action.status}"`);
+          }
         }
       }
       const labels = withAgentLabel(ticket.labels, action.agentLabel);

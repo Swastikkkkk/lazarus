@@ -108,14 +108,12 @@ describe("createJiraSync", () => {
       `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
       `transition LAZ-1 Gate`,
       `labels LAZ-1 lazarus,agent-sonarqube,${LABEL_J01}`,
-      `transition LAZ-1 Gate`,
       `transition LAZ-1 Done`,
       `labels LAZ-1 lazarus,agent-omega,${LABEL_J01}`,
       `comment LAZ-1 "Merged: abc1234"`,
       `transition LAZ-2 In Progress`,
       `labels LAZ-2 lazarus,agent-tirion,${LABEL_J02}`,
       `comment LAZ-2 "Attempt rejected at tests: npm test exited 1 for src/night.ts"`,
-      `transition LAZ-2 In Progress`,
       `transition LAZ-2 Needs a person`,
       `labels LAZ-2 lazarus,agent-human,${LABEL_J02}`,
       `comment LAZ-2 "gate failed twice"`,
@@ -139,14 +137,12 @@ describe("createJiraSync", () => {
       `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
       `transition LAZ-1 Gate`,
       `labels LAZ-1 lazarus,agent-sonarqube,${LABEL_J01}`,
-      `transition LAZ-1 Gate`,
       `transition LAZ-1 Done`,
       `labels LAZ-1 lazarus,agent-omega,${LABEL_J01}`,
       `comment LAZ-1 "Merged: abc1234"`,
       `transition LAZ-9 In Progress`,
       `labels LAZ-9 lazarus,agent-tirion,${LABEL_J02}`,
       `comment LAZ-9 "Attempt rejected at tests: npm test exited 1 for src/night.ts"`,
-      `transition LAZ-9 In Progress`,
       `transition LAZ-9 Needs a person`,
       `labels LAZ-9 lazarus,agent-human,${LABEL_J02}`,
       `comment LAZ-9 "gate failed twice"`,
@@ -327,9 +323,7 @@ describe("createJiraSync", () => {
     expect(calls.filter((call) => call.startsWith("transition"))).toEqual([
       "transition LAZ-1 In Progress",
       "transition LAZ-1 Gate",
-      "transition LAZ-1 Gate",
       "transition LAZ-1 Done",
-      "transition LAZ-2 In Progress",
       "transition LAZ-2 In Progress",
       "transition LAZ-2 Needs a person",
     ]);
@@ -342,6 +336,54 @@ describe("createJiraSync", () => {
     ]);
     // Every label change still tried to assign, including the failed ones.
     expect(calls.filter((call) => call.startsWith("assign"))).toHaveLength(7);
+  });
+
+  it("a repeat of the same status skips the transition but relabels, reassigns and comments", async () => {
+    const { client, calls } = fakeClient({
+      found: {
+        [LABEL_J01]: { key: "LAZ-1", status: "Done", labels: ["lazarus", "agent-tirion", LABEL_J01] },
+      },
+    });
+    const { sync } = makeSync(client, ACCOUNTS);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "merge", event: "job.merged", job: "J01", detail: { commitSha: "abc1234def5678" } });
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `labels LAZ-1 lazarus,agent-omega,${LABEL_J01}`,
+      "assign LAZ-1 acct-omega",
+      `comment LAZ-1 "Merged: abc1234"`,
+    ]);
+  });
+
+  it("counts a different-case status as the same and skips the transition", async () => {
+    const { client, calls } = fakeClient({
+      found: {
+        [LABEL_J01]: { key: "LAZ-1", status: "IN PROGRESS", labels: ["lazarus", "agent-omega", LABEL_J01] },
+      },
+    });
+    const { sync } = makeSync(client, ACCOUNTS);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
+      "assign LAZ-1 acct-tirion",
+    ]);
+  });
+
+  it("moves a ticket back to an earlier status as a real move", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync } = makeSync(client);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    await sync.onEvent({ agent: "verifier", event: "tests.result", job: "J01", detail: {} });
+    // A second attempt starts again: Gate back to In Progress is a real move.
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    expect(calls.filter((call) => call.startsWith("transition"))).toEqual([
+      "transition LAZ-1 In Progress",
+      "transition LAZ-1 Gate",
+      "transition LAZ-1 In Progress",
+    ]);
   });
 
   it("creates at most maxTickets tickets; events for the other jobs make no calls", async () => {
@@ -717,6 +759,45 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     expect(opened).toHaveLength(2);
     expect(opened).toContain("Make the build pass again (J01)");
     expect(opened).toContain("Upgrade an outdated package (J02)");
+  });
+
+  it("never overlaps GitHub issue writes when two jobs move at once", async () => {
+    const { client } = fakeClient({});
+    let inFlight = 0;
+    let maxInFlight = 0;
+    async function tracked(): Promise<void> {
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+    }
+    let number = 0;
+    const tracker: IssueTracker = {
+      findIssueByMarker: vi.fn(async () => null),
+      openIssue: vi.fn(async (input: { title: string; body: string; labels: string[] }) => {
+        await tracked();
+        number += 1;
+        return { number, url: `https://github.com/lazarus/repo/issues/${number}` };
+      }),
+      comment: vi.fn(async () => {
+        await tracked();
+      }),
+      close: vi.fn(async () => {
+        await tracked();
+      }),
+      label: vi.fn(async () => {
+        await tracked();
+      }),
+    };
+    const { sync } = makeWiredSync(client, { issues: tracker });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01, J02]));
+    // Both jobs move at the same moment; their issue mirrors never overlap.
+    await Promise.all([
+      sync.onEvent({ agent: "verifier", event: "tests.result", job: "J01", detail: {} }),
+      sync.onEvent({ agent: "verifier", event: "tests.result", job: "J02", detail: {} }),
+    ]);
+    expect(maxInFlight).toBe(1);
   });
 });
 
