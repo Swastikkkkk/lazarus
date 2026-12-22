@@ -163,8 +163,6 @@ interface StoredJobState {
   commitSha?: string;
   /** The stage that last rejected this job (surgeon, policy, verification, gate, merge). */
   lastRejectionStage?: string;
-  /** Set when the second pass already gave this job its one verification/gate retry, so a resume never runs it again. */
-  secondPassRetried?: boolean;
 }
 
 interface NightContext {
@@ -348,8 +346,9 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   }
 
   // Second pass: retry jobs that need human and failed at surgeon, policy,
-  // verification or gate stage. A verification/gate job gets one retry only:
-  // the marker below survives a resume, so it never runs a fourth time.
+  // verification or gate stage. Every retry is a real third attempt, and the
+  // attempt number alone bounds it: a job never runs a fourth time, even
+  // after a crash and resume.
   const secondPassRecords = await checkpoints.load();
   const secondPassJobs = plan.jobs.filter((job) => isSecondPassJob(storedJobState(secondPassRecords, job.id)));
 
@@ -763,31 +762,31 @@ async function planOnce(context: NightContext, vitals: PatientVitals, maxJobs: n
   return plan;
 }
 
+/** The attempt number the second-pass retry runs: a real third attempt. */
+const SECOND_PASS_ATTEMPT = 3;
+
 /**
- * Checks if a job's done condition is already satisfied in the patient checkout.
- * Returns true if the condition passes (job is already done), false if it fails
- * or errors (job needs to run), and throws only on unexpected errors.
- */
-/**
- * True when the second pass retries this state: a needs_human job that failed
- * at surgeon or policy stage, or at verification/gate stage when it never had
- * its one retry.
+ * True when the second pass retries this state with a third attempt: a
+ * needs_human job below attempt three that failed at surgeon, policy,
+ * verification or gate stage. The attempt number alone bounds the retries:
+ * a job that finished attempt three never qualifies again, even after a
+ * crash and resume.
  */
 function isSecondPassJob(state: StoredJobState | undefined): boolean {
-  if (state?.status !== "needs_human") {
-  	return false;
+  if (state?.status !== "needs_human" || state.attempt >= SECOND_PASS_ATTEMPT) {
+    return false;
   }
   const stage = state.lastRejectionStage;
-  if (stage === "surgeon" || stage === "policy") {
-  	return true;
-  }
-  return (stage === "verification" || stage === "gate") && state.secondPassRetried !== true;
+  return stage === "surgeon" || stage === "policy" || stage === "verification" || stage === "gate";
 }
 
 /**
- * Runs one second-pass retry. A verification/gate job is marked durably before
- * it runs, so a crash or a resume never runs it a fourth time; the marker is
- * carried into the states runPlannedJob writes.
+ * Runs one second-pass retry: exactly one attempt with the attempt number
+ * three, for the Surgeon, the Verifier, the Gate and the merge, with the
+ * previous failure reasons in the prompt. The attempt number alone bounds it:
+ * the job ends merged, no_safe_fix or needs_human with attempt three, and a
+ * crash mid-way resumes attempt three from its own checkpoints, never an
+ * attempt four.
  */
 async function runSecondPassRetry(
   job: Job,
@@ -796,26 +795,19 @@ async function runSecondPassRetry(
   deadlineMs: number,
   needMinutes: number,
 ): Promise<void> {
-  if (saved?.lastRejectionStage === "verification" || saved?.lastRejectionStage === "gate") {
-  	const marked: StoredJobState = {
-  		status: "running",
-  		attempt: saved.attempt,
-  		reasons: saved.reasons ?? [],
-  		lastRejectionStage: saved.lastRejectionStage,
-  		secondPassRetried: true,
-  	};
-  	await context.checkpoints.markStep(NIGHT_AGENT, job.id, "running", undefined, marked);
-  	await runPlannedJob(job, marked, context, deadlineMs, needMinutes);
-  	return;
-  }
-  await runPlannedJob(job, saved, context, deadlineMs, needMinutes);
+  const retry: StoredJobState = {
+    status: "retry",
+    attempt: SECOND_PASS_ATTEMPT - 1,
+    reasons: saved?.reasons ?? [],
+  };
+  await runPlannedJob(job, retry, context, deadlineMs, needMinutes);
 }
 
-/** The second-pass marker a saved state carries, so a retry is never repeated after a resume. */
-function secondPassMarker(saved: StoredJobState | undefined): Pick<StoredJobState, "secondPassRetried"> {
-  return saved?.secondPassRetried === true ? { secondPassRetried: true } : {};
-}
-
+/**
+ * Checks if a job's done condition is already satisfied in the patient checkout.
+ * Returns true if the condition passes (job is already done), false if it fails
+ * or errors (job needs to run), and throws only on unexpected errors.
+ */
 async function preCheckJob(job: Job, context: NightContext): Promise<boolean> {
   const condition = job.doneCondition.trim();
   if (TARGET_TESTS_DONE_CONDITION.test(condition)) {
@@ -966,7 +958,7 @@ async function runPlannedJob(
     });
   }
 
-  while (attempt <= 2) {
+  while (attempt <= SECOND_PASS_ATTEMPT) {
     const running: StoredJobState = { status: "running", attempt, reasons };
     await context.checkpoints.markStep(NIGHT_AGENT, job.id, "running", undefined, running);
     const promptJob = attempt === 1 ? job : withFailureReasons(job, reasons);
@@ -1009,7 +1001,6 @@ async function runPlannedJob(
           attempt: 2,
           reasons: [...reasons, "no time left for a retry"],
           lastRejectionStage: lastFailureStage,
-          ...secondPassMarker(saved),
         };
         await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
         await context.logger.log({
@@ -1033,7 +1024,6 @@ async function runPlannedJob(
           attempt: 2,
           reasons: [...reasons, "no time left for a retry"],
           lastRejectionStage: lastFailureStage,
-          ...secondPassMarker(saved),
         };
         await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
         await context.logger.log({
@@ -1050,7 +1040,7 @@ async function runPlannedJob(
       continue;
     }
 
-    const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons, lastRejectionStage: lastFailureStage, ...secondPassMarker(saved) };
+    const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons, lastRejectionStage: lastFailureStage };
     await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
     await context.logger.log({
       agent: NIGHT_AGENT,
@@ -1061,7 +1051,7 @@ async function runPlannedJob(
     return;
   }
 
-  // A corrupt/manual checkpoint beyond attempt two must never create another retry.
+  // A corrupt/manual checkpoint beyond the third attempt must never create another retry.
   const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons, lastRejectionStage: lastFailureStage };
   await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
   await context.logger.log({

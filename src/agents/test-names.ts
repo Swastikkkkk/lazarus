@@ -1,17 +1,17 @@
 /**
- * Tape 5 renamed tape's default assertion messages, so the same failing test
-can carry an old or a new message depending on when the run happened. On the
-night of Dec 22 the tape upgrade was rejected for "35 new failing tests"
-although 34 of them were the old failures under new names: the baseline and
-the current run spoke two dialects of the same assertion.
+ * Tape renamed its default assertion messages, so the same failing test can
+ * carry an old or a new message depending on when the run happened. On the
+ * night of Dec 22 the tape upgrade was rejected for "35 new failing tests"
+ * although 34 of them were the old failures under new names: the baseline and
+ * the current run spoke two dialects of the same assertion.
  *
- * canonicalTestName rewrites the renamed assertions to their current wording,
- * so the Verifier can compare a run against a baseline taken before the
- * upgrade. Only the assertion after the last " > " is ever touched, and only
- * when it is one of the known messages.
+ * canonicalTestName rewrites the renamed assertions to tape 4's wording, so
+ * the Verifier can compare a run against a baseline taken before the upgrade.
+ * Only the assertion after the last " > " is ever touched, and only when it is
+ * one of the known messages.
  */
 
-/** The assertion messages tape 5 renamed, mapped to the wording tape 5 prints. */
+/** The renamed assertion messages, mapped to tape 4's wording. */
 const RENAMED_ASSERTIONS: ReadonlyMap<string, string> = new Map([
   ["should be strictly equal", "should be equal"],
   ["should not be strictly equal", "should not be equal"],

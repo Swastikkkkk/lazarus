@@ -437,9 +437,16 @@ describe("night runner", () => {
       : passingGate(job));
     const { result, logger } = await execute(steps);
     expect(result).toMatchObject({ reason: "plan_complete", jobsAttempted: 2, jobsMerged: 1, jobsNeedsHuman: 1 });
-    expect(steps.surgeon).toHaveBeenCalledTimes(3);
+    // J01 gets two attempts in the main loop plus the real third attempt of the
+    // second pass; J02 merges on its first.
+    expect(steps.surgeon).toHaveBeenCalledTimes(4);
+    const j01Calls = steps.surgeon.mock.calls.filter(([input]) => input.job.id === "J01");
+    expect(j01Calls).toHaveLength(3);
+    expect(j01Calls[2][0].attempt).toBe(3);
+    expect(j01Calls[2][0].job.tirionPrompt).toContain("coverage below 80");
     expect(steps.merge).toHaveBeenCalledTimes(1);
-    expect((await events(logger)).filter((event) => event.event === "job.needs_human")).toHaveLength(1);
+    // J01 is marked needs-human twice: after the main loop and after attempt 3.
+    expect((await events(logger)).filter((event) => event.event === "job.needs_human")).toHaveLength(2);
   });
 
   it("stops starting jobs at NIGHT_MAX_JOBS", async () => {
@@ -586,8 +593,13 @@ describe("runNight additional branches", () => {
     const { result, logger } = await execute(steps);
     expect(result.jobsMerged).toBe(1);
     expect(result.jobsNeedsHuman).toBe(1);
-    expect(steps.surgeon).toHaveBeenCalledTimes(3);
-    expect((await events(logger)).filter((e) => e.event === "job.needs_human")).toHaveLength(1);
+    // J01 gets two attempts in the main loop plus the real third attempt of the
+    // second pass; J02 merges on its first.
+    expect(steps.surgeon).toHaveBeenCalledTimes(4);
+    const j01Calls = steps.surgeon.mock.calls.filter(([input]) => input.job.id === "J01");
+    expect(j01Calls[2][0].attempt).toBe(3);
+    // J01 is marked needs-human twice: after the main loop and after attempt 3.
+    expect((await events(logger)).filter((e) => e.event === "job.needs_human")).toHaveLength(2);
   });
 
   it("surgeon error is caught and returns failure", async () => {
@@ -790,10 +802,10 @@ describe("second pass", () => {
     expect(secondPassStarted?.detail?.jobs).toEqual(["J01", "J02"]);
     const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
     expect(secondPassFinished?.detail).toMatchObject({ merged: 0, stillNeedsHuman: 2, skippedForTime: 0 });
-    // The retry marker is stored, so a resume never runs them again.
+    // The saved attempt number is three, so a resume never runs them again.
     for (const jobId of ["J01", "J02"]) {
       const record = (await checkpoints.load()).find((entry) => entry.jobId === "night" && entry.step === jobId);
-      expect(record?.detail).toMatchObject({ status: "needs_human", secondPassRetried: true });
+      expect(record?.detail).toMatchObject({ status: "needs_human", attempt: 3 });
     }
   });
 
