@@ -468,13 +468,14 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
       },
       plan: async (vitals) => {
         try {
-          return await context.steps.planner({
+          const planned = await context.steps.planner({
             vitals,
             logger: context.logger,
             checkpoints: undefined,
             env: context.env,
             plannerRunner: context.plannerRunner,
           });
+          return fitCoverageJobs(planned, maxJobs - attemptedIds.size);
         } catch (error) {
           await context.logger.log({
             agent: NIGHT_AGENT,
@@ -752,22 +753,78 @@ async function planOnce(context: NightContext, vitals: PatientVitals, maxJobs: n
   );
   const saved = asPlan(previous?.detail);
   if (saved !== undefined) {
-    await logPlannerPlan(context, saved, maxJobs);
-    return saved;
+    const fitted = fitCoverageJobs(saved, maxJobs - attemptedJobs(records, saved.jobs));
+    await logPlannerPlan(context, fitted, maxJobs);
+    return fitted;
   }
-  const plan = await context.steps.planner({
+  const planned = await context.steps.planner({
     vitals,
     logger: context.logger,
     checkpoints: context.checkpoints,
     env: context.env,
     plannerRunner: context.plannerRunner,
   });
+  const plan = fitCoverageJobs(planned, maxJobs - attemptedJobs(records, planned.jobs));
   if (!context.checkpoints.isDone(PLANNER_JOB, PLANNER_STEP)) {
     await context.checkpoints.markStep(PLANNER_JOB, PLANNER_STEP, "done", undefined, plan);
   }
   await logPlannerPlan(context, plan, maxJobs);
   return plan;
 }
+
+	/**
+	 * Drops the coverage jobs when the night has no room for them: a coverage
+	 * job rides along only when at least one job slot is left after every other
+	 * planned job, so a coverage job never pushes out a repair job.
+	 */
+	function fitCoverageJobs(plan: Plan, slotsLeft: number): Plan {
+	  const coverageCount = plan.jobs.filter((job) => job.concern === "coverage").length;
+	  if (coverageCount === 0 || slotsLeft > plan.jobs.length - coverageCount) {
+	    return plan;
+	  }
+	  return { ...plan, jobs: plan.jobs.filter((job) => job.concern !== "coverage") };
+	}
+
+	/**
+	 * Keeps the latest verified test counts as the night's newest baseline: when
+	 * a merge ended with passing or failing counts or failing names that differ
+	 * from what the night recorded, the "tests-latest" checkpoint carries the new
+	 * numbers, and every later comparison reads it before the triage "tests"
+	 * step. Unparseable counts leave the baseline as it is.
+	 */
+	async function recordTestsLatest(context: NightContext, verification: VerificationResult): Promise<void> {
+	  const passed = verification.tests.passed;
+	  const failed = verification.tests.failed;
+	  if (passed === null || failed === null) {
+	    return;
+	  }
+	  const records = await context.checkpoints.load();
+	  const baseline =
+	    records.find((record) => record.jobId === TRIAGE_JOB && record.step === "tests-latest" && record.status === "done") ??
+	    records.find((record) => record.jobId === TRIAGE_JOB && record.step === "tests" && record.status === "done");
+	  const detail = baseline?.detail as { passed?: unknown; failed?: unknown; failedNames?: unknown } | undefined;
+	  const sortedNames = (names: unknown): string[] =>
+	    Array.isArray(names)
+	      ? names.filter((n): n is string => typeof n === "string").slice().sort((a, b) => a.localeCompare(b))
+	      : [];
+	  const baselineNames = sortedNames(detail?.failedNames);
+	  const latestNames = sortedNames(verification.failedNames);
+	  const unchanged =
+	    baseline !== undefined &&
+	    detail?.passed === passed &&
+	    detail?.failed === failed &&
+	    baselineNames.length === latestNames.length &&
+	    baselineNames.every((name, index) => name === latestNames[index]);
+	  if (unchanged) {
+	    return;
+	  }
+	  await context.checkpoints.markStep(TRIAGE_JOB, "tests-latest", "done", undefined, {
+	    passed,
+	    failed,
+	    failedNames: verification.failedNames ?? [],
+	    ...(verification.coverage === null ? {} : { coverage: verification.coverage }),
+	  });
+	}
 
 /** The attempt number the second-pass retry runs: a real third attempt. */
 const SECOND_PASS_ATTEMPT = 3;
@@ -1255,6 +1312,9 @@ async function runAttempt(job: Job, attempt: number, context: NightContext): Pro
     if (!merge.passed) {
       return { failure: { stage: "merge", reasons: merge.reasons } };
     }
+    // The merge changed the patient: keep the verified counts as the baseline
+    // for the next job when they differ from what the night recorded.
+    await recordTestsLatest(context, verification);
     // A partly fixed target-test job must not hide behind its merge: the note
     // says what is left, and the next fix round plans what remains.
     for (const note of verification.notes ?? []) {

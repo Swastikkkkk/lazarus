@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { JsonlLogger } from "../log/jsonl-logger.js";
-import type { CheckpointStore } from "../state/checkpoint-store.js";
+import type { CheckpointRecord, CheckpointStore } from "../state/checkpoint-store.js";
 import type { Job } from "./planner.js";
 import {
   chooseBuildScript,
@@ -72,6 +72,10 @@ export interface DoneConditionContext {
   failedNames?: string[];
   /** Names of tests that failed in this run but were not in the baseline, after retry and flaky check. */
   newFailures?: string[];
+  /** The passing count the latest baseline (tests-latest or triage tests) recorded, when known. */
+  baselinePassed?: number | null;
+  /** The line coverage percentage the latest baseline record carries, when known. */
+  baselineCoverage?: number | null;
 }
 
 export type DoneConditionChecker = (
@@ -218,6 +222,21 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   const baselineFailed = await readBaselineFailedTests(checkpoints);
   const baselineFailedNames = await readBaselineFailedNames(checkpoints);
   const baselineTotal = await readBaselineTestTotal(checkpoints);
+  const baselinePassed = await readBaselinePassed(checkpoints);
+  const baselineCoverage = await readBaselineCoverage(checkpoints);
+  
+  // A coverage job is judged by the lcov report its own test run leaves behind:
+  // delete a stale report first, like the triage tests step does, so a previous
+  // run's counts never decide the verdict. A removal that fails leaves the file
+  // to the read, which decides.
+  const isCoverageJob = COVERAGE_DONE_CONDITION.test(job.doneCondition.trim());
+  if (isCoverageJob) {
+    try {
+      await fs.rm(path.join(worktreePath, "coverage", "lcov.info"), { force: true });
+    } catch {
+      // Nothing to do: the checker reads whatever remains.
+    }
+  }
   
   let testOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
   if (testOutcome.timedOut === true) {
@@ -525,6 +544,8 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     targetBranch: options.targetBranch,
     failedNames,
     newFailures,
+    baselinePassed,
+    baselineCoverage,
   };
   const checker = options.doneConditionChecker ?? checkDoneCondition;
   const doneCondition = await checker(job, context);
@@ -912,6 +933,149 @@ async function runCodegenPolicyCheck(
  */
 export const TARGET_TESTS_DONE_CONDITION = /^the (\d+) failing tests? in (\S+) pass(?:es)? and no other test starts failing$/;
 
+	/**
+	 * The done-condition grammar of a coverage job, as the Planner emits it:
+	 * "new tests run at least 1 of the 12 untested lines in request.js from 74 to
+	 * 308 and no other test starts failing" (one line: "...1 of the 1 untested
+	 * line in lib/auth.js from 23 to 23...").
+	 */
+	export const COVERAGE_DONE_CONDITION = /^new tests run at least 1 of the (\d+) untested lines? in (\S+) from (\d+) to (\d+) and no other test starts failing$/;
+
+	/** The rejection reason when a verification run has new failing tests. */
+	function newFailuresReason(newFailures: readonly string[]): string {
+	  const sample = newFailures.slice(0, 10).join(", ");
+	  return `the verification run has ${newFailures.length} new failing test(s): ${sample}${newFailures.length > 10 ? " ..." : ""}`;
+	}
+
+	/**
+	 * True when a repo-relative path is a test file: under a test/ or tests/
+	 * directory, or named *.test.js or *.spec.js — the same definition the lcov
+	 * gap parser uses, so a file the planner never gives a coverage target for is
+	 * the only kind a coverage job may change.
+	 */
+	function isTestFilePath(filePath: string): boolean {
+	  const segments = filePath.split(/[\\/]/);
+	  const inTestDir = segments[0] === "test" || segments[0] === "tests";
+	  const base = segments[segments.length - 1];
+	  return inTestDir || base.endsWith(".test.js") || base.endsWith(".spec.js");
+	}
+
+	/**
+	 * True when an lcov SF: path names the target file: it resolves, inside the
+	 * worktree, to exactly that repo-relative path.
+	 */
+	function lcovSourceMatchesTarget(source: string, targetFile: string, worktreePath: string): boolean {
+	  if (source === "") {
+	    return false;
+	  }
+	  const root = path.resolve(worktreePath);
+	  const resolved = path.isAbsolute(source) ? path.normalize(source) : path.resolve(root, source);
+	  const relative = path.relative(root, resolved);
+	  return relative !== "" && !relative.startsWith("..") && relative.split(/[\\/]/).join("/") === targetFile.split(/[\\/]/).join("/");
+	}
+
+	/**
+	 * The hit count of every DA line an lcov report carries for the target file,
+	 * merging records for one file by keeping the larger count per line.
+	 */
+	function targetLineHits(report: string, targetFile: string, worktreePath: string): Map<number, number> {
+	  const hits = new Map<number, number>();
+	  let inTargetFile = false;
+	  for (const raw of report.split(/\r?\n/)) {
+	    const line = raw.trim();
+	    if (line.startsWith("SF:")) {
+	      inTargetFile = lcovSourceMatchesTarget(line.slice(3).trim(), targetFile, worktreePath);
+	    } else if (line.startsWith("DA:") && inTargetFile) {
+	      const match = /^DA:(\d+),(\d+)/.exec(line);
+	      if (match !== null) {
+	        const lineNumber = Number(match[1]);
+	        const count = Number(match[2]);
+	        if (count > (hits.get(lineNumber) ?? 0)) {
+	          hits.set(lineNumber, count);
+	        }
+	      }
+	    } else if (line === "end_of_record") {
+	      inTargetFile = false;
+	    }
+	  }
+	  return hits;
+	}
+
+	/**
+	 * Checks a coverage done condition: the job's target lines are counted in the
+	 * fresh lcov report of the verification run. At least one line covered, more
+	 * passing assertions than the baseline recorded and no new failures pass; the
+	 * job's diff may only add or change test files, because library code would
+	 * shift the line numbers the target names.
+	 */
+	async function checkCoverageDoneCondition(job: Job, context: DoneConditionContext): Promise<DoneConditionResult> {
+	  const target = job.coverageTarget;
+	  if (target === undefined || target.lines.length === 0) {
+	    return failed("the job carries no coverage target for its done condition");
+	  }
+	  const newFailures = context.newFailures ?? [];
+	  if (newFailures.length > 0) {
+	    return failed(newFailuresReason(newFailures));
+	  }
+	  // The diff check: any changed file that is not a test file invalidates the
+	 // target line numbers, so the job fails before the counts are read.
+	  const gitRunner = context.gitRunner ?? runGitCommand;
+	  const targetBranch = context.targetBranch ?? "origin/main";
+	  const baseCommitOutcome = await gitRunner(["merge-base", "HEAD", targetBranch], context.worktreePath);
+	  if (baseCommitOutcome.exitCode !== 0 || baseCommitOutcome.exitCode === null || !baseCommitOutcome.stdout.trim()) {
+	    return failed(`could not determine base commit for ${targetBranch}`);
+	  }
+	  const baseCommit = baseCommitOutcome.stdout.trim();
+	  const diffOutcome = await gitRunner(["diff", "--name-only", baseCommit, "--"], context.worktreePath);
+	  if (diffOutcome.exitCode !== 0 || diffOutcome.exitCode === null) {
+	    return failed(`git diff failed: ${diffOutcome.stderr.trim() || "unknown error"}`);
+	  }
+	  const changedFiles = diffOutcome.stdout.trim().split(/\r?\n/).filter((f) => f !== "");
+	  for (const file of changedFiles) {
+	    if (!isTestFilePath(file)) {
+	      return failed(`a coverage job changed library code: ${file}`);
+	    }
+	  }
+	  let report: string;
+	  try {
+	    report = await fs.readFile(path.join(context.worktreePath, "coverage", "lcov.info"), "utf8");
+	  } catch {
+	    return failed("the verification run reported no coverage report to count the target lines");
+	  }
+	  const hits = targetLineHits(report, target.file, context.worktreePath);
+	  let covered = 0;
+	  for (const line of target.lines) {
+	    if ((hits.get(line) ?? 0) > 0) {
+	      covered += 1;
+	    }
+	  }
+	  if (covered === 0) {
+	    return failed(`none of the ${target.lines.length} target lines are covered by the new tests`);
+	  }
+	  const baselinePassed = context.baselinePassed;
+	  if (baselinePassed === undefined || baselinePassed === null) {
+	    return failed("the baseline recorded no passing count to compare with the new tests");
+	  }
+	  const passed = context.tests.passed;
+	  if (passed === null) {
+	    return failed("the verification run reported no passing count to compare with the baseline");
+	  }
+	  if (passed <= baselinePassed) {
+	    return failed(`the run reports ${passed} passing, which is not more than the baseline's ${baselinePassed} passing`);
+	  }
+	  const currentCoverage = parseLcovCoverage(report).percentage;
+	  const note = `covered ${covered} of ${target.lines.length} target lines`;
+	  const baselineCoverage = context.baselineCoverage;
+	  return {
+	    passed: true,
+	    reasons: [],
+	    notes:
+	      baselineCoverage !== undefined && baselineCoverage !== null
+	        ? [`${note}; coverage ${baselineCoverage}% to ${currentCoverage}%`]
+	        : [note],
+	  };
+	}
+
 /**
  * True when a done-condition note reports a target-test job that was only
  * partly fixed: "fixed 8 of 10 target tests; 2 still fail: ...".
@@ -937,8 +1101,7 @@ function checkTargetTestsDoneCondition(job: Job, context: DoneConditionContext):
   }
   const newFailures = context.newFailures ?? [];
   if (newFailures.length > 0) {
-    const sample = newFailures.slice(0, 10).join(", ");
-    return failed(`the verification run has ${newFailures.length} new failing test(s): ${sample}${newFailures.length > 10 ? " ..." : ""}`);
+    return failed(newFailuresReason(newFailures));
   }
   const failingCounts = new Map<string, number>();
   for (const name of failedNames) {
@@ -1063,6 +1226,10 @@ export async function checkDoneCondition(
     return checkTargetTestsDoneCondition(job, context);
   }
 
+  if (COVERAGE_DONE_CONDITION.test(condition)) {
+    return await checkCoverageDoneCondition(job, context);
+  }
+
   const sonarFileIssues = /^SonarQube reports none of these issues in (\S+)$/.exec(condition);
   if (sonarFileIssues !== null) {
     const filePath = sonarFileIssues[1];
@@ -1142,19 +1309,29 @@ function sumLcovValues(report: string, key: "LF" | "LH"): number {
 }
 
 /**
- * The failing test count Triage recorded at the base (the triage "tests"
- * checkpoint detail). null when triage never ran, did not finish, or could
- * not parse a count.
+ * The baseline record every comparison uses: the "tests-latest" step when the
+ * night recorded one (a merge changed the passing count), else the triage
+ * "tests" step. undefined when neither exists or neither finished.
+ */
+async function readBaselineRecord(checkpoints: CheckpointStore | undefined): Promise<CheckpointRecord | undefined> {
+  if (checkpoints === undefined) {
+    return undefined;
+  }
+  const records = await checkpoints.load();
+  return (
+    records.find((entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests-latest" && entry.status === "done") ??
+    records.find((entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done")
+  );
+}
+
+/**
+ * The failing test count the latest baseline recorded. null when no baseline
+ * record exists or it carries no count.
  */
 async function readBaselineFailedTests(
   checkpoints: CheckpointStore | undefined,
 ): Promise<number | null> {
-  if (checkpoints === undefined) {
-    return null;
-  }
-  const record = (await checkpoints.load()).find(
-    (entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done",
-  );
+  const record = await readBaselineRecord(checkpoints);
   const failed = (record?.detail as { failed?: unknown } | undefined)?.failed;
   return typeof failed === "number" && Number.isFinite(failed) ? failed : null;
 }
@@ -1167,12 +1344,7 @@ async function readBaselineFailedTests(
 async function readBaselineFailedNames(
   checkpoints: CheckpointStore | undefined,
 ): Promise<string[] | null> {
-  if (checkpoints === undefined) {
-    return null;
-  }
-  const record = (await checkpoints.load()).find(
-    (entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done",
-  );
+  const record = await readBaselineRecord(checkpoints);
   const failedNames = (record?.detail as { failedNames?: unknown } | undefined)?.failedNames;
   if (!Array.isArray(failedNames)) {
     return null;
@@ -1188,12 +1360,7 @@ async function readBaselineFailedNames(
 async function readBaselineTestTotal(
   checkpoints: CheckpointStore | undefined,
 ): Promise<number | null> {
-  if (checkpoints === undefined) {
-    return null;
-  }
-  const record = (await checkpoints.load()).find(
-    (entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done",
-  );
+  const record = await readBaselineRecord(checkpoints);
   const detail = record?.detail as { passed?: unknown; failed?: unknown } | undefined;
   const passed = detail?.passed;
   const failed = detail?.failed;
@@ -1206,6 +1373,26 @@ async function readBaselineTestTotal(
     return null;
   }
   return passed + failed;
+}
+
+/**
+ * The passing count the latest baseline recorded, null when no baseline record
+ * exists or it carries no count. The coverage check compares with it.
+ */
+async function readBaselinePassed(checkpoints: CheckpointStore | undefined): Promise<number | null> {
+  const record = await readBaselineRecord(checkpoints);
+  const passed = (record?.detail as { passed?: unknown } | undefined)?.passed;
+  return typeof passed === "number" && Number.isFinite(passed) ? passed : null;
+}
+
+/**
+ * The line coverage percentage the latest baseline record carries (only a
+ * "tests-latest" record does), null when unknown.
+ */
+async function readBaselineCoverage(checkpoints: CheckpointStore | undefined): Promise<number | null> {
+  const record = await readBaselineRecord(checkpoints);
+  const coverage = (record?.detail as { coverage?: unknown } | undefined)?.coverage;
+  return typeof coverage === "number" && Number.isFinite(coverage) ? coverage : null;
 }
 
 /**
