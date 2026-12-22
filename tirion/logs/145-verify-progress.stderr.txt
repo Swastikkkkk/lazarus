@@ -1,0 +1,5 @@
+warning: Custom provider profile "nvidia" bypasses the URL allow-list; verify base_url=https://integrate.api.nvidia.com is trusted before credentials are sent to it. (provider_profiles.nvidia)
+tirion: session sess_7e3777447339f092
+tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+
+warning: --timeout elapsed; cancelling the run and finalizing the session

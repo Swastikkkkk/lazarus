@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   VERIFIER_AGENT,
   checkDoneCondition,
+  isPartialFixNote,
   parseLcovCoverage,
   splitPackageNames,
   verifyJob,
@@ -2157,6 +2158,63 @@ describe("verifyJob name-based baseline comparison", () => {
     expect(calls.filter(c => c === "npm test -- --coverage").length).toBe(2);
   });
 
+  it("the real tape case: 34 renamed baseline failures plus 1 new failure report exactly 1 new failure", async () => {
+    // The night of Dec 22: the tape upgrade renamed 34 baseline assertion
+    // messages, so the raw names read as 35 new failures. Compared by
+    // canonical name, only the one real new failure remains.
+    const baseline: string[] = [];
+    const lines: string[] = [];
+    for (let i = 1; i <= 34; i++) {
+      baseline.push(`test file ${i} > should be strictly equal`);
+      lines.push(`not ok ${i} test file ${i} > should be equal`);
+    }
+    lines.push("not ok 35 brand new test > should work");
+    const responses: Record<string, CommandOutcome> = {
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" },
+    };
+    const { result } = await verifyWithBaselineNames(responses, baseline, responses);
+    expect(result.status).toBe("failed");
+    expect(result.retried).toBe(true);
+    expect(result.newFailures).toEqual(["brand new test > should work"]);
+    expect(result.reasons.some((r) => r.includes("has 1 new failing test(s) not in baseline: brand new test > should work"))).toBe(true);
+  });
+
+  it("reports a truly new failure with a renamed message by its real name", async () => {
+    const responses: Record<string, CommandOutcome> = {
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": {
+        exitCode: 1,
+        stdout: "not ok 1 suite a > should work\nnot ok 2 suite b > should be strictly equal\n",
+        stderr: "",
+      },
+    };
+    const { result } = await verifyWithBaselineNames(responses, ["suite a > should work"], responses);
+    expect(result.status).toBe("failed");
+    expect(result.newFailures).toEqual(["suite b > should be strictly equal"]);
+    expect(result.reasons.some((r) => r.includes("suite b > should be strictly equal"))).toBe(true);
+  });
+
+  it("lists up to 10 new failures in the rejection reason", async () => {
+    const lines: string[] = [];
+    for (let i = 1; i <= 12; i++) lines.push(`not ok ${i} new failure ${i}`);
+    const responses: Record<string, CommandOutcome> = {
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" },
+    };
+    const { result } = await verifyWithBaselineNames(responses, [], responses);
+    expect(result.newFailures).toHaveLength(12);
+    const reason = result.reasons.find((r) => r.includes("new failing test(s) not in baseline"));
+    // The names are listed in sorted order: 1, 10, 11, 12, 2, ... so the tenth
+    // listed is "new failure 7" and "new failure 8" is already cut.
+    expect(reason).toContain("new failure 7");
+    expect(reason).not.toContain("new failure 8");
+    expect(reason).toContain(" ...");
+  });
+
   it("TAP headers: same assertion under different headers are distinct names", async () => {
     const worktreePath = await writeWorktree(true, true);
     const checkpoints = await openCheckpoints();
@@ -2821,6 +2879,99 @@ describe("verifyJob with undefined checkpoints", () => {
     expect(result.status).toBe("passed");
     expect(result.baselineFailed).toBeNull();
     expect(result.baselineFailedNames).toBeNull();
+  });
+});
+
+// -- target-test done conditions --------------------------------------------------
+
+describe("target-test done condition", () => {
+  function targetContext(overrides: Partial<DoneConditionContext> = {}): DoneConditionContext {
+    return {
+      build: { command: "npm run build", exitCode: 0, ok: true },
+      tests: { command: "npm test -- --coverage", exitCode: 1, passed: 5, failed: 3, coverage: 80 },
+      worktreePath: "/fake/worktree",
+      runner: fakeRunner({}),
+      env: NIGHT_ENV,
+      ...overrides,
+    };
+  }
+
+  const TARGET_JOB: Job = {
+    ...SAMPLE_JOB,
+    concern: "tests",
+    title: "Fix the 3 failing tests in test/x.test.js",
+    doneCondition: "the 3 failing tests in test/x.test.js pass and no other test starts failing",
+    targetTests: ["fix one > works", "fix two > works", "fix three > works"],
+  };
+
+  it("passes without a note when no target test fails any more", async () => {
+    const result = await checkDoneCondition(TARGET_JOB, targetContext({ failedNames: ["other test fails"], newFailures: [] }));
+    expect(result.passed).toBe(true);
+    expect(result.reasons).toEqual([]);
+    expect(result.notes).toBeUndefined();
+  });
+
+  it("passes with a note when some target tests are fixed and no new failures appeared", async () => {
+    const result = await checkDoneCondition(TARGET_JOB, targetContext({ failedNames: ["fix two > works", "other test fails"], newFailures: [] }));
+    expect(result.passed).toBe(true);
+    expect(result.notes).toEqual(["fixed 2 of 3 target tests; 1 still fail: fix two > works"]);
+  });
+
+  it("fails when none of the target tests were fixed", async () => {
+    const result = await checkDoneCondition(
+      TARGET_JOB,
+      targetContext({ failedNames: ["fix one > works", "fix two > works", "fix three > works"], newFailures: [] }),
+    );
+    expect(result.passed).toBe(false);
+    expect(result.reasons).toEqual(["none of the 3 target tests were fixed"]);
+  });
+
+  it("fails when new failures appeared, even if targets were fixed", async () => {
+    const result = await checkDoneCondition(TARGET_JOB, targetContext({ failedNames: ["fix one > works"], newFailures: ["broke > now"] }));
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("1 new failing test(s): broke > now");
+  });
+
+  it("fails with a clear reason when the job carries no target tests", async () => {
+    const job = { ...TARGET_JOB, targetTests: undefined };
+    const result = await checkDoneCondition(job, targetContext({ failedNames: [], newFailures: [] }));
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("no target tests");
+  });
+
+  it("fails with a clear reason when the run reported no failing names", async () => {
+    const result = await checkDoneCondition(TARGET_JOB, targetContext({ newFailures: [] }));
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("no failing test names");
+  });
+
+  it("compares targets and failures by canonical name in both directions", async () => {
+    const singular = { ...TARGET_JOB, doneCondition: "the 1 failing test in test/x.test.js passes and no other test starts failing" };
+    const oldTarget = { ...singular, targetTests: ["tape suite > should be strictly equal"] };
+    const newTarget = { ...singular, targetTests: ["tape suite > should be equal"] };
+    const context = targetContext({ failedNames: ["tape suite > should be equal"], newFailures: [] });
+    const oldFails = await checkDoneCondition(oldTarget, context);
+    expect(oldFails.passed).toBe(false);
+    expect(oldFails.reasons).toEqual(["none of the 1 target tests were fixed"]);
+    const contextOld = targetContext({ failedNames: ["tape suite > should be strictly equal"], newFailures: [] });
+    const newFails = await checkDoneCondition(newTarget, contextOld);
+    expect(newFails.passed).toBe(false);
+    expect(newFails.reasons).toEqual(["none of the 1 target tests were fixed"]);
+  });
+
+  it("keeps a singular condition and counts a duplicate failure once", async () => {
+    const singular = { ...TARGET_JOB, doneCondition: "the 1 failing test in test/x.test.js passes and no other test starts failing", targetTests: ["fix one > works"] };
+    const result = await checkDoneCondition(singular, targetContext({ failedNames: ["fix one > works", "fix one > works"], newFailures: [] }));
+    expect(result.passed).toBe(false);
+    expect(result.reasons).toEqual(["none of the 1 target tests were fixed"]);
+  });
+});
+
+describe("isPartialFixNote", () => {
+  it("matches the fixed-N-of-M note and nothing else", () => {
+    expect(isPartialFixNote("fixed 8 of 10 target tests; 2 still fail: a, b")).toBe(true);
+    expect(isPartialFixNote("file changed; final SonarQube check deferred to gate")).toBe(false);
+    expect(isPartialFixNote("fixed 8 of 10")).toBe(false);
   });
 });
 

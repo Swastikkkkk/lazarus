@@ -706,7 +706,7 @@ describe("second pass", () => {
     const jobPlan = plan(3);
     // J01: failed at surgeon on both attempts in main loop, will merge in second pass
     // J02: failed at surgeon on both attempts in main loop, still fails in second pass
-    // J03: failed at verification, should NOT be retried
+    // J03: failed at verification, retried once in the second pass but keeps failing
     
     const surgeonCallsByJob: Record<string, number> = { J01: 0, J02: 0, J03: 0 };
     
@@ -731,7 +731,7 @@ describe("second pass", () => {
     
     steps.verifier = vi.fn(async ({ job }: { job: Job }) => {
       if (job.id === "J03") {
-        // J03 fails at verification - should not be retried in second pass
+        // J03 fails at verification - retried once in the second pass, still fails
         return { ...passingVerification(job), passed: false, reasons: ["verification failed"] };
       }
       return passingVerification(job);
@@ -739,7 +739,8 @@ describe("second pass", () => {
     
     const { result, logger } = await execute(steps);
     
-    // J01 merged in second pass, J02 still needs_human, J03 needs_human from verification (not retried)
+    // J01 merged in second pass, J02 still needs_human, J03 retried once in the
+    // second pass and still needs_human
     expect(result.jobsMerged).toBe(1);
     expect(result.jobsNeedsHuman).toBe(2);
     
@@ -747,19 +748,20 @@ describe("second pass", () => {
     const logged = await events(logger);
     const secondPassStarted = logged.find((e) => e.event === "night.second_pass.started");
     expect(secondPassStarted).toBeDefined();
-    expect(secondPassStarted?.detail?.jobs).toEqual(["J01", "J02"]); // Only surgeon/policy failures
+    expect(secondPassStarted?.detail?.jobs).toEqual(["J01", "J02", "J03"]); // surgeon and verification failures
     
     const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
     expect(secondPassFinished).toBeDefined();
     expect(secondPassFinished?.detail?.merged).toBe(1);
-    expect(secondPassFinished?.detail?.stillNeedsHuman).toBe(1);
+    expect(secondPassFinished?.detail?.stillNeedsHuman).toBe(2);
     expect(secondPassFinished?.detail?.skippedForTime).toBe(0);
   });
 
-  it("does not retry jobs rejected at verification or gate stage", async () => {
+  it("retries jobs rejected at verification or gate stage once, then never again", async () => {
     const jobPlan = plan(2);
     // J01: failed at verification
     // J02: failed at gate
+    // Both are retried once in the second pass (their third run) and stay needs_human.
     
     const steps = fakeSteps(jobPlan);
     steps.verifier = vi.fn(async ({ job }: { job: Job }) => {
@@ -775,15 +777,24 @@ describe("second pass", () => {
       return passingGate(job);
     });
     
-    const { result, logger } = await execute(steps);
+    const { result, logger, checkpoints } = await execute(steps);
     
-    // Both jobs should be needs_human, no second pass for them
+    // Both jobs are needs_human: two attempts in the main loop plus one
+    // second-pass retry each.
     expect(result.jobsMerged).toBe(0);
     expect(result.jobsNeedsHuman).toBe(2);
+    expect(steps.surgeon).toHaveBeenCalledTimes(6);
     
     const logged = await events(logger);
     const secondPassStarted = logged.find((e) => e.event === "night.second_pass.started");
-    expect(secondPassStarted).toBeUndefined(); // No second pass because no surgeon/policy failures
+    expect(secondPassStarted?.detail?.jobs).toEqual(["J01", "J02"]);
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    expect(secondPassFinished?.detail).toMatchObject({ merged: 0, stillNeedsHuman: 2, skippedForTime: 0 });
+    // The retry marker is stored, so a resume never runs them again.
+    for (const jobId of ["J01", "J02"]) {
+      const record = (await checkpoints.load()).find((entry) => entry.jobId === "night" && entry.step === jobId);
+      expect(record?.detail).toMatchObject({ status: "needs_human", secondPassRetried: true });
+    }
   });
 
   it("stops second pass when time runs short", async () => {

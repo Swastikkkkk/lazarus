@@ -40,8 +40,9 @@ import {
   SURGEON_AUTHOR,
 } from "./agents/surgeon.js";
 import { verifyJob, type VerificationResult, type VerifierOptions } from "./agents/verifier.js";
-import { checkDoneCondition, type DoneConditionContext } from "./agents/verifier.js";
-import { patientInstallCommand, runCommand, fileExists, type CommandRunner } from "./agents/triage.js";
+import { checkDoneCondition, isPartialFixNote, TARGET_TESTS_DONE_CONDITION, type DoneConditionContext } from "./agents/verifier.js";
+import { patientInstallCommand, patientTestCommand, parseFailedTestNames, runCommand, fileExists, type CommandRunner } from "./agents/triage.js";
+import { canonicalTestName } from "./agents/test-names.js";
 import {
   mergeJob,
   MERGE_AGENT,
@@ -162,6 +163,8 @@ interface StoredJobState {
   commitSha?: string;
   /** The stage that last rejected this job (surgeon, policy, verification, gate, merge). */
   lastRejectionStage?: string;
+  /** Set when the second pass already gave this job its one verification/gate retry, so a resume never runs it again. */
+  secondPassRetried?: boolean;
 }
 
 interface NightContext {
@@ -344,13 +347,11 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     }
   }
 
-  // Second pass: retry jobs that need human and failed at surgeon or policy stage
+  // Second pass: retry jobs that need human and failed at surgeon, policy,
+  // verification or gate stage. A verification/gate job gets one retry only:
+  // the marker below survives a resume, so it never runs a fourth time.
   const secondPassRecords = await checkpoints.load();
-  const secondPassJobs = plan.jobs.filter((job) => {
-    const state = storedJobState(secondPassRecords, job.id);
-    return state?.status === "needs_human" &&
-      (state.lastRejectionStage === "surgeon" || state.lastRejectionStage === "policy");
-  });
+  const secondPassJobs = plan.jobs.filter((job) => isSecondPassJob(storedJobState(secondPassRecords, job.id)));
 
   if (secondPassJobs.length > 0) {
     await context.logger.log({
@@ -384,7 +385,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
 
       // Run the job again through the normal attempt path
       const jobState = storedJobState(secondPassRecords, job.id);
-      await runPlannedJob(job, jobState, context, deadlineMs, needMinutes);
+      await runSecondPassRetry(job, jobState, context, deadlineMs, needMinutes);
 
       // Check the result
       const updatedRecords = await checkpoints.load();
@@ -513,10 +514,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
         const records = await context.checkpoints.load();
         for (const job of jobs) {
           const state = storedJobState(records, job.id);
-          if (state?.status !== "needs_human") {
-            continue;
-          }
-          if (state.lastRejectionStage !== "surgeon" && state.lastRejectionStage !== "policy") {
+          if (!isSecondPassJob(state)) {
             continue;
           }
           const nowMs = context.now().getTime();
@@ -533,7 +531,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
             });
             continue;
           }
-          await runPlannedJob(job, state, context, deadlineMs, needMinutes);
+          await runSecondPassRetry(job, state, context, deadlineMs, needMinutes);
         }
         latestRecords = await context.checkpoints.load();
       },
@@ -770,8 +768,59 @@ async function planOnce(context: NightContext, vitals: PatientVitals, maxJobs: n
  * Returns true if the condition passes (job is already done), false if it fails
  * or errors (job needs to run), and throws only on unexpected errors.
  */
+/**
+ * True when the second pass retries this state: a needs_human job that failed
+ * at surgeon or policy stage, or at verification/gate stage when it never had
+ * its one retry.
+ */
+function isSecondPassJob(state: StoredJobState | undefined): boolean {
+  if (state?.status !== "needs_human") {
+  	return false;
+  }
+  const stage = state.lastRejectionStage;
+  if (stage === "surgeon" || stage === "policy") {
+  	return true;
+  }
+  return (stage === "verification" || stage === "gate") && state.secondPassRetried !== true;
+}
+
+/**
+ * Runs one second-pass retry. A verification/gate job is marked durably before
+ * it runs, so a crash or a resume never runs it a fourth time; the marker is
+ * carried into the states runPlannedJob writes.
+ */
+async function runSecondPassRetry(
+  job: Job,
+  saved: StoredJobState | undefined,
+  context: NightContext,
+  deadlineMs: number,
+  needMinutes: number,
+): Promise<void> {
+  if (saved?.lastRejectionStage === "verification" || saved?.lastRejectionStage === "gate") {
+  	const marked: StoredJobState = {
+  		status: "running",
+  		attempt: saved.attempt,
+  		reasons: saved.reasons ?? [],
+  		lastRejectionStage: saved.lastRejectionStage,
+  		secondPassRetried: true,
+  	};
+  	await context.checkpoints.markStep(NIGHT_AGENT, job.id, "running", undefined, marked);
+  	await runPlannedJob(job, marked, context, deadlineMs, needMinutes);
+  	return;
+  }
+  await runPlannedJob(job, saved, context, deadlineMs, needMinutes);
+}
+
+/** The second-pass marker a saved state carries, so a retry is never repeated after a resume. */
+function secondPassMarker(saved: StoredJobState | undefined): Pick<StoredJobState, "secondPassRetried"> {
+  return saved?.secondPassRetried === true ? { secondPassRetried: true } : {};
+}
+
 async function preCheckJob(job: Job, context: NightContext): Promise<boolean> {
   const condition = job.doneCondition.trim();
+  if (TARGET_TESTS_DONE_CONDITION.test(condition)) {
+  	return await preCheckTargetTests(job, context, condition);
+  }
   const isAuditCondition = condition.startsWith("npm audit reports no advisories for");
   const isOutdatedCondition = condition.startsWith("npm outdated no longer lists");
   if (!isAuditCondition && !isOutdatedCondition) {
@@ -825,6 +874,66 @@ async function preCheckJob(job: Job, context: NightContext): Promise<boolean> {
   }
 
   return false; // Condition not met
+}
+
+/**
+ * Pre-checks a target-test done condition: one test run in the patient
+ * checkout, which carries every merged fix so far. When none of the job's
+ * target tests fail any more, an earlier job fixed the shared cause and the
+ * job is already done. A timeout, or names that cannot be read while the run
+ * exits non-zero, leave the job to run as normal.
+ */
+async function preCheckTargetTests(job: Job, context: NightContext, condition: string): Promise<boolean> {
+  const targets = job.targetTests;
+  if (targets === undefined || targets.length === 0) {
+    return false; // Nothing to compare against; run the job.
+  }
+  const worktreePath = context.patientPath;
+  const hasLockfile = await fileExists(path.join(worktreePath, "package-lock.json"));
+  const installCmd = patientInstallCommand(context.env, hasLockfile);
+  const installOutcome = await context.commandRunner(installCmd.file, installCmd.args, worktreePath);
+  if (installOutcome.exitCode !== 0) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.install_failed",
+      job: job.id,
+      detail: { condition, exitCode: installOutcome.exitCode },
+    });
+    return false; // Install failed, run the job
+  }
+  const testCmd = patientTestCommand(context.env);
+  const testOutcome = await context.commandRunner(testCmd.file, testCmd.args, worktreePath);
+  if (testOutcome.timedOut === true) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.error",
+      job: job.id,
+      detail: { condition, error: "the test run timed out" },
+    });
+    return false; // Timed out, run the job
+  }
+  const failedNames = parseFailedTestNames(`${testOutcome.stdout}\n${testOutcome.stderr}`);
+  if (failedNames.length === 0 && testOutcome.exitCode !== 0) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.error",
+      job: job.id,
+      detail: { condition, error: "failing test names could not be read" },
+    });
+    return false; // Names unreadable on a failed run, run the job
+  }
+  const failing = new Set(failedNames.map(canonicalTestName));
+  const remaining = targets.filter((name) => failing.has(canonicalTestName(name)));
+  if (remaining.length > 0) {
+    return false; // Target tests still fail; run the job
+  }
+  await context.logger.log({
+    agent: NIGHT_AGENT,
+    event: "job.already_done",
+    job: job.id,
+    detail: { condition },
+  });
+  return true;
 }
 
 async function runPlannedJob(
@@ -900,6 +1009,7 @@ async function runPlannedJob(
           attempt: 2,
           reasons: [...reasons, "no time left for a retry"],
           lastRejectionStage: lastFailureStage,
+          ...secondPassMarker(saved),
         };
         await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
         await context.logger.log({
@@ -923,6 +1033,7 @@ async function runPlannedJob(
           attempt: 2,
           reasons: [...reasons, "no time left for a retry"],
           lastRejectionStage: lastFailureStage,
+          ...secondPassMarker(saved),
         };
         await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
         await context.logger.log({
@@ -939,7 +1050,7 @@ async function runPlannedJob(
       continue;
     }
 
-    const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons, lastRejectionStage: lastFailureStage };
+    const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons, lastRejectionStage: lastFailureStage, ...secondPassMarker(saved) };
     await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
     await context.logger.log({
       agent: NIGHT_AGENT,
@@ -1093,9 +1204,22 @@ async function runAttempt(job: Job, attempt: number, context: NightContext): Pro
       checkpoints: context.checkpoints,
       attempt,
     });
-    return merge.passed
-      ? { merge }
-      : { failure: { stage: "merge", reasons: merge.reasons } };
+    if (!merge.passed) {
+      return { failure: { stage: "merge", reasons: merge.reasons } };
+    }
+    // A partly fixed target-test job must not hide behind its merge: the note
+    // says what is left, and the next fix round plans what remains.
+    for (const note of verification.notes ?? []) {
+      if (isPartialFixNote(note)) {
+        await context.logger.log({
+          agent: NIGHT_AGENT,
+          event: "job.partial",
+          job: job.id,
+          detail: { jobId: job.id, note },
+        });
+      }
+    }
+    return { merge };
   } catch (error) {
     return rejectAttempt(context, job, "merge", [describe(error)]);
   }

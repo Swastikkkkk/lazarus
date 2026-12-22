@@ -22,6 +22,7 @@ import {
   type InstallResult,
 } from "./triage.js";
 import { runGitCommand, type GitRunner } from "./surgeon.js";
+import { canonicalTestName } from "./test-names.js";
 import { checkCodegenPolicy, type CodegenPolicyInput, type PolicyResult } from "../policy/codegen-policy.js";
 import {
   checkFlakyOnBase,
@@ -66,6 +67,10 @@ export interface DoneConditionContext {
   sonar?: FetchSonarOptions;
   gitRunner?: GitRunner;
   targetBranch?: string;
+  /** Names of the tests that failed in this run, after retry and flaky check; undefined when the checker runs without them. */
+  failedNames?: string[];
+  /** Names of tests that failed in this run but were not in the baseline, after retry and flaky check. */
+  newFailures?: string[];
 }
 
 export type DoneConditionChecker = (
@@ -242,19 +247,51 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   
   if (baselineFailedNames !== null) {
     // Count-based name comparison: a name is a new failure when it fails more times
-    // now than in the baseline. On retry, keep for each name the smaller count of
-    // the two runs before comparing.
+    // now than in the baseline. Names are compared by their canonical form, so a
+    // renamed assertion (tape 5) never reads as a new failure, and the same test
+    // failing more often than before is still a new failure. On retry, keep for
+    // each name the smaller count of the two runs before comparing.
     function countNames(arr: string[]): Map<string, number> {
       const m = new Map<string, number>();
-      for (const n of arr) m.set(n, (m.get(n) ?? 0) + 1);
+      for (const n of arr) {
+        const key = canonicalTestName(n);
+        m.set(key, (m.get(key) ?? 0) + 1);
+      }
       return m;
+    }
+    /** The real names behind one canonical name, in the order the run reported them. */
+    function realNamesByCanonical(arr: string[]): Map<string, string[]> {
+      const m = new Map<string, string[]>();
+      for (const n of arr) {
+        const key = canonicalTestName(n);
+        const list = m.get(key);
+        if (list === undefined) {
+          m.set(key, [n]);
+        } else if (!list.includes(n)) {
+          list.push(n);
+        }
+      }
+      return m;
+    }
+    /** The excess of each name over the baseline, listed by its real names. */
+    function newFailureNames(counts: Map<string, number>, reals: Map<string, string[]>): string[] {
+      const failures: string[] = [];
+      for (const [name, count] of counts) {
+        const baselineCount = baselineCounts.get(name) ?? 0;
+        if (count > baselineCount) {
+          const names = reals.get(name) ?? [name];
+          for (let i = 0; i < count - baselineCount; i++) {
+            failures.push(names[i] ?? names[names.length - 1]);
+          }
+        }
+      }
+      return failures;
     }
     const baselineCounts = countNames(baselineFailedNames);
     let currentCounts = countNames(failedNames);
+    let currentReals = realNamesByCanonical(failedNames);
     
-    newFailures = Array.from(currentCounts.entries())
-      .filter(([name, count]) => count > (baselineCounts.get(name) ?? 0))
-      .flatMap(([name, count]) => Array(count - (baselineCounts.get(name) ?? 0)).fill(name));
+    newFailures = newFailureNames(currentCounts, currentReals);
     
     if (newFailures.length > 0 && !retried) {
       // Retry once: run tests again and take the smaller count per name
@@ -285,6 +322,7 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
       const retryCounts = parseTestOutput(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
       const retryFailedNames = parseFailedTestNames(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
       const retryCountsMap = countNames(retryFailedNames);
+      const retryReals = realNamesByCanonical(retryFailedNames);
       
       // For each name, keep the smaller count between first run and retry
       const mergedCounts = new Map<string, number>();
@@ -298,17 +336,30 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
       }
       currentCounts = mergedCounts;
       
-      // Rebuild failedNames from merged counts (sorted, with duplicates)
+      // Merge the real names: first-run names first, retry names for the rest.
+      const mergedReals = new Map<string, string[]>(currentReals);
+      for (const [name, reals] of retryReals) {
+        const list = mergedReals.get(name);
+        if (list === undefined) {
+          mergedReals.set(name, [...reals]);
+        } else {
+          for (const real of reals) {
+            if (!list.includes(real)) list.push(real);
+          }
+        }
+      }
+      currentReals = mergedReals;
+      
+      // Rebuild failedNames from merged counts (sorted, with duplicates), by real names
       failedNames = [];
       for (const [name, count] of currentCounts) {
-        for (let i = 0; i < count; i++) failedNames.push(name);
+        const names = currentReals.get(name) ?? [name];
+        for (let i = 0; i < count; i++) failedNames.push(names[i] ?? names[names.length - 1]);
       }
       failedNames.sort((a, b) => a.localeCompare(b));
       
       // Recompute newFailures after retry
-      newFailures = Array.from(currentCounts.entries())
-        .filter(([name, count]) => count > (baselineCounts.get(name) ?? 0))
-        .flatMap(([name, count]) => Array(count - (baselineCounts.get(name) ?? 0)).fill(name));
+      newFailures = newFailureNames(currentCounts, currentReals);
       
       // Use retry results for counts
       testOutcome = retryOutcome;
@@ -426,6 +477,8 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     ...(options.sonar === undefined ? {} : { sonar: options.sonar }),
     gitRunner: options.gitRunner ?? runGitCommand,
     targetBranch: options.targetBranch,
+    failedNames,
+    newFailures,
   };
   const checker = options.doneConditionChecker ?? checkDoneCondition;
   const doneCondition = await checker(job, context);
@@ -444,8 +497,8 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     // This applies even when baseline has zero failures (empty array) -- any failure
     // is new unless filtered out by the flaky test check.
     if (newFailures.length > 0) {
-      const sample = newFailures.slice(0, 5).join(", ");
-      reasons.push(`${testCommand.command} has ${newFailures.length} new failing test(s) not in baseline: ${sample}${newFailures.length > 5 ? " ..." : ""}`);
+      const sample = newFailures.slice(0, 10).join(", ");
+      reasons.push(`${testCommand.command} has ${newFailures.length} new failing test(s) not in baseline: ${sample}${newFailures.length > 10 ? " ..." : ""}`);
     } else if (
       testOutcome.exitCode !== 0 &&
       counts !== undefined &&
@@ -792,6 +845,66 @@ async function runCodegenPolicyCheck(
 }
 
 /**
+ * The done-condition grammar of a target-test job, as the Planner emits it:
+ * "the 3 failing tests in <file> pass and no other test starts failing"
+ * (singular: "the 1 failing test in <file> passes ...").
+ */
+export const TARGET_TESTS_DONE_CONDITION = /^the (\d+) failing tests? in (\S+) pass(?:es)? and no other test starts failing$/;
+
+/**
+ * True when a done-condition note reports a target-test job that was only
+ * partly fixed: "fixed 8 of 10 target tests; 2 still fail: ...".
+ */
+export function isPartialFixNote(note: string): boolean {
+  return /^fixed \d+ of \d+ target tests/.test(note);
+}
+
+/**
+ * Checks a target-test done condition: the job's targetTests are compared with
+ * the failing names of the verification run by canonical name and count, so a
+ * renamed assertion never reads as a new failure. The npm exit code does not
+ * matter here: older failures keep it non-zero.
+ */
+function checkTargetTestsDoneCondition(job: Job, context: DoneConditionContext): DoneConditionResult {
+  const targets = job.targetTests;
+  if (targets === undefined || targets.length === 0) {
+    return failed("the job carries no target tests for its done condition");
+  }
+  const failedNames = context.failedNames;
+  if (failedNames === undefined) {
+    return failed("the verification run reported no failing test names to compare with the target tests");
+  }
+  const newFailures = context.newFailures ?? [];
+  if (newFailures.length > 0) {
+    const sample = newFailures.slice(0, 10).join(", ");
+    return failed(`the verification run has ${newFailures.length} new failing test(s): ${sample}${newFailures.length > 10 ? " ..." : ""}`);
+  }
+  const failingCounts = new Map<string, number>();
+  for (const name of failedNames) {
+    const key = canonicalTestName(name);
+    failingCounts.set(key, (failingCounts.get(key) ?? 0) + 1);
+  }
+  const stillFailing: string[] = [];
+  for (const target of targets) {
+    if ((failingCounts.get(canonicalTestName(target)) ?? 0) > 0) {
+      stillFailing.push(target);
+    }
+  }
+  if (stillFailing.length === 0) {
+    return passedCondition();
+  }
+  if (stillFailing.length === targets.length) {
+    return failed(`none of the ${targets.length} target tests were fixed`);
+  }
+  const fixed = targets.length - stillFailing.length;
+  return {
+    passed: true,
+    reasons: [],
+    notes: [`fixed ${fixed} of ${targets.length} target tests; ${stillFailing.length} still fail: ${stillFailing.join(", ")}`],
+  };
+}
+
+/**
  * Checks the concrete done conditions emitted by the Planner. Text that has no
  * deterministic checker is rejected rather than treated as satisfied.
  */
@@ -877,6 +990,11 @@ export async function checkDoneCondition(
     return value === 0
       ? passedCondition()
       : failed(`SonarQube reports ${value} ${sonarMetric[1]}`);
+  }
+
+  const targetTestsCondition = TARGET_TESTS_DONE_CONDITION.exec(condition);
+  if (targetTestsCondition !== null) {
+    return checkTargetTestsDoneCondition(job, context);
   }
 
   const sonarFileIssues = /^SonarQube reports none of these issues in (\S+)$/.exec(condition);
