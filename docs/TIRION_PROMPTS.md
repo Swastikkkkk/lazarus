@@ -180,13 +180,18 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 159 | The Verifier checks test-writing jobs; the baseline moves with each merge | built (3b241af); 1662 tests |
 | 160 | Restarts and time down in the report | built (f5a6734); 1680 tests |
 | 161 | "/lazarus goodnight 6" gives at least 6 hours | built (86b73c6); 1640 tests |
-| 162 | Findings with no safe fix are remembered between nights | built (47104a5); 1697 tests; merged from its saved patch after a conflict in two report files (both sides kept, one duplicate import line dropped by hand) |
+| 162 | Findings with no safe fix are remembered between nights | built (1fc3f94); 1697 tests; merged from its saved patch after a conflict in two report files (both sides kept, one duplicate import line dropped by hand) |
 | 163 | Each test job has its own ticket name | built (802b468); built |
-| 164 | Partly fixed notes on Jira and GitHub; tests for 152 | built (b4a278d); 1710 tests |
-| 165 | A timed-out Surgeon continues its session; a model that keeps failing is benched | built (7df8b46); 1680 tests; its own tests came with 167 |
+| 164 | Partly fixed notes on Jira and GitHub; tests for 152 | built (75ae8d0); 1710 tests |
+| 165 | A timed-out Surgeon continues its session; a model that keeps failing is benched | built (0d6a3f3); 1680 tests; its own tests came with 167 and 172 |
 | 166 | The Surgeon may run a fast suite, and looks for state shared between test files | built (b19e0e8); 1666 tests |
-| 168 | A failed gate names the rule, file and line | built (f6c4787); 1728 tests |
-| 169 | Known findings leave the Planner's counts too | built (f602192); 1739 tests |
+| 168 | A failed gate names the rule, file and line | built (daffe35); 1728 tests |
+| 169 | Known findings leave the Planner's counts too | built (774a398); 1739 tests |
+| 158 | More tests for the night loop; a failed first watch check no longer ends the night | built (faf9d94); 1746 tests |
+| 167 | Tests for the Surgeon's session memory, part A | built (c3e38df); 1764 tests; two earlier runs were lost to throttled models |
+| 170 | A failed first watch check is tried again | built (a6797d1); 1749 tests |
+| 171 | Two slow patterns in triage, found before the gate did | built (4929c7b); 1754 tests |
+| 173 | The Discord length limit is tested | built (7d8edfd); 1765 tests, 97.46% lines |
 
 ## Standing rules
 

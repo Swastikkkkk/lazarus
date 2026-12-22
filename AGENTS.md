@@ -44,7 +44,7 @@ Lazarus is a night crew of AI agents that revives an abandoned open-source repo 
 | `npm run night` | `node dist/cli.js`, one night |
 | `npm run report` | `node dist/cli-report.js`, morning report from a run log |
 
-Coverage thresholds in `vitest.config.ts`: 80% lines overall, 85% for `src/nurse/**`, 90% lines and branches for `src/agents/planner-agent.ts`. Main currently sits around 96% lines.
+Coverage thresholds in `vitest.config.ts`: 80% lines overall, 85% for `src/nurse/**`, 90% lines and branches for `src/agents/planner-agent.ts`. Main sits at about 97.4% lines with 1,765 tests.
 
 ## Layout
 
