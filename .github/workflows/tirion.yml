@@ -172,6 +172,23 @@ jobs:
                 code=$?
               fi
             fi
+            # Exit 0 is Tirion's word, not proof. Build and test here too; when that fails, hand the
+            # failures back to the same session once, and never commit work that is still red.
+            if [ "$code" = "0" ]; then
+              check() { npm run build > /tmp/check.txt 2>&1 && npm test >> /tmp/check.txt 2>&1; }
+              if ! check; then
+                sess=$(grep -o 'sess_[a-z0-9]*' "/tmp/$NAME.stderr" | tail -n 1)
+                echo "$MODEL said done, but the build or the tests fail; resuming $sess once"
+                { echo "The build or the test suite still fails. Fix it without weakening a test, then finish anything the task still lacks. Output:"; grep -E "error TS|FAIL|AssertionError|Tests " /tmp/check.txt | head -n 40; } > /tmp/resume.md
+                [ -n "$sess" ] && tirion --resume "$sess" --prompt "@/tmp/resume.md" \
+                  --build-provider-profile "$PROFILE" --build-base-model "$MODEL" \
+                  --mode build --access auto --allow-network \
+                  --prompt-permission-mode allow-and-record \
+                  --timeout 1800 --format jsonl \
+                  -o "tirion/logs/$NAME.answer.md" >> "/tmp/$NAME.jsonl" 2>> "/tmp/$NAME.stderr"
+                check || { echo "still red after the resume"; code=1; }
+              fi
+            fi
             finished=$(date -u +%FT%TZ)
             echo "$PROFILE $MODEL exited $code"
             tail -n 5 "/tmp/$NAME.stderr"
