@@ -132,12 +132,11 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
   // A suite triage measured at FAST_SUITE_MAX_SECONDS or less is cheap enough
   // to run whole: the guidance below then tells the Surgeon to do so instead
   // of hiding behind single files. An absent duration stays "unknown".
-  const suiteFast =
-    vitals.tests.durationSeconds !== undefined && vitals.tests.durationSeconds <= FAST_SUITE_MAX_SECONDS;
+  const suiteSeconds = vitals.tests.durationSeconds;
   if (vitals.tests.failed !== 0 || vitals.tests.exitCode !== 0) {
     const failedGroups = vitals.tests.failedGroups ?? [];
     if (failedGroups.some((group) => group.file !== "")) {
-      seeds.push(...testsGroupSeeds(failedGroups, suiteFast));
+      seeds.push(...testsGroupSeeds(failedGroups, suiteSeconds));
     } else {
       seeds.push(testsSeed(vitals.tests));
     }
@@ -641,7 +640,7 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
 
   // coverage — tests for the lines no test runs, last of all concerns: the
   // crew reaches them only when every other job is already planned.
-  seeds.push(...coverageSeeds(vitals.tests.coverageGaps ?? [], suiteFast));
+  seeds.push(...coverageSeeds(vitals.tests.coverageGaps ?? [], suiteSeconds));
 
   const keep = planConcernFilter();
   const selected = keep === undefined ? seeds : seeds.filter((seed) => keep.has(seed.concern));
@@ -673,8 +672,8 @@ interface JobSeed {
   testFile?: string;
   /** For coverage jobs: the untested lines this job should cover. */
   coverageTarget?: { file: string; lines: number[] };
-  /** True when triage measured the test suite fast enough that the Surgeon may run it whole. */
-  fastSuite?: boolean;
+  /** The seconds triage measured the test suite in, when it is fast enough that the Surgeon may run it whole. */
+  fastSuiteSeconds?: number;
 }
 
 /** How many uncovered lines one coverage job carries. */
@@ -685,7 +684,7 @@ const COVERAGE_CHUNK_SIZE = 12;
  * chunks in line order, files with the fewest uncovered lines first (ties by
  * file name). The re-sort keeps the job order independent of the report's.
  */
-function coverageSeeds(gaps: readonly CoverageGap[], suiteFast: boolean): JobSeed[] {
+function coverageSeeds(gaps: readonly CoverageGap[], suiteSeconds: number | undefined): JobSeed[] {
   const seeds: JobSeed[] = [];
   const ordered = [...gaps].sort(
     (a, b) => a.lines.length - b.lines.length || compareStrings(a.file, b.file),
@@ -699,7 +698,7 @@ function coverageSeeds(gaps: readonly CoverageGap[], suiteFast: boolean): JobSee
         doneCondition: coverageDoneCondition(gap.file, chunk),
         promptNote: coveragePromptNote(gap.file, chunk),
         coverageTarget: { file: gap.file, lines: chunk },
-        ...(suiteFast ? { fastSuite: true } : {}),
+        ...fastSuiteFields(suiteSeconds),
       });
     }
   }
@@ -765,7 +764,7 @@ function testsSeed(tests: VitalsTestResult): JobSeed {
  * file, smallest group first and then by file name, and the group with no
  * known file ("") as one last job.
  */
-function testsGroupSeeds(groups: readonly FailedTestGroup[], suiteFast: boolean): JobSeed[] {
+function testsGroupSeeds(groups: readonly FailedTestGroup[], suiteSeconds: number | undefined): JobSeed[] {
   const seeds: JobSeed[] = [];
   const named = groups
     .filter((group) => group.file !== "")
@@ -778,7 +777,7 @@ function testsGroupSeeds(groups: readonly FailedTestGroup[], suiteFast: boolean)
       promptNote: testsSplitNote(group, true),
       targetTests: group.names,
       testFile: group.file,
-      ...(suiteFast ? { fastSuite: true } : {}),
+      ...fastSuiteFields(suiteSeconds),
     });
   }
   const unknown = groups.find((group) => group.file === "");
@@ -844,9 +843,20 @@ const MINIMAL_EDIT_RULE =
  */
 const FAST_SUITE_MAX_SECONDS = 60;
 
-/** The whole-suite guidance of a fast suite, replacing the "do not run the whole suite" line. */
-const FAST_SUITE_RULE =
-  "The whole suite takes about 5 seconds: run it with LAZARUS_PATIENT_TEST_COMMAND to reproduce the failure first, and once more at the end to check that nothing else broke. Send its output to a file and read only the lines with 'not ok'.";
+/** The seed fields of a fast-suite job: its measured duration, or nothing when the suite is not fast. */
+function fastSuiteFields(suiteSeconds: number | undefined): Pick<JobSeed, "fastSuiteSeconds"> {
+  return suiteSeconds !== undefined && suiteSeconds <= FAST_SUITE_MAX_SECONDS
+    ? { fastSuiteSeconds: suiteSeconds }
+    : {};
+}
+
+/**
+ * The whole-suite guidance of a fast suite, replacing the "do not run the whole
+ * suite" line: it names the duration triage measured, not a fixed guess.
+ */
+function fastSuiteRule(durationSeconds: number): string {
+  return `The whole suite takes about ${durationSeconds} seconds: run it with LAZARUS_PATIENT_TEST_COMMAND to reproduce the failure first, and once more at the end to check that nothing else broke. Send its output to a file and read only the lines with 'not ok'`;
+}
 
 /**
  * The prompt note of one split tests job: up to 20 distinct test names, the
@@ -925,8 +935,8 @@ function toJob(seed: JobSeed, index: number): Job {
     lines.push(seed.promptNote);
   }
   lines.push(CONCERN_GUIDANCE[seed.concern]);
-  if (seed.fastSuite === true) {
-    lines.push(FAST_SUITE_RULE);
+  if (seed.fastSuiteSeconds !== undefined) {
+    lines.push(fastSuiteRule(seed.fastSuiteSeconds));
   } else {
     lines.push("Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.");
   }

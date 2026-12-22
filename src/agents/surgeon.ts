@@ -648,6 +648,22 @@ export function buildTirionEnv(env: NodeJS.ProcessEnv = process.env): Record<str
   return result;
 }
 
+/**
+ * Copies only the variables the patient's install command is allowed to see:
+ * PATH and HOME. The install scripts are the patient's own, so they never see
+ * the model API keys Tirion gets.
+ */
+export function buildInstallEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (env.PATH !== undefined) {
+    result.PATH = env.PATH;
+  }
+  if (env.HOME !== undefined) {
+    result.HOME = env.HOME;
+  }
+  return result;
+}
+
 /** Builds the Tirion argv as separate words, including the answer artifact from the workflow. */
 export function buildTirionArgs(
   job: Pick<Job, "tirionPrompt">,
@@ -1931,7 +1947,7 @@ async function prepareWorktreeInstall(options: ExecuteTirionStepOptions): Promis
   const started = performance.now();
   const outcome = await options.commandRunner(install.file, install.args, {
     cwd: options.worktreePath,
-    env: buildTirionEnv(options.env),
+    env: buildInstallEnv(options.env),
     inheritEnv: false,
     shell: false,
     timeoutMs: options.timeoutMs,
