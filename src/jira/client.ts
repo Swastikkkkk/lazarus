@@ -12,6 +12,8 @@
  * (defaulting to the global fetch) so tests can run without any network.
  */
 
+import { trimTrailing } from "../text.js";
+
 /** One Jira issue as the night crew sees it. */
 export interface JiraIssueSummary {
   /** The issue key, e.g. "LAZ-7". */
@@ -113,7 +115,7 @@ export function createJiraClient(
   options: JiraClientOptions = {},
 ): JiraClient | null {
   const env = options.env ?? process.env;
-  const baseUrl = env.JIRA_BASE_URL?.trim().replace(/\/+$/, "") ?? "";
+  const baseUrl = trimTrailing(env.JIRA_BASE_URL?.trim() ?? "", "/");
   const email = env.JIRA_EMAIL?.trim() ?? "";
   const token = env.JIRA_API_TOKEN?.trim() ?? "";
   if (!baseUrl || !email || !token) return null;

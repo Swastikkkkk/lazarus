@@ -837,10 +837,7 @@ export async function checkDoneCondition(
     // Parse package names: split on commas and on the word "and" (with or
     // without a comma before it), trim, drop empties. npm package names never
     // contain whitespace, so a standalone "and" is always a separator.
-    const packageNames = auditCriticalHigh[1]
-      .split(/,|\s+and\b|\band\s+/)
-      .map((s) => s.trim())
-      .filter((s) => s !== "");
+    const packageNames = splitPackageNames(auditCriticalHigh[1]);
     const failingPackages: string[] = [];
     for (const name of packageNames) {
       const detail = result.details?.[name];
@@ -1048,6 +1045,59 @@ function passedCondition(): DoneConditionResult {
 
 function failed(reason: string): DoneConditionResult {
   return { passed: false, reasons: [reason] };
+}
+
+/** True when ch is a word character, the class \b uses for boundaries. */
+function isWordChar(ch: string | undefined): boolean {
+  return ch !== undefined && /\w/.test(ch);
+}
+
+/**
+ * Splits the package list of an "npm audit reports no critical or high
+ * advisory for ..." condition into the names it carries: commas and the word
+ * "and" separate names, each name is trimmed and empty parts are dropped.
+ * Plain string code: the regex it replaces (`,|\s+and\b|\band\s+`) was
+ * flagged by SonarQube S8786 for super-linear backtracking, and this scan
+ * gives the same names for the same text. A name is never cut in two: "and"
+ * separates only on word boundaries, so names such as "android-x" or
+ * "command-line-args" stay whole.
+ */
+export function splitPackageNames(text: string): string[] {
+  const names: string[] = [];
+  let start = 0;
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === ",") {
+      names.push(text.slice(start, i));
+      i += 1;
+      start = i;
+    } else if (/\s/.test(ch)) {
+      let end = i;
+      while (end < text.length && /\s/.test(text[end])) {
+        end += 1;
+      }
+      if (text.startsWith("and", end) && !isWordChar(text[end + 3])) {
+        names.push(text.slice(start, i));
+        i = end + 3;
+        start = i;
+      } else {
+        i = end;
+      }
+    } else if (
+      text.startsWith("and", i) &&
+      (i === 0 || !isWordChar(text[i - 1])) &&
+      /\s/.test(text[i + 3] ?? "")
+    ) {
+      names.push(text.slice(start, i));
+      i += 3;
+      start = i;
+    } else {
+      i += 1;
+    }
+  }
+  names.push(text.slice(start));
+  return names.map((name) => name.trim()).filter((name) => name !== "");
 }
 
 function sonarMetricKey(label: string): "bugs" | "vulnerabilities" | "codeSmells" | "securityHotspots" | null {

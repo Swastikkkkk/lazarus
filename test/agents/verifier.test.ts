@@ -6,6 +6,7 @@ import {
   VERIFIER_AGENT,
   checkDoneCondition,
   parseLcovCoverage,
+  splitPackageNames,
   verifyJob,
   type CommandOutcome,
   type CommandRunner,
@@ -1157,6 +1158,42 @@ describe("checkDoneCondition additional branches", () => {
   });
 });
 
+// -- splitPackageNames ---------------------------------------------------------
+
+describe("splitPackageNames", () => {
+  it("splits a comma list", () => {
+    expect(splitPackageNames("a, b")).toEqual(["a", "b"]);
+  });
+
+  it("splits on the word 'and' with or without a comma before it", () => {
+    expect(splitPackageNames("a and b")).toEqual(["a", "b"]);
+    expect(splitPackageNames("a, b and c")).toEqual(["a", "b", "c"]);
+    expect(splitPackageNames("a, b, and c")).toEqual(["a", "b", "c"]);
+    expect(splitPackageNames("a and b and c")).toEqual(["a", "b", "c"]);
+  });
+
+  it("returns a single name unchanged", () => {
+    expect(splitPackageNames("a")).toEqual(["a"]);
+    expect(splitPackageNames("solo-pkg")).toEqual(["solo-pkg"]);
+  });
+
+  it("keeps hyphenated package names whole", () => {
+    expect(splitPackageNames("android-x, command-line-args")).toEqual(["android-x", "command-line-args"]);
+  });
+
+  it("drops empty parts and trims whitespace around the names", () => {
+    expect(splitPackageNames("a,,b")).toEqual(["a", "b"]);
+    expect(splitPackageNames("  a  ,  b  ")).toEqual(["a", "b"]);
+  });
+
+  it("treats 'and' as a separator only on word boundaries", () => {
+    expect(splitPackageNames("and b")).toEqual(["b"]);
+    expect(splitPackageNames("x,and y")).toEqual(["x", "y"]);
+    expect(splitPackageNames("a andy b")).toEqual(["a andy b"]);
+    expect(splitPackageNames("xand y")).toEqual(["xand y"]);
+  });
+});
+
 // -- checkDoneCondition npm audit critical or high chain ----------------------
 
 describe("checkDoneCondition npm audit critical or high chain", () => {
@@ -1268,6 +1305,32 @@ describe("checkDoneCondition npm audit critical or high chain", () => {
     expect(result.passed).toBe(false);
     expect(result.reasons[0]).toBe(
       "npm audit still reports a critical or high advisory for babel-traverse, babel-template, istanbul-lib-instrument",
+    );
+  });
+
+  it("parses 'a, b, and c' as three names", async () => {
+    const runner = fakeRunner({
+      "npm audit --json": { exitCode: 0, stdout: auditWithSeverities({ a: "critical", b: "high", c: "critical" }), stderr: "" },
+    });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(chainJob("a, b, and c"), context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe("npm audit still reports a critical or high advisory for a, b, c");
+  });
+
+  it("keeps hyphenated package names whole", async () => {
+    const runner = fakeRunner({
+      "npm audit --json": {
+        exitCode: 0,
+        stdout: auditWithSeverities({ "android-x": "critical", "command-line-args": "high" }),
+        stderr: "",
+      },
+    });
+    const context: DoneConditionContext = { ...baseContext, runner };
+    const result = await checkDoneCondition(chainJob("android-x, command-line-args"), context);
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toBe(
+      "npm audit still reports a critical or high advisory for android-x, command-line-args",
     );
   });
 
