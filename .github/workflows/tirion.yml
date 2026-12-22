@@ -237,6 +237,8 @@ jobs:
             commit -q -m "tirion: $NAME" || { echo "nothing to commit"; exit 0; }
           # Commit back to the branch this run was started on (main unless dispatched on another branch).
           REF="${{ github.ref_name }}"
+          # A patch of this run's work, kept as an artifact, so a conflict can never lose it.
+          git format-patch -1 --stdout HEAD > "/tmp/tirion-$NAME.patch"
           if git pull -q --rebase origin "$REF"; then
             git push -q origin "HEAD:$REF"
             gh workflow run ci.yml --ref "$REF" || echo "::warning::could not start CI"
@@ -248,3 +250,11 @@ jobs:
             echo "::error::rebase onto $REF failed; Tirion's work is on branch $branch"
             exit 1
           fi
+
+      - name: Keep the work as a patch when the commit did not land
+        if: failure() && steps.pick.outputs.name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tirion-${{ steps.pick.outputs.name }}
+          path: /tmp/tirion-*.patch
+          if-no-files-found: ignore
