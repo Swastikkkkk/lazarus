@@ -74,6 +74,8 @@ export interface GateOptions {
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
   runner?: ScannerCommandRunner;
+  /** Git runner for the ERROR-gate changed-files read; defaults to runGitCommand. */
+  gitRunner?: GitRunner;
   fetchImpl?: typeof fetch;
   logger?: JsonlLogger;
   checkpoints?: CheckpointStore;
@@ -237,6 +239,194 @@ async function checkSonarIssues(options: SonarIssuesCheckOptions): Promise<Sonar
   }
 
   return { passed: reasons.length === 0, reasons };
+}
+
+/** SonarQube issue severities, worst first. Unknown severities rank last. */
+const ISSUE_SEVERITY_RANK: Record<string, number> = {
+  BLOCKER: 0,
+  CRITICAL: 1,
+  MAJOR: 2,
+  MINOR: 3,
+  INFO: 4,
+};
+
+/** How many new-issue lines an ERROR gate lists; the rest are counted, not lost. */
+const NEW_ISSUE_LINE_CAP = 10;
+
+/** The longest issue message the gate repeats in a reason; a longer one is cut. */
+const ISSUE_MESSAGE_MAX_CHARS = 200;
+
+interface RawSonarIssue {
+  rule?: string;
+  severity?: string;
+  component?: string;
+  line?: number;
+  message?: string;
+}
+
+/**
+ * Turns one failing quality-gate condition into a reason line: the metric,
+ * its actual value and the threshold it missed ("SonarQube gate:
+ * new_reliability_rating is 4, must be at most 1"). A condition without the
+ * data falls back to its own error text, then to the generic gate-failed line.
+ */
+function conditionReason(condition: GateCondition): string {
+  const { metricKey, comparator, actualValue, errorThreshold, error } = condition;
+  if (
+    metricKey !== undefined &&
+    actualValue !== undefined &&
+    errorThreshold !== undefined &&
+    (comparator === "GT" || comparator === "LT")
+  ) {
+    const bound = comparator === "GT" ? "at most" : "at least";
+    return `SonarQube gate: ${metricKey} is ${actualValue}, must be ${bound} ${errorThreshold}`;
+  }
+  if (error !== undefined && error !== "") {
+    return error;
+  }
+  return "SonarQube quality gate failed";
+}
+
+/** The file an issue belongs to, with the project key prefix stripped. */
+function issueFile(component: string | undefined, projectKey: string): string {
+  if (component === undefined || component === "") {
+    return "";
+  }
+  const prefix = `${projectKey}:`;
+  return component.startsWith(prefix) ? component.slice(prefix.length) : component;
+}
+
+function severityRank(severity: string | undefined): number {
+  const ranks: Record<string, number | undefined> = ISSUE_SEVERITY_RANK;
+  const rank = severity === undefined ? undefined : ranks[severity];
+  return rank ?? 5;
+}
+
+/**
+ * The files the job changed, read from the job worktree: the merge base with
+ * the target branch, then the diff to HEAD. Any git failure means an empty
+ * set; the issue order only loses its changed-files preference.
+ */
+async function readJobChangedFiles(options: {
+  worktreePath: string;
+  targetBranch: string;
+  gitRunner: GitRunner;
+}): Promise<Set<string>> {
+  try {
+    const base = await options.gitRunner(["merge-base", "HEAD", options.targetBranch], options.worktreePath);
+    if (base.exitCode !== 0 || base.stdout.trim() === "") {
+      return new Set();
+    }
+    const diff = await options.gitRunner(["diff", "--name-only", base.stdout.trim(), "HEAD"], options.worktreePath);
+    if (diff.exitCode !== 0) {
+      return new Set();
+    }
+    return new Set(diff.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== ""));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Reads the new issues behind an ERROR gate and formats them worst severity
+ * first, the job's changed files before others, at most ten lines plus an
+ * "and N more" count. A failed or empty search adds nothing; it never throws.
+ */
+async function readNewIssueLines(options: {
+  token: string;
+  projectKey: string;
+  fetchImpl: typeof fetch;
+  baseUrl?: string;
+  gateMode: GateMode;
+  branch: string;
+  worktreePath: string;
+  targetBranch: string;
+  gitRunner: GitRunner;
+}): Promise<string[]> {
+  const { token, projectKey, fetchImpl, gateMode, branch, worktreePath, targetBranch, gitRunner } = options;
+  const baseUrlResolved = (options.baseUrl ?? "https://sonarcloud.io").replace(/\/$/, "");
+  const url = new URL(`${baseUrlResolved}/api/issues/search`);
+  url.searchParams.set("componentKeys", projectKey);
+  url.searchParams.set("resolved", "false");
+  url.searchParams.set("inNewCodePeriod", "true");
+  url.searchParams.set("ps", "50");
+  // In branch mode, include the branch parameter; in main mode there is none.
+  if (gateMode === "branch") {
+    url.searchParams.set("branch", branch);
+  }
+
+  let payload: { issues?: unknown; total?: unknown };
+  try {
+    const response = await fetchImpl(url, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      return [];
+    }
+    payload = (await response.json()) as { issues?: unknown; total?: unknown };
+  } catch {
+    return [];
+  }
+
+  const issues = Array.isArray(payload.issues) ? (payload.issues as RawSonarIssue[]) : [];
+  if (issues.length === 0) {
+    return [];
+  }
+
+  const changedFiles = await readJobChangedFiles({ worktreePath, targetBranch, gitRunner });
+  const entries = issues
+    .filter((issue) => typeof issue.rule === "string" && issue.rule !== "")
+    .map((issue) => {
+      const file = issueFile(issue.component, projectKey);
+      return {
+        issue,
+        file,
+        rank: severityRank(issue.severity),
+        changed: changedFiles.has(file) ? 1 : 0,
+      };
+    })
+    .sort((a, b) => a.rank - b.rank || b.changed - a.changed);
+
+  const lines = entries.slice(0, NEW_ISSUE_LINE_CAP).map((entry) => {
+    const { issue, file } = entry;
+    const message = redact(
+      (typeof issue.message === "string" ? issue.message : "").slice(0, ISSUE_MESSAGE_MAX_CHARS),
+      token,
+    );
+    const where = file === "" ? "" : ` in ${file}`;
+    const atLine = typeof issue.line === "number" ? ` line ${issue.line}` : "";
+    return `${issue.rule}${where}${atLine}: ${message}`;
+  });
+  const total = typeof payload.total === "number" ? payload.total : issues.length;
+  if (total > lines.length) {
+    lines.push(`and ${total - lines.length} more`);
+  }
+  return lines;
+}
+
+/**
+ * The reasons of an ERROR gate: one line per failing condition, then the new
+ * issues. With no failing conditions the poll's own text stays.
+ */
+async function buildErrorGateReasons(input: {
+  pollResult: QualityGatePollResult;
+  token: string;
+  projectKey: string;
+  fetchImpl: typeof fetch;
+  baseUrl?: string;
+  gateMode: GateMode;
+  branch: string;
+  worktreePath: string;
+  targetBranch: string;
+  gitRunner: GitRunner;
+}): Promise<string[]> {
+  const issueLines = await readNewIssueLines(input);
+  const conditionLines = input.pollResult.failingConditions.map(conditionReason);
+  if (conditionLines.length === 0) {
+    return input.pollResult.reasons;
+  }
+  return [...conditionLines, ...issueLines];
 }
 
 /**
@@ -428,6 +618,25 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     pollResult = poll.value;
   }
 
+  // An ERROR gate says why before its result is logged and before a restore
+  // scan replaces the analysis: the failing conditions plus the new issues, so
+  // a retry knows what to fix.
+  const reasons =
+    pollResult.status === "ERROR"
+      ? await buildErrorGateReasons({
+          pollResult,
+          token: token!,
+          projectKey: projectKey!,
+          fetchImpl: options.fetchImpl ?? globalThis.fetch,
+          baseUrl: options.baseUrl,
+          gateMode,
+          branch,
+          worktreePath,
+          targetBranch: env.TARGET_BRANCH?.trim() || "main",
+          gitRunner: options.gitRunner ?? runGitCommand,
+        })
+      : pollResult.reasons;
+
   const gateResult = await finishGate({
     options,
     jobId: job.id,
@@ -437,7 +646,7 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     conditions: pollResult.conditions,
     failingConditions: pollResult.failingConditions,
     analysisUrl: pollResult.analysisUrl ?? analysisUrl,
-    reasons: pollResult.reasons,
+    reasons,
     previousFailure,
     traceId: poll.traceId,
     ceTaskId,

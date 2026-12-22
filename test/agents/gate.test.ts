@@ -2224,6 +2224,621 @@ describe("runGate sonarIssues check", () => {
   });
 });
 
+// -- runGate ERROR gate reasons (the gate says why) ---------------------------
+
+describe("runGate ERROR gate reasons", () => {
+	const RELIABILITY_ERROR_CONDITIONS = [
+		{
+			status: "ERROR",
+			metricKey: "new_reliability_rating",
+			metricName: "Reliability on New Code",
+			comparator: "GT",
+			actualValue: "4",
+			errorThreshold: "1",
+		},
+	];
+
+	function newIssuesResponse(issues: unknown[], total?: number): Response {
+		return new Response(JSON.stringify(total === undefined ? { issues } : { issues, total }), {
+			status: 200,
+			headers: { "content-type": "application/json" },
+		});
+	}
+
+	interface ChangedFilesGitOptions {
+		mergeBaseExitCode?: number;
+		mergeBaseStdout?: string;
+		diffExitCode?: number;
+		diffStdout?: string;
+		throws?: boolean;
+	}
+
+	function fakeChangedFilesGit(options: ChangedFilesGitOptions = {}) {
+		const calls: Array<{ args: string[]; cwd: string }> = [];
+		const runner: GitRunner = async (args, cwd) => {
+			calls.push({ args: [...args], cwd });
+			if (options.throws) {
+				throw new Error("git failed to start");
+			}
+			if (args[0] === "merge-base") {
+				return { exitCode: options.mergeBaseExitCode ?? 0, stdout: options.mergeBaseStdout ?? "base123\n", stderr: "" };
+			}
+			return { exitCode: options.diffExitCode ?? 0, stdout: options.diffStdout ?? "", stderr: "" };
+		};
+		return { runner, calls };
+	}
+
+	it("names the failing condition and lists the new issues on an ERROR gate", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit();
+		const { fetchImpl, calls } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() =>
+				newIssuesResponse([
+					{
+						rule: "javascript:S1234",
+						severity: "MAJOR",
+						component: "test-org_request:lib/pool.js",
+						line: 12,
+						message: "Extract this function",
+					},
+				]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+			baseUrl: "https://sonar.example.com",
+		});
+
+		expect(result.passed).toBe(false);
+		expect(result.status).toBe("ERROR");
+		expect(result.reasons).toEqual([
+			"SonarQube gate: new_reliability_rating is 4, must be at most 1",
+			"javascript:S1234 in lib/pool.js line 12: Extract this function",
+		]);
+
+		const issueCall = calls.find((call) => call.url.includes("/api/issues/search"));
+		const issueUrl = new URL(issueCall!.url);
+		expect(issueUrl.origin).toBe("https://sonar.example.com");
+		expect(issueUrl.searchParams.get("componentKeys")).toBe("test-org_request");
+		expect(issueUrl.searchParams.get("resolved")).toBe("false");
+		expect(issueUrl.searchParams.get("inNewCodePeriod")).toBe("true");
+		expect(issueUrl.searchParams.get("ps")).toBe("50");
+		expect(issueUrl.searchParams.get("branch")).toBe("lazarus/job-J01");
+		expect(issueCall!.init?.method).toBe("GET");
+		expect(new Headers(issueCall!.init?.headers).get("Authorization")).toBe("Bearer test-token");
+
+		// The changed files are read from the job worktree against the target branch.
+		expect(git.calls).toEqual([
+			{ args: ["merge-base", "HEAD", "main"], cwd: worktreePath() },
+			{ args: ["diff", "--name-only", "base123", "HEAD"], cwd: worktreePath() },
+		]);
+	});
+
+	it("orders issues worst severity first and the job's changed files before others", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit({ diffStdout: "lib/pool.js\nsrc/app.js\n" });
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() =>
+				newIssuesResponse([
+					{ rule: "ts:A", severity: "MAJOR", component: "test-org_request:src/other.js", line: 1, message: "m1" },
+					{ rule: "ts:B", severity: "BLOCKER", component: "test-org_request:lib/pool.js", line: 2, message: "m2" },
+					{ rule: "ts:C", severity: "MAJOR", component: "test-org_request:lib/pool.js", line: 3, message: "m3" },
+					{ rule: "ts:D", severity: "MINOR", component: "test-org_request:src/other.js", line: 4, message: "m4" },
+				]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+		});
+
+		expect(result.reasons).toEqual([
+			"SonarQube gate: new_reliability_rating is 4, must be at most 1",
+			"ts:B in lib/pool.js line 2: m2",
+			"ts:C in lib/pool.js line 3: m3",
+			"ts:A in src/other.js line 1: m1",
+			"ts:D in src/other.js line 4: m4",
+		]);
+	});
+
+	it("reads the changed files against the configured target branch", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit();
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() => newIssuesResponse([{ rule: "ts:A", severity: "MINOR", component: "test-org_request:lib/pool.js", line: 1, message: "m" }]),
+		);
+
+		await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV, TARGET_BRANCH: "master" },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+		});
+
+		expect(git.calls[0]!.args).toEqual(["merge-base", "HEAD", "master"]);
+	});
+
+	it("counts the issues it does not list", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit();
+		const issues = Array.from({ length: 12 }, (_, index) => ({
+			rule: `ts:R${index}`,
+			severity: "MINOR",
+			component: "test-org_request:lib/pool.js",
+			line: index + 1,
+			message: `m${index}`,
+		}));
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() => newIssuesResponse(issues, 17),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+		});
+
+		expect(result.reasons).toHaveLength(12);
+		expect(result.reasons[10]).toBe("ts:R9 in lib/pool.js line 10: m9");
+		expect(result.reasons[11]).toBe("and 7 more");
+	});
+
+	it("lists no 'more' line when the ten listed issues are all of them", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit();
+		const issues = Array.from({ length: 10 }, (_, index) => ({
+			rule: `ts:R${index}`,
+			severity: "MINOR",
+			component: "test-org_request:lib/pool.js",
+			line: index + 1,
+			message: `m${index}`,
+		}));
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() => newIssuesResponse(issues, 10),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+		});
+
+		expect(result.reasons).toHaveLength(11);
+		expect(result.reasons[10]).toBe("ts:R9 in lib/pool.js line 10: m9");
+		expect(result.reasons.some((reason) => reason.includes(" more"))).toBe(false);
+	});
+
+	it("cuts an issue message to 200 characters", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit();
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() =>
+				newIssuesResponse([
+					{
+						rule: "javascript:S1234",
+						severity: "MAJOR",
+						component: "test-org_request:lib/pool.js",
+						line: 12,
+						message: "x".repeat(250),
+					},
+				]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+		});
+
+		expect(result.reasons[1]).toBe(`javascript:S1234 in lib/pool.js line 12: ${"x".repeat(200)}`);
+	});
+
+	it("keeps the condition lines when the issues search answers with an HTTP error", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() => new Response("upstream boom", { status: 500 }),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+		});
+
+		expect(result.reasons).toEqual(["SonarQube gate: new_reliability_rating is 4, must be at most 1"]);
+	});
+
+	it("keeps the condition lines when the issues search call throws", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() => {
+				throw new Error("network down");
+			},
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+		});
+
+		expect(result.reasons).toEqual(["SonarQube gate: new_reliability_rating is 4, must be at most 1"]);
+	});
+
+	it("keeps the condition lines when the issues search returns no issues", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() => newIssuesResponse([]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+		});
+
+		expect(result.reasons).toEqual(["SonarQube gate: new_reliability_rating is 4, must be at most 1"]);
+	});
+
+	it("keeps today's text when an ERROR gate has no failing conditions, even with issues", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", []),
+			() =>
+				newIssuesResponse([
+					{ rule: "ts:A", severity: "MAJOR", component: "test-org_request:lib/pool.js", line: 1, message: "m" },
+				]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+		});
+
+		expect(result.reasons).toEqual(["SonarQube quality gate failed"]);
+	});
+
+	it("writes 'must be at least' for the LT comparator", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const { fetchImpl } = fakeFetch(
+			() =>
+				gateResponse("ERROR", [
+					{
+						status: "ERROR",
+						metricKey: "new_security_hotspots_reviewed",
+						comparator: "LT",
+						actualValue: "50.0",
+						errorThreshold: "80",
+					},
+				]),
+			() => newIssuesResponse([]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+		});
+
+		expect(result.reasons).toEqual([
+			"SonarQube gate: new_security_hotspots_reviewed is 50.0, must be at least 80",
+		]);
+	});
+
+	it("falls back to the condition's own error text, before the issue lines", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit();
+		const { fetchImpl } = fakeFetch(
+			() =>
+				gateResponse("ERROR", [
+					{ status: "ERROR", metricKey: "new_bugs", error: "New bugs > 0" },
+				]),
+			() =>
+				newIssuesResponse([
+					{ rule: "ts:A", severity: "MINOR", component: "test-org_request:lib/pool.js", line: 1, message: "m" },
+				]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+		});
+
+		expect(result.reasons).toEqual([
+			"New bugs > 0",
+			"ts:A in lib/pool.js line 1: m",
+		]);
+	});
+
+	it("uses the generic gate-failed line for a failing condition without data", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit();
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", [{ status: "ERROR", metricKey: "new_bugs" }]),
+			() =>
+				newIssuesResponse([
+					{ rule: "ts:A", severity: "MINOR", component: "test-org_request:lib/pool.js", line: 1, message: "m" },
+				]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+		});
+
+		expect(result.reasons).toEqual([
+			"SonarQube quality gate failed",
+			"ts:A in lib/pool.js line 1: m",
+		]);
+	});
+
+	it("sorts unknown severities last", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit();
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() =>
+				newIssuesResponse([
+					{ rule: "ts:B", severity: "WEIRD", component: "test-org_request:b.js", line: 2, message: "mb" },
+					{ rule: "ts:C", component: "test-org_request:c.js", line: 3, message: "mc" },
+					{ rule: "ts:A", severity: "INFO", component: "test-org_request:a.js", line: 1, message: "ma" },
+				]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+		});
+
+		expect(result.reasons.slice(1)).toEqual([
+			"ts:A in a.js line 1: ma",
+			"ts:B in b.js line 2: mb",
+			"ts:C in c.js line 3: mc",
+		]);
+	});
+
+	it("formats an issue without component, line, message or rule", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit();
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() =>
+				newIssuesResponse([
+					{ rule: "ts:NoMeta", severity: "INFO" },
+					{ rule: "ts:EmptyComponent", severity: "INFO", component: "", line: 5, message: "me" },
+					{ rule: "ts:BareComponent", severity: "INFO", component: "lib/standalone.js", line: 6, message: "mb" },
+					{ severity: "MINOR", component: "test-org_request:lib/pool.js", line: 7, message: "no rule here" },
+				]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+		});
+
+		// The issue without a rule is skipped; the others keep what they have.
+		// The skipped issue still counts in "and N more" (4 issues, 3 listed).
+		expect(result.reasons.slice(1)).toEqual([
+			"ts:NoMeta: ",
+			"ts:EmptyComponent line 5: me",
+			"ts:BareComponent in lib/standalone.js line 6: mb",
+			"and 1 more",
+		]);
+	});
+
+	it("never puts the token in an ERROR gate reason", async () => {
+		await writeWorktree();
+		const scanner = fakeScanner();
+		const git = fakeChangedFilesGit();
+		const { fetchImpl } = fakeFetch(
+			() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+			() =>
+				newIssuesResponse([
+					{
+						rule: "ts:A",
+						severity: "MINOR",
+						component: "test-org_request:lib/pool.js",
+						line: 1,
+						message: "leaked test-token in the message",
+					},
+				]),
+		);
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV },
+			runner: scanner.runner,
+			fetchImpl,
+			gitRunner: git.runner,
+		});
+
+		expect(result.reasons[1]).toBe("ts:A in lib/pool.js line 1: leaked *** in the message");
+		for (const reason of result.reasons) {
+			expect(reason).not.toContain("test-token");
+		}
+	});
+
+	it("keeps the issue order when the changed-files read fails", async () => {
+		const issues = [
+			{ rule: "ts:A", severity: "MAJOR", component: "test-org_request:src/other.js", line: 1, message: "m1" },
+			{ rule: "ts:B", severity: "MAJOR", component: "test-org_request:lib/pool.js", line: 2, message: "m2" },
+		];
+		const gitOptions: ChangedFilesGitOptions[] = [
+			{ mergeBaseExitCode: 1 },
+			{ mergeBaseExitCode: 0, mergeBaseStdout: "" },
+			{ diffExitCode: 128 },
+			{ throws: true },
+		];
+		for (const gitOptionsItem of gitOptions) {
+			await writeWorktree();
+			const scanner = fakeScanner();
+			const git = fakeChangedFilesGit(gitOptionsItem);
+			const { fetchImpl } = fakeFetch(
+				() => gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS),
+				() => newIssuesResponse(issues),
+			);
+
+			const result = await runGate({
+				job: SAMPLE_JOB,
+				workspaceDir: workspaceDir(),
+				env: { ...NIGHT_ENV },
+				runner: scanner.runner,
+				fetchImpl,
+				gitRunner: git.runner,
+			});
+
+			// The issues still lead the order the search returned them in.
+			expect(result.reasons).toEqual([
+				"SonarQube gate: new_reliability_rating is 4, must be at most 1",
+				"ts:A in src/other.js line 1: m1",
+				"ts:B in lib/pool.js line 2: m2",
+			]);
+		}
+	});
+
+	it("sends no branch parameter in main mode and reads the issues before the restore scan", async () => {
+		await writeWorktree();
+		const git = fakeChangedFilesGit();
+		const sequence: string[] = [];
+		const issueUrls: URL[] = [];
+		const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+			const url =
+				typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+			const pathname = new URL(url).pathname;
+			sequence.push(`fetch:${pathname}`);
+			if (pathname === "/api/issues/search") {
+				issueUrls.push(new URL(url));
+				return newIssuesResponse([
+					{
+						rule: "javascript:S1234",
+						severity: "MAJOR",
+						component: "test-org_request:lib/pool.js",
+						line: 12,
+						message: "Extract this function",
+					},
+				]);
+			}
+			return gateResponse("ERROR", RELIABILITY_ERROR_CONDITIONS);
+		});
+		let scannerCalls = 0;
+		const runner: ScannerCommandRunner = async () => {
+			scannerCalls += 1;
+			sequence.push("scanner");
+			// The restore scan's scanner fails, so the restore stops there.
+			return scannerCalls === 1
+				? { exitCode: 0, stdout: "", stderr: "" }
+				: { exitCode: 1, stdout: "", stderr: "restore scanner failed" };
+		};
+		const logger = openLogger();
+
+		const result = await runGate({
+			job: SAMPLE_JOB,
+			workspaceDir: workspaceDir(),
+			env: { ...NIGHT_ENV, LAZARUS_SONAR_GATE_MODE: "main" },
+			runner,
+			fetchImpl,
+			gitRunner: git.runner,
+			logger,
+			checkpoints: await openCheckpoints(),
+		});
+
+		expect(result.mode).toBe("main");
+		expect(result.status).toBe("ERROR");
+		expect(result.reasons).toEqual([
+			"SonarQube gate: new_reliability_rating is 4, must be at most 1",
+			"javascript:S1234 in lib/pool.js line 12: Extract this function",
+		]);
+		expect(issueUrls).toHaveLength(1);
+		expect(issueUrls[0]!.searchParams.has("branch")).toBe(false);
+		// The issues are read after the gate poll, before the result is
+		// logged and before the restore scan (the second scanner call)
+		// replaces the analysis.
+		expect(sequence).toEqual([
+			"scanner",
+			"fetch:/api/qualitygates/project_status",
+			"fetch:/api/issues/search",
+			"scanner",
+		]);
+
+		await logger.flush();
+		const events = await readEvents(logger);
+		const gateResultEvent = events.find((event) => event.event === "gate.result");
+		expect((gateResultEvent!.detail as { reasons: string[] }).reasons).toEqual(result.reasons);
+	});
+});
+
 // -- buildSonarScannerArgs projectVersion -------------------------------------
 
 describe("buildSonarScannerArgs projectVersion", () => {
