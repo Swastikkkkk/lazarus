@@ -13,6 +13,7 @@ coverage/
 patients/
 worktrees/
 runs/state/
+runs/**/*.key
 *.sqlite
 *.sqlite-journal
 

@@ -154,6 +154,11 @@ jobs:
           echo "::add-mask::$k"
           echo "OMEGA_STORE_KEY=$k" >> "$GITHUB_ENV"
           echo "state key ready for $LAZARUS_RUN_ID"
+          # The lessons outlive one night, so their key is the same every night. It is never committed (.gitignore).
+          mkdir -p "$LAZARUS_STATE_DIR"
+          m=$(printf '%s' "lazarus-omega-memory" | openssl dgst -sha256 -hmac "$t" -binary | base64)
+          echo "::add-mask::$m"
+          (umask 077; printf '%s\n' "$m" > "$LAZARUS_STATE_DIR/lessons.json.key")
 
       - name: Restore the previous leg
         if: inputs.prev_run != ''
@@ -416,6 +421,10 @@ jobs:
           echo "clean=true" >> "$GITHUB_OUTPUT"
 
       # A copy of the log, the checkpoint and the report, even if the commit fails.
+      - name: Keep store keys out of the artifacts
+        if: always()
+        run: find runs -name '*.key' -not -path 'runs/state/*' -delete
+
       - name: Upload the night's files
         if: always() && steps.scan.outputs.clean == 'true'
         uses: actions/upload-artifact@v4
