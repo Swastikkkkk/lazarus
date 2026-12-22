@@ -1,0 +1,10 @@
+Every night the crew spends two jobs and two Jira tickets on the same two SonarQube findings (MD5 for HTTP Digest, SHA-1 for the OAuth body hash) and correctly finds "no safe fix" again. Remember that. Add src/memory/no-safe-fix.ts with its test, wire it into src/night.ts, show it in src/nurse, with tests. Start writing code right away.
+
+1. no-safe-fix.ts keeps a JSON file, no-safe-fix.json, in LAZARUS_STATE_DIR (default runs/state, like the lessons). An entry is { file, rule, lineHash, reason, nightId }. lineHash is the SHA-256 of the trimmed source line the finding points at, so an entry holds only while that code is unchanged. Functions: rememberNoSafeFix(job, reason, options) for a job with sonarIssues, and splitKnownNoSafeFix(issues, options), which returns { open, known }. The same file, rule and lineHash is stored once. A missing or broken file means nothing is known. A finding without a line, or whose source line cannot be read, is never treated as known. Write to a temporary file, then rename.
+2. night.ts: when a job ends as no_safe_fix, remember its findings. Before each plan (the first plan and every fix round) take the known findings out of vitals.sonar.issues for the planner only; the vitals in the log and the report stay complete. Log one planner.known_no_safe_fix event per plan that has any: { findings: [{ file, rule, reason, nightId }] }.
+3. The morning report (Markdown and HTML) gets a short section "Known, no safe fix" that lists file, rule, reason and the night that found it. The chat card gets at most one line, like "2 known findings with no safe fix, unchanged". No section and no line when there are none.
+4. Nothing is hidden from SonarQube: no suppression, no issue status change.
+
+Tests: remember and recognise, a changed source line makes it open again, a broken file, no duplicate entries, both planning paths, and the report with and without the section.
+
+Run the changed tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests. New code needs tests for every branch, so coverage does not drop below 97.4% lines and 88.4% branches.

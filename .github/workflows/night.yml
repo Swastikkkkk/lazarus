@@ -100,6 +100,8 @@ jobs:
       TIRION_PROVIDER_PROFILE: nvidia
       TIRION_BASE_MODEL: nvidia/nemotron-3-ultra-550b-a55b
       LAZARUS_WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # What the crew learned, committed with the logs, so the next night's runner still knows it.
+      LAZARUS_STATE_DIR: runs/memory
       # One id per night: a rerun or a later leg (night_id) resumes the same night, a new run starts a new one.
       LAZARUS_RUN_ID: night-${{ inputs.night_id || github.run_id }}
       # The Omega Planner tries this model once when its first model stalls or fails.
