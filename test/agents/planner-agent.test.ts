@@ -639,8 +639,10 @@ describe("planJobsWithMode logging", () => {
       logger,
       plannerRunner: fakeRunner("not json"),
     });
+    // The reply is not valid JSON and no fallback model is set, so the first
+    // model is asked once more: one planner.lessons event per agent call.
     const events = (await eventsOf(logger)).filter((event) => event.event === "planner.lessons");
-    expect(events).toHaveLength(1);
+    expect(events).toHaveLength(2);
     expect(events[0]?.detail?.count).toBe(2);
     expect(events[0]?.detail?.demoted).toEqual(["J01", "J02"]);
   });
@@ -853,5 +855,180 @@ describe("planJobsWithMode fallback model retry", () => {
 
     const retryEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.retry");
     expect(retryEvents).toHaveLength(0);
+  });
+
+  it("asks the fallback model after an invalid JSON reply and accepts its plan", async () => {
+    const logger = openLogger();
+    let runnerForCalls = 0;
+    const runnerFor = vi.fn(async (env: NodeJS.ProcessEnv) => {
+      runnerForCalls++;
+      if (runnerForCalls === 1) {
+        return fakeRunner("not json at all");
+      }
+      expect(env.LAZARUS_AGENT_MODEL).toBe("fallback/model");
+      return fakeRunner(VALID_ORDERING);
+    });
+
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent", LAZARUS_AGENT_FALLBACK_MODEL: "fallback/model" },
+        logger,
+      },
+      { runnerFor },
+    );
+
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+    expect(runnerForCalls).toBe(2);
+    const retryEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.retry");
+    expect(retryEvents).toHaveLength(1);
+    expect(retryEvents[0]?.detail).toEqual({
+      from: DEFAULT_AGENT_MODEL,
+      to: "fallback/model",
+      reason: "model output was not valid JSON: not json at all",
+    });
+    const pathEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
+    const finalPathEvent = pathEvents.find((e) => e.detail?.path === "agent");
+    expect(finalPathEvent?.detail?.model).toBe("fallback/model");
+  });
+
+  it("asks the fallback model after a reply that is not a JSON array", async () => {
+    let runnerForCalls = 0;
+    const factory = vi.fn(async (env: NodeJS.ProcessEnv) => {
+      runnerForCalls++;
+      return runnerForCalls === 1 ? fakeRunner('{"jobs": []}') : fakeRunner(VALID_ORDERING);
+    });
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent", LAZARUS_AGENT_FALLBACK_MODEL: "fallback/model" },
+      },
+      { runnerFor: factory },
+    );
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+    expect(runnerForCalls).toBe(2);
+  });
+
+  it("asks the fallback model after a reply with no valid job", async () => {
+    let runnerForCalls = 0;
+    const factory = vi.fn(async () => {
+      runnerForCalls++;
+      return runnerForCalls === 1 ? fakeRunner("[]") : fakeRunner(VALID_ORDERING);
+    });
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent", LAZARUS_AGENT_FALLBACK_MODEL: "fallback/model" },
+      },
+      { runnerFor: factory },
+    );
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+    expect(runnerForCalls).toBe(2);
+  });
+
+  it("asks the first model again when no fallback model is set and the reply is invalid JSON", async () => {
+    const logger = openLogger();
+    let runnerCalls = 0;
+    const runner: OmegaAgentRunner = vi.fn(async () => {
+      runnerCalls++;
+      return runnerCalls === 1 ? { content: "not json at all" } : { content: VALID_ORDERING };
+    });
+    const plan = await planJobsWithMode({
+      vitals: SICK,
+      env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent" },
+      logger,
+      plannerRunner: runner,
+    });
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+    expect(runnerCalls).toBe(2);
+    const retryEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.retry");
+    expect(retryEvents[0]?.detail).toEqual({
+      from: DEFAULT_AGENT_MODEL,
+      to: DEFAULT_AGENT_MODEL,
+      reason: "model output was not valid JSON: not json at all",
+    });
+    const pathEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
+    const finalPathEvent = pathEvents.find((e) => e.detail?.path === "agent");
+    expect(finalPathEvent?.detail?.model).toBe(DEFAULT_AGENT_MODEL);
+  });
+
+  it("asks the first model again when the fallback model equals the first model", async () => {
+    let runnerCalls = 0;
+    const runner: OmegaAgentRunner = vi.fn(async () => {
+      runnerCalls++;
+      return runnerCalls === 1 ? { content: "[]" } : { content: VALID_ORDERING };
+    });
+    const plan = await planJobsWithMode({
+      vitals: SICK,
+      env: {
+        NVIDIA_API_KEY: "nvapi-secret",
+        PLANNER_MODE: "agent",
+        LAZARUS_AGENT_FALLBACK_MODEL: DEFAULT_AGENT_MODEL,
+      },
+      plannerRunner: runner,
+    });
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+    expect(runnerCalls).toBe(2);
+  });
+
+  it("asks the first model again through runnerFor when no runner was injected", async () => {
+    let runnerForCalls = 0;
+    const factory = vi.fn(async (env: NodeJS.ProcessEnv) => {
+      runnerForCalls++;
+      if (runnerForCalls > 1) {
+        expect(env.LAZARUS_AGENT_MODEL).toBe(DEFAULT_AGENT_MODEL);
+      }
+      return runnerForCalls === 1 ? fakeRunner("not json") : fakeRunner(VALID_ORDERING);
+    });
+    const plan = await planJobsWithMode(
+      { vitals: SICK, env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent" } },
+      { runnerFor: factory },
+    );
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J02", "J01"]);
+    expect(runnerForCalls).toBe(2);
+  });
+
+  it("keeps the first fallback plan when the retry also answers invalid JSON", async () => {
+    const logger = openLogger();
+    let runnerForCalls = 0;
+    const factory = vi.fn(async () => {
+      runnerForCalls++;
+      return fakeRunner("still not json");
+    });
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent", LAZARUS_AGENT_FALLBACK_MODEL: "fallback/model" },
+        logger,
+      },
+      { runnerFor: factory },
+    );
+    expect(plan).toEqual(planJobs(SICK));
+    expect(runnerForCalls).toBe(2);
+    const retryEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.retry");
+    expect(retryEvents).toHaveLength(1);
+    const pathEvents = (await eventsOf(logger)).filter((event) => event.event === "planner.path");
+    const finalPathEvent = pathEvents.find((e) => e.detail?.path === "fallback");
+    expect(finalPathEvent?.detail?.model).toBe(DEFAULT_AGENT_MODEL);
+  });
+
+  it("keeps the first fallback plan when the retry runner cannot be built", async () => {
+    let runnerForCalls = 0;
+    const factory = vi.fn(async () => {
+      runnerForCalls++;
+      if (runnerForCalls === 1) {
+        return fakeRunner("not json");
+      }
+      throw new Error("no provider for the fallback model");
+    });
+    const plan = await planJobsWithMode(
+      {
+        vitals: SICK,
+        env: { NVIDIA_API_KEY: "nvapi-secret", PLANNER_MODE: "agent", LAZARUS_AGENT_FALLBACK_MODEL: "fallback/model" },
+      },
+      { runnerFor: factory },
+    );
+    expect(plan).toEqual(planJobs(SICK));
+    expect(runnerForCalls).toBe(2);
   });
 });

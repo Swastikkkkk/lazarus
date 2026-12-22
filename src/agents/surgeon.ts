@@ -598,7 +598,18 @@ export function runGitCommand(args: readonly string[], cwd: string): Promise<Git
 
 /** Copies only the variables Tirion is allowed to see. */
 export function buildTirionEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const allowed = new Set(["PATH", "HOME", "NVIDIA_API_KEY", "NVIDIA_API_KEY_2", "GROQ_API_KEY", "TIRION_SETTINGS_PATH"]);
+  const allowed = new Set([
+    "PATH",
+    "HOME",
+    "NVIDIA_API_KEY",
+    "NVIDIA_API_KEY_2",
+    "GROQ_API_KEY",
+    "TIRION_SETTINGS_PATH",
+    // The Surgeon's prompts name these two so Tirion runs the patient's own
+    // install and test commands; without them Tirion saw empty values.
+    "LAZARUS_PATIENT_TEST_COMMAND",
+    "LAZARUS_PATIENT_INSTALL_COMMAND",
+  ]);
   const result: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value !== undefined && (allowed.has(name) || name.startsWith("TIRION_"))) {
@@ -900,6 +911,7 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
           sessionStorePath:
             options.sessionStorePath ?? path.join(path.resolve(logger.runsDir), "state", "tirion-sessions.json"),
           stalledModelsPath: path.join(path.resolve(logger.runsDir), "state", "surgeon-stalled-models.json"),
+          lastModelPath: path.join(path.resolve(logger.runsDir), "state", "surgeon-last-model.json"),
           workflowRunId: options.checkpoints?.runId,
           runId: options.checkpoints?.runId,
           attempt: options.attempt,
@@ -1088,6 +1100,8 @@ interface ExecuteTirionStepOptions {
   sessionStorePath: string;
   /** Where the night remembers the models that went silent. */
   stalledModelsPath: string;
+  /** Where the night remembers the model each job's last Surgeon try ended on. */
+  lastModelPath: string;
   workflowRunId?: string;
   attempt?: number;
   runId?: string;
@@ -1129,18 +1143,33 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
     // Every model stalled earlier tonight: start again from the top of the list.
     startIndex = 0;
   }
+  // A retry must not repeat the model the try before it ended on: start after
+  // that entry, going around the list, and skip stalled models as always. With
+  // one model, or nothing remembered, the start above already stands.
+  if ((options.attempt ?? 1) >= 2) {
+    const remembered = (await loadLastModels(options.lastModelPath, options.runId)).get(options.job.id);
+    if (remembered !== undefined) {
+      const rememberedIndex = models.findIndex((entry) => `${entry.profile}|${entry.model}` === remembered);
+      if (rememberedIndex >= 0) {
+        startIndex = nextUnstalledIndex(models, stalledModels, rememberedIndex + 1);
+      }
+    }
+  }
 
   const stepStartedAt = options.nowMs();
   let budgetLeftMs = options.timeoutMs;
   let lastJsonlPath = options.jsonlPath;
+  let lastTriedKey: string | undefined;
   const jsonlDir = path.dirname(options.jsonlPath);
   const jsonlBase = path.parse(options.jsonlPath).name;
-  for (let index = startIndex; index < models.length; index += 1) {
+  try {
+    for (let index = startIndex; index < models.length; index += 1) {
     if (budgetLeftMs <= 0) {
       break;
     }
     const entry = models[index];
-    const modelJsonlPath =
+    lastTriedKey = `${entry.profile}|${entry.model}`;
+    const modelJsonlPath = 
       models.length > 1 ? path.join(jsonlDir, `${jsonlBase}-m${index + 1}.jsonl`) : options.jsonlPath;
     lastJsonlPath = modelJsonlPath;
     const modelStartedAt = options.nowMs();
@@ -1192,12 +1221,24 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
       }
     }
     // Throttled run: the provider key or model is exhausted. Log it, clean the worktree
-    // and try the next entry, but never remember it as stalled.
+    // and try the next entry, but never remember it as stalled. Unless the try
+    // already changed the worktree: that work is kept and returned, so the
+    // night commits and verifies it instead of the next model cleaning it away.
     if (
       execution.throttleReason !== undefined &&
       index + 1 < models.length &&
       budgetLeftMs > options.firstAnswerMs
     ) {
+      const status = await options.gitRunner(["status", "--porcelain"], options.worktreePath);
+      if (status.exitCode === 0 && status.stdout.trim() !== "") {
+        await options.logger.log({
+          agent: "surgeon",
+          event: "surgeon.kept_partial_work",
+          job: options.job.id,
+          detail: { model: entry.model, profile: entry.profile, afterSeconds, reason: execution.throttleReason },
+        });
+        return execution;
+      }
       await options.logger.log({
         agent: "surgeon",
         event: "surgeon.model_throttled",
@@ -1224,22 +1265,47 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
       },
     });
     await cleanStalledWorktree(options.gitRunner, options.worktreePath);
-  }
+    }
 
-  return {
-    reused: false,
-    detail: {
-      ok: false,
-      exitCode: 1,
-      duration: Math.max(0, Math.round(options.nowMs() - stepStartedAt)),
-      answerPath: options.answerPath,
-      jsonlPath: lastJsonlPath,
-      timedOut: false,
-      promptedForInput: false,
-      stalled: true,
-      error: ALL_MODELS_SILENT_REASON,
-    },
-  };
+    return {
+      reused: false,
+      detail: {
+        ok: false,
+        exitCode: 1,
+        duration: Math.max(0, Math.round(options.nowMs() - stepStartedAt)),
+        answerPath: options.answerPath,
+        jsonlPath: lastJsonlPath,
+        timedOut: false,
+        promptedForInput: false,
+        stalled: true,
+        error: ALL_MODELS_SILENT_REASON,
+      },
+    };
+  } finally {
+    // The night remembers the model this try ended on, so a retry starts after it.
+    if (lastTriedKey !== undefined) {
+      await saveLastModel(options.lastModelPath, options.runId, options.job.id, lastTriedKey);
+    }
+  }
+}
+
+/**
+ * The first model at or after `fromIndex` that the night's memory has not
+ * stalled, going around the list; when every model stalled, the top of the
+ * list, exactly where today's start lands.
+ */
+function nextUnstalledIndex(
+  models: readonly SurgeonModelEntry[],
+  stalledModels: ReadonlySet<string>,
+  fromIndex: number,
+): number {
+  for (let offset = 0; offset < models.length; offset += 1) {
+    const index = (fromIndex + offset) % models.length;
+    if (!isEntryStalled(stalledModels, models[index])) {
+      return index;
+    }
+  }
+  return 0;
 }
 
 /** Executes one model's Tirion run through Omega's supervisor, with the stall watch around the process runner. */
@@ -1464,6 +1530,49 @@ async function saveStalledModels(
   models: ReadonlySet<string>,
 ): Promise<void> {
   const file = { runId: runId ?? null, models: [...models] };
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, `${JSON.stringify(file)}\n`, "utf8");
+}
+
+/**
+ * The night's memory of the model each job's last Surgeon try ended on: one
+ * small file under the runs state directory, scoped to the night's run id, so
+ * a retry starts after the model the try before it ended on. A missing or
+ * foreign file simply means nothing is remembered.
+ */
+async function loadLastModels(filePath: string, runId: string | undefined): Promise<Map<string, string>> {
+  try {
+    const parsed: unknown = JSON.parse(await fs.readFile(filePath, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) {
+      return new Map();
+    }
+    const record = parsed as Record<string, unknown>;
+    const storedRunId = typeof record.runId === "string" ? record.runId : null;
+    if (storedRunId !== (runId ?? null) || typeof record.lastModels !== "object" || record.lastModels === null) {
+      return new Map();
+    }
+    const remembered = new Map<string, string>();
+    for (const [jobId, model] of Object.entries(record.lastModels as Record<string, unknown>)) {
+      if (typeof model === "string" && model !== "") {
+        remembered.set(jobId, model);
+      }
+    }
+    return remembered;
+  } catch {
+    // A missing or unreadable file simply means nothing is remembered yet.
+    return new Map();
+  }
+}
+
+async function saveLastModel(
+  filePath: string,
+  runId: string | undefined,
+  jobId: string,
+  key: string,
+): Promise<void> {
+  const remembered = await loadLastModels(filePath, runId);
+  remembered.set(jobId, key);
+  const file = { runId: runId ?? null, lastModels: Object.fromEntries(remembered) };
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(filePath, `${JSON.stringify(file)}\n`, "utf8");
 }

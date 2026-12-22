@@ -89,6 +89,7 @@ const ENV = {
   GITHUB_TOKEN: "must-not-leak",
   SONAR_TOKEN: "must-not-leak",
   UNRELATED: "must-not-leak",
+  JIRA_API_TOKEN: "must-not-leak",
 };
 
 const workspaceDir = () => path.join(tmpDir, "workspace");
@@ -259,6 +260,20 @@ describe("Tirion command construction", () => {
     expect(buildTirionEnv(ENV)).not.toHaveProperty("GITHUB_TOKEN");
     expect(buildTirionEnv(ENV)).not.toHaveProperty("SONAR_TOKEN");
     expect(buildTirionEnv(ENV)).not.toHaveProperty("TARGET_BRANCH");
+    expect(buildTirionEnv(ENV)).not.toHaveProperty("JIRA_API_TOKEN");
+  });
+
+  it("passes the patient test and install commands and no Sonar or Jira tokens", () => {
+    const env: NodeJS.ProcessEnv = {
+      ...ENV,
+      LAZARUS_PATIENT_TEST_COMMAND: "npm run test:patient",
+      LAZARUS_PATIENT_INSTALL_COMMAND: "npm ci --legacy-peer-deps",
+    };
+    const built = buildTirionEnv(env);
+    expect(built.LAZARUS_PATIENT_TEST_COMMAND).toBe("npm run test:patient");
+    expect(built.LAZARUS_PATIENT_INSTALL_COMMAND).toBe("npm ci --legacy-peer-deps");
+    expect(built).not.toHaveProperty("SONAR_TOKEN");
+    expect(built).not.toHaveProperty("JIRA_API_TOKEN");
   });
 
   it("passes NVIDIA_API_KEY_2 and GROQ_API_KEY to Tirion and no other secrets", async () => {
@@ -2277,7 +2292,9 @@ describe("throttled model switching", () => {
 
   it("moves to the next entry after a recovery_exhausted exit and returns its success", async () => {
     const logger = openLogger();
-    const git = fakeGit();
+    // The throttled try left the worktree clean, so it is cleaned on and the
+    // next model runs; the second model's changes are what gets committed.
+    const git = fakeGit({ status: ["", " M package.json\n"] });
     let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
     const command = modelCommand([
       {
@@ -2342,7 +2359,7 @@ describe("throttled model switching", () => {
       logger,
       checkpoints: await openCheckpoints("throttle-413.json"),
       commandRunner: command.runner,
-      gitRunner: fakeGit().runner,
+      gitRunner: fakeGit({ status: ["", " M package.json\n"] }).runner,
       now: () => new Date(currentMs),
     });
     expect(result).toMatchObject({ status: "committed" });
@@ -2373,7 +2390,7 @@ describe("throttled model switching", () => {
       logger,
       checkpoints: await openCheckpoints("throttle-context.json"),
       commandRunner: command.runner,
-      gitRunner: fakeGit().runner,
+      gitRunner: fakeGit({ status: ["", " M package.json\n"] }).runner,
       now: () => new Date(currentMs),
     });
     expect(result).toMatchObject({ status: "committed" });
@@ -2414,6 +2431,256 @@ describe("throttled model switching", () => {
     expect(command.calls).toHaveLength(1);
     const events = await readEvents(logger);
     expect(events.find((event) => event.event === "surgeon.model_throttled")).toBeUndefined();
+  });
+
+  it("keeps the throttled model's work and commits it instead of cleaning", async () => {
+    const logger = openLogger();
+    const git = fakeGit({ status: " M package.json\n" });
+    let currentMs = Date.parse("2026-12-19T21:04:11.532Z");
+    const command = modelCommand([
+      {
+        lines: ['{"type":"run_outcome","data":{"outcome":{"status":"failed","reason":"recovery_exhausted"}}}'],
+        exitCode: 1,
+        onRun: () => void (currentMs += 10 * 60_000),
+      },
+    ]);
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger,
+      checkpoints: await openCheckpoints("kept-partial.json"),
+      commandRunner: command.runner,
+      gitRunner: git.runner,
+      now: () => new Date(currentMs),
+    });
+    // The partial work is returned, so the night commits and verifies it; the
+    // next model never runs and nothing is cleaned away.
+    expect(result).toMatchObject({ status: "committed", commitSha: "abc123def456", exitCode: 1 });
+    expect(command.calls).toHaveLength(1);
+    const events = await readEvents(logger);
+    const kept = events.find((event) => event.event === "surgeon.kept_partial_work");
+    expect(kept?.detail).toMatchObject({
+      model: "model-a",
+      profile: "nvidia",
+      afterSeconds: 600,
+      reason: "recovery_exhausted",
+    });
+    expect(events.find((event) => event.event === "surgeon.model_throttled")).toBeUndefined();
+    const gitKeys = git.calls.map((call) => call.args.join(" "));
+    expect(gitKeys).not.toContain("checkout -- .");
+    expect(gitKeys).not.toContain("clean -fd");
+    const saved = JSON.parse(
+      await fs.readFile(path.join(tmpDir, "runs", "state", "surgeon-last-model.json"), "utf8"),
+    ) as { runId: string; lastModels: Record<string, string> };
+    expect(saved).toMatchObject({ runId: "night-test", lastModels: { J01: "nvidia|model-a" } });
+  });
+});
+
+describe("retry model rotation", () => {
+  const LAST_MODEL_STATE = () => path.join(tmpDir, "runs", "state", "surgeon-last-model.json");
+
+  async function writeLastModels(file: unknown): Promise<void> {
+    await fs.mkdir(path.dirname(LAST_MODEL_STATE()), { recursive: true });
+    await fs.writeFile(LAST_MODEL_STATE(), `${JSON.stringify(file)}\n`, "utf8");
+  }
+
+  function successRunner(seen: string[][]): CommandRunner {
+    return async (_file, args, options) => {
+      seen.push([...args]);
+      await options.onStdoutChunk?.(`${DELTA}\n`);
+      return { exitCode: 0, stdout: "", stderr: "", duration: 5, answer: "Fixed.\n" };
+    };
+  }
+
+  async function writeStalledModels(models: string[]): Promise<void> {
+    const statePath = path.join(tmpDir, "runs", "state", "surgeon-stalled-models.json");
+    await fs.mkdir(path.dirname(statePath), { recursive: true });
+    await fs.writeFile(statePath, JSON.stringify({ runId: "night-test", models }), "utf8");
+  }
+
+  it("starts a retry after the model the previous try ended on", async () => {
+    const logger = openLogger();
+    await writeLastModels({ runId: "night-test", lastModels: { J01: "nvidia|model-b" } });
+    const seen: string[][] = [];
+    const result = await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b, model-c" },
+      logger,
+      checkpoints: await openCheckpoints("rotate.json"),
+      commandRunner: successRunner(seen),
+      gitRunner: fakeGit({ status: "" }).runner,
+      attempt: 2,
+    });
+    expect(result).toMatchObject({ status: "no_change" });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("model-c");
+    // The jsonl keeps the model's real position in the list.
+    await expect(
+      fs.readFile(path.join(logger.runsDir, logger.runStamp, "tirion-J01-attempt-2-m3.jsonl"), "utf8"),
+    ).resolves.toContain("text_delta");
+    const saved = JSON.parse(await fs.readFile(LAST_MODEL_STATE(), "utf8")) as {
+      runId: string;
+      lastModels: Record<string, string>;
+    };
+    expect(saved).toMatchObject({ runId: "night-test", lastModels: { J01: "nvidia|model-c" } });
+  });
+
+  it("wraps around the list when the retry ended on the last model", async () => {
+    await writeLastModels({ runId: "night-test", lastModels: { J01: "nvidia|model-c" } });
+    const seen: string[][] = [];
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b, model-c" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("rotate-wrap.json"),
+      commandRunner: successRunner(seen),
+      gitRunner: fakeGit({ status: "" }).runner,
+      attempt: 2,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("model-a");
+  });
+
+  it("skips a stalled model when rotating on a retry", async () => {
+    await writeLastModels({ runId: "night-test", lastModels: { J01: "nvidia|model-a" } });
+    await writeStalledModels(["nvidia|model-b"]);
+    const seen: string[][] = [];
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b, model-c" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("rotate-stalled.json"),
+      commandRunner: successRunner(seen),
+      gitRunner: fakeGit({ status: "" }).runner,
+      attempt: 2,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("model-c");
+  });
+
+  it("starts from the top when every model stalled on a retry", async () => {
+    await writeLastModels({ runId: "night-test", lastModels: { J01: "nvidia|model-a" } });
+    await writeStalledModels(["nvidia|model-a", "nvidia|model-b", "nvidia|model-c"]);
+    const seen: string[][] = [];
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b, model-c" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("rotate-all-stalled.json"),
+      commandRunner: successRunner(seen),
+      gitRunner: fakeGit({ status: "" }).runner,
+      attempt: 2,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("model-a");
+  });
+
+  it("runs the single configured model on a retry as today", async () => {
+    const logger = openLogger();
+    await writeLastModels({ runId: "night-test", lastModels: { J01: "nvidia|model-a" } });
+    const seen: string[][] = [];
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a" },
+      logger,
+      checkpoints: await openCheckpoints("rotate-single.json"),
+      commandRunner: successRunner(seen),
+      gitRunner: fakeGit({ status: "" }).runner,
+      attempt: 2,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("model-a");
+    await expect(
+      fs.readFile(path.join(logger.runsDir, logger.runStamp, "tirion-J01-attempt-2.jsonl"), "utf8"),
+    ).resolves.toContain("text_delta");
+  });
+
+  it("keeps today's start when nothing is remembered, the entry is foreign, or the attempt is 1", async () => {
+    const seen: string[][] = [];
+    // Attempt 2 with no memory file: today's start.
+    await runSurgeon({
+      job: JOB,
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("rotate-none.json"),
+      commandRunner: successRunner(seen),
+      gitRunner: fakeGit({ status: "" }).runner,
+      attempt: 2,
+    });
+    expect(seen.at(-1)).toContain("model-a");
+    // A remembered entry no longer in the list: today's start.
+    await writeLastModels({ runId: "night-test", lastModels: { J01: "nvidia|model-x" } });
+    await runSurgeon({
+      job: { ...JOB, id: "J09", branch: "lazarus/job-J09" },
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("rotate-foreign.json"),
+      commandRunner: successRunner(seen),
+      gitRunner: fakeGit({ status: "" }).runner,
+      attempt: 2,
+    });
+    expect(seen.at(-1)).toContain("model-a");
+    // Attempt 1 never rotates, even with a memory file.
+    await runSurgeon({
+      job: { ...JOB, id: "J10", branch: "lazarus/job-J10" },
+      patientPath: patientPath(),
+      workspaceDir: workspaceDir(),
+      env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+      logger: openLogger(),
+      checkpoints: await openCheckpoints("rotate-attempt1.json"),
+      commandRunner: successRunner(seen),
+      gitRunner: fakeGit({ status: "" }).runner,
+      attempt: 1,
+    });
+    expect(seen.at(-1)).toContain("model-a");
+  });
+
+  it("ignores a last-model memory from another night, corrupt, or in a foreign shape", async () => {
+    const badFiles: unknown[] = [
+      { runId: "other-night", lastModels: { J01: "nvidia|model-b" } },
+      "not json at all",
+      "null",
+      { runId: "night-test", lastModels: "model-b" },
+      { runId: "night-test", lastModels: { J01: 42 } },
+    ];
+    for (const [index, badFile] of badFiles.entries()) {
+      if (typeof badFile === "string") {
+        await fs.mkdir(path.dirname(LAST_MODEL_STATE()), { recursive: true });
+        await fs.writeFile(LAST_MODEL_STATE(), badFile, "utf8");
+      } else {
+        await writeLastModels(badFile);
+      }
+      const seen: string[][] = [];
+      await runSurgeon({
+        job: { ...JOB, id: `JB${index}`, branch: `lazarus/job-JB${index}` },
+        patientPath: patientPath(),
+        workspaceDir: workspaceDir(),
+        env: { ...ENV, LAZARUS_SURGEON_MODELS: "model-a, model-b" },
+        logger: openLogger(),
+        checkpoints: await openCheckpoints(`rotate-bad-${index}.json`),
+        commandRunner: successRunner(seen),
+        gitRunner: fakeGit({ status: "" }).runner,
+        attempt: 2,
+      });
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toContain("model-a");
+    }
   });
 });
 

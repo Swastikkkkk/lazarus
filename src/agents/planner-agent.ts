@@ -646,21 +646,35 @@ export async function planJobsWithMode(
 
   const fallbackModel = (options.env?.LAZARUS_AGENT_FALLBACK_MODEL ?? "").trim();
   const firstModel = modelConfig?.model;
-  const shouldRetry =
+  const runnerFailed =
     result.path === "fallback" &&
-    (result.reason.startsWith("model runner failed") || result.reason.startsWith("omega runner unavailable")) &&
-    fallbackModel !== "" &&
-    fallbackModel !== firstModel;
+    (result.reason.startsWith("model runner failed") || result.reason.startsWith("omega runner unavailable"));
+  // A reply the model gave but that carries no usable plan: not valid JSON, not
+  // a JSON array, or no job survived validation.
+  const unusableReply =
+    result.path === "fallback" &&
+    (result.reason.startsWith("model output was not valid JSON") ||
+      result.reason === "model output was not a JSON array" ||
+      result.reason.startsWith("no job survived validation"));
+  const hasFallbackModel = fallbackModel !== "" && fallbackModel !== firstModel;
+  // A failed runner retries only with a different fallback model; an unusable
+  // reply retries even without one, asking the first model once more. Never
+  // more than one extra call.
+  const shouldRetry = runnerFailed ? hasFallbackModel : unusableReply;
+  const retryModel = hasFallbackModel ? fallbackModel : firstModel;
 
   if (shouldRetry) {
     await options.logger?.log({
       agent: PLANNER_JOB,
       event: "planner.retry",
-      detail: { from: firstModel, to: fallbackModel, reason: result.reason },
+      detail: { from: firstModel, to: retryModel, reason: result.reason },
     });
     try {
-      const retryEnv = { ...(options.env ?? {}), LAZARUS_AGENT_MODEL: fallbackModel };
-      const retryRunner = await runnerFor(retryEnv);
+      const retryEnv = { ...(options.env ?? {}), LAZARUS_AGENT_MODEL: retryModel };
+      const retryRunner =
+        !hasFallbackModel && options.plannerRunner !== undefined
+          ? options.plannerRunner
+          : await runnerFor(retryEnv);
       const retryResult = await planJobsWithAgent(
         { vitals: options.vitals, openIssues: options.openIssues },
         { runAgent: retryRunner, env: retryEnv, logger: options.logger },
@@ -673,7 +687,7 @@ export async function planJobsWithMode(
     }
   }
 
-  const modelToLog = shouldRetry && result.path === "agent" ? fallbackModel : modelConfig?.model;
+  const modelToLog = shouldRetry && result.path === "agent" ? retryModel : modelConfig?.model;
   await options.logger?.log({
     agent: PLANNER_JOB,
     event: "planner.path",
