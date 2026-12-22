@@ -96,6 +96,7 @@ Dry runs on [our fork of request](https://github.com/Swastikkkkk/request), 3 job
 | 2 | 43 min | 2 (karma, braces) | 1 | [morning report](reports/50186106401/morning-2026-12-17.md) |
 | 3 | 22 min | 2 (karma-phantomjs-launcher, taper) | 1 | [morning report](reports/50201848233/morning-2026-12-18.md) |
 | 4 | 37 min | 2 (nyc, taper) | 1 | [morning report](reports/50207681896/morning-2026-12-18.md) |
+| 6-hour night, Dec 22 | 4.9 h | 1 (uuid) | 2, plus 2 correctly left as no safe fix | [morning report](reports/50917252223/morning-2026-12-21.md) |
 
 Night 3 cut npm audit findings on the patient from 72 to 63. Each "needs a human" above traced back to a Lazarus bug (an old Tirion result reused, a policy false alarm), and each was fixed by a Tirion prompt the same morning.
 
