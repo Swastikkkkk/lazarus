@@ -88,13 +88,35 @@ const SKIPPED_TEST_PATTERNS = [
   "tape.only(",
 ];
 
-const SECRET_PATTERNS = [
+/** Token patterns that are secrets in every file, test files included. */
+const SECRET_TOKEN_PATTERNS = [
   "nvapi-",
   "ghp_",
   "github_pat_",
   "AKIA",
-  "-----BEGIN",
 ];
+
+/** The marker every PEM header line carries. */
+const PEM_HEADER_MARKER = "-----BEGIN";
+
+/** PEM labels that are public by nature and never a secret (night 143). */
+const PUBLIC_PEM_LABELS = new Set([
+  "CERTIFICATE",
+  "TRUSTED CERTIFICATE",
+  "CERTIFICATE REQUEST",
+  "NEW CERTIFICATE REQUEST",
+  "X509 CRL",
+  "PUBLIC KEY",
+]);
+
+/** The dashes that close a PEM header, e.g. the "-----" of "-----BEGIN KEY-----". */
+const PEM_CLOSER = "-----";
+
+/** The tail that marks a private key header, as in "-----BEGIN RSA PRIVATE KEY-----". */
+const PRIVATE_KEY_TAIL = "PRIVATE KEY-----";
+
+/** How many characters of a PEM header the rejection detail may print. */
+const MAX_PRINTED_PEM_HEADER = 60;
 
 const ATTRIBUTION_PATTERNS = [
   "Co-Authored-By",
@@ -438,22 +460,242 @@ function checkTestExpectationChanged(input: CodegenPolicyInput): PolicyRuleResul
   return { rule: "test-expectation-changed", ok: true, detail: "No existing test file lines were removed or changed" };
 }
 
-function checkNoSecrets(diff: string): PolicyRuleResult {
-  const addedLines = diff
-    .split("\n")
-    .filter((line) => line.startsWith("+"))
-    .map((line) => line.slice(1));
+/** One file section of a unified diff, as far as the secret check needs it. */
+interface DiffSecretSection {
+  /** The b/ path, the old path when the file is deleted, or "unknown file". */
+  path: string;
+  /** True when a "--- a/" or "--- /dev/null" header opened the section, so the old side is known. */
+  hadOldHeader: boolean;
+  /** True when the old side is /dev/null, so the file is new. */
+  oldSideMissing: boolean;
+  addedLines: string[];
+  /** True when the section removes a "-----BEGIN ... PRIVATE KEY-----" header line. */
+  removedPrivateKeyHeader: boolean;
+}
 
-  for (const line of addedLines) {
-    for (const pattern of SECRET_PATTERNS) {
-      if (line.includes(pattern)) {
-        return {
-          rule: "no-secrets",
-          ok: false,
-          detail: `Added line contains secret pattern "${pattern}": ${line.trim()}`,
-        };
+/** True when the line opens the old side of a file header: "--- a/" or "--- /dev/null". */
+function opensOldHeader(rawLine: string): boolean {
+  return rawLine.startsWith("--- a/") || rawLine.startsWith("--- /dev/null");
+}
+
+/** True when the line opens the new side of a file header: "+++ b/" or "+++ /dev/null". */
+function opensNewHeader(rawLine: string): boolean {
+  return rawLine.startsWith("+++ b/") || rawLine.startsWith("+++ /dev/null");
+}
+
+/** A fresh per-file section of a diff. */
+function newSecretSection(path: string, hadOldHeader: boolean, oldSideMissing: boolean): DiffSecretSection {
+  return { path, hadOldHeader, oldSideMissing, addedLines: [], removedPrivateKeyHeader: false };
+}
+
+/**
+ * The label of the PEM header that starts at `start`, or null when the header
+ * is malformed: no space after "-----BEGIN", or no closing "-----" on the line.
+ */
+function pemLabelAt(line: string, start: number): string | null {
+  const labelStart = start + PEM_HEADER_MARKER.length;
+  if (!line.startsWith(" ", labelStart)) {
+    return null;
+  }
+  const closing = line.indexOf(PEM_CLOSER, labelStart + 1);
+  if (closing === -1) {
+    return null;
+  }
+  return line.slice(labelStart + 1, closing);
+}
+
+/**
+ * The first PEM header on the line that is not public by nature, from
+ * "-----BEGIN" to its closing "-----", cut to 60 characters so a key written
+ * on one line cannot reach the log through the detail. Every "-----BEGIN" on
+ * the line is judged on its own; null when each one is public, or the line
+ * carries no "-----BEGIN" at all.
+ */
+function offendingPemHeader(line: string): string | null {
+  let index = line.indexOf(PEM_HEADER_MARKER);
+  while (index !== -1) {
+    const label = pemLabelAt(line, index);
+    if (label === null || !PUBLIC_PEM_LABELS.has(label)) {
+      const closing = line.indexOf(PEM_CLOSER, index + PEM_HEADER_MARKER.length);
+      const headerEnd = closing === -1 ? index + PEM_HEADER_MARKER.length : closing + PEM_CLOSER.length;
+      return line.slice(index, headerEnd).slice(0, MAX_PRINTED_PEM_HEADER);
+    }
+    index = line.indexOf(PEM_HEADER_MARKER, index + PEM_HEADER_MARKER.length);
+  }
+  return null;
+}
+
+/** True when a removed line carried a private key PEM header, so the key was already published. */
+function isPrivateKeyHeaderLine(content: string): boolean {
+  const begin = content.indexOf("-----BEGIN ");
+  return begin !== -1 && content.indexOf(PRIVATE_KEY_TAIL, begin + "-----BEGIN ".length) !== -1;
+}
+
+/**
+ * Splits a unified diff into per-file sections. Structure is read by shape:
+ * "diff --git " starts a new file, "--- " and "+++ " headers count only before
+ * the first "@@" of that file, and inside a hunk "+++ ..." is an added line and
+ * "--- ..." a removed line, so content cannot fake a file header. A "--- " line
+ * directly followed by a "+++ " line and then "@@" starts a new file even
+ * inside a hunk, so diffs without "diff --git" lines keep working. A diff with
+ * no "@@" line anywhere is read the old way by legacyDiffSecretSections.
+ */
+function diffSecretSections(diff: string): DiffSecretSection[] {
+  const lines = diff.split("\n");
+  if (!lines.some((line) => line.startsWith("@@"))) {
+    return legacyDiffSecretSections(lines);
+  }
+  // Two sentinel lines so the pair check below never runs off the end.
+  const paddedLines = [...lines, "", ""];
+  const sections: DiffSecretSection[] = [];
+  let current: DiffSecretSection | null = null;
+  let inHunk = false;
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    if (rawLine.startsWith("diff --git ")) {
+      inHunk = false;
+      continue;
+    }
+    if (opensOldHeader(rawLine)) {
+      const pairFollows = opensNewHeader(paddedLines[i + 1]) && paddedLines[i + 2].startsWith("@@");
+      if (!inHunk || pairFollows) {
+        current = newSecretSection(
+          rawLine.startsWith("--- a/") ? rawLine.slice(6) : "",
+          true,
+          rawLine.startsWith("--- /dev/null"),
+        );
+        sections.push(current);
+        if (pairFollows) {
+          if (paddedLines[i + 1].startsWith("+++ b/")) {
+            current.path = paddedLines[i + 1].slice(6);
+          }
+          i += 1; // the new-side header belongs to this file, not to the hunk
+        }
+        continue;
       }
     }
+    if (!inHunk && opensNewHeader(rawLine)) {
+      if (current === null) {
+        current = newSecretSection(rawLine.startsWith("+++ b/") ? rawLine.slice(6) : "", false, false);
+        sections.push(current);
+      } else if (rawLine.startsWith("+++ b/")) {
+        current.path = rawLine.slice(6);
+      }
+      continue;
+    }
+    if (rawLine.startsWith("@@")) {
+      inHunk = true;
+      continue;
+    }
+    if (rawLine.startsWith("+")) {
+      if (current === null) {
+        current = newSecretSection("unknown file", false, false);
+        sections.push(current);
+      }
+      current.addedLines.push(rawLine.slice(1));
+      continue;
+    }
+    if (rawLine.startsWith("-")) {
+      if (current === null) {
+        current = newSecretSection("unknown file", false, false);
+        sections.push(current);
+      }
+      if (isPrivateKeyHeaderLine(rawLine.slice(1))) {
+        current.removedPrivateKeyHeader = true;
+      }
+    }
+  }
+  return sections;
+}
+
+/** Reads a diff with no "@@" line the old way: headers may appear anywhere. */
+function legacyDiffSecretSections(lines: string[]): DiffSecretSection[] {
+  const sections: DiffSecretSection[] = [];
+  let current: DiffSecretSection | null = null;
+  for (const rawLine of lines) {
+    if (opensOldHeader(rawLine)) {
+      current = newSecretSection(
+        rawLine.startsWith("--- a/") ? rawLine.slice(6) : "",
+        true,
+        rawLine.startsWith("--- /dev/null"),
+      );
+      sections.push(current);
+      continue;
+    }
+    if (opensNewHeader(rawLine)) {
+      if (current === null) {
+        current = newSecretSection(rawLine.startsWith("+++ b/") ? rawLine.slice(6) : "", false, false);
+        sections.push(current);
+      } else if (rawLine.startsWith("+++ b/")) {
+        current.path = rawLine.slice(6);
+      }
+      continue;
+    }
+    if (rawLine.startsWith("+")) {
+      if (current === null) {
+        current = newSecretSection("unknown file", false, false);
+        sections.push(current);
+      }
+      current.addedLines.push(rawLine.slice(1));
+      continue;
+    }
+    if (rawLine.startsWith("-")) {
+      if (current === null) {
+        current = newSecretSection("unknown file", false, false);
+        sections.push(current);
+      }
+      if (isPrivateKeyHeaderLine(rawLine.slice(1))) {
+        current.removedPrivateKeyHeader = true;
+      }
+    }
+  }
+  return sections;
+}
+
+function checkNoSecrets(input: CodegenPolicyInput): PolicyRuleResult {
+  const testPaths = sonarTestPaths(input.env);
+  const replacedFixtureFiles: string[] = [];
+  for (const section of diffSecretSections(input.diff)) {
+    const markedAdded = input.changedFiles.some((file) => file.path === section.path && file.status === "added");
+    for (const line of section.addedLines) {
+      for (const pattern of SECRET_TOKEN_PATTERNS) {
+        if (line.includes(pattern)) {
+          // Never echo the line: the token itself could land in a log.
+          return {
+            rule: "no-secrets",
+            ok: false,
+            detail: `Added line in ${section.path} contains secret pattern "${pattern}"`,
+          };
+        }
+      }
+      const offending = offendingPemHeader(line);
+      if (offending === null) {
+        continue;
+      }
+      if (
+        section.hadOldHeader &&
+        !section.oldSideMissing &&
+        !markedAdded &&
+        section.removedPrivateKeyHeader &&
+        isTestFilePath(section.path, testPaths)
+      ) {
+        // A published fixture key replaced by another fixture key in an existing test file.
+        if (!replacedFixtureFiles.includes(section.path)) {
+          replacedFixtureFiles.push(section.path);
+        }
+        continue;
+      }
+      // Only the header itself is printed, cut short, so a key written on one
+      // line cannot reach the log through the detail.
+      return {
+        rule: "no-secrets",
+        ok: false,
+        detail: `Added line in ${section.path} contains secret pattern "${PEM_HEADER_MARKER}": ${offending}`,
+      };
+    }
+  }
+  if (replacedFixtureFiles.length > 0) {
+    return { rule: "no-secrets", ok: true, detail: `Replaced fixture keys in ${replacedFixtureFiles.join(", ")}` };
   }
   return { rule: "no-secrets", ok: true, detail: "No secret patterns found" };
 }
@@ -490,7 +732,7 @@ export function checkCodegenPolicy(input: CodegenPolicyInput): PolicyResult {
     checkNoExclusion(input.changedFiles, input.diff),
     checkNoSkippedTests(input.diff, input.testCountsBefore, input.testCountsAfter, input.changedFiles),
     checkTestExpectationChanged(input),
-    checkNoSecrets(input.diff),
+    checkNoSecrets(input),
     checkNoAttribution(input.commitMessage),
     checkDiffBudget(input.diff),
   ];

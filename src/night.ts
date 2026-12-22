@@ -10,6 +10,8 @@ import {
   TRIAGE_DIAGNOSIS_STEP,
   type BuildVitalsOptions,
   type PatientVitals,
+  type SonarIssue,
+  type SonarMetrics,
 } from "./agents/triage.js";
 import {
   diagnoseWithAgent,
@@ -40,8 +42,9 @@ import {
   SURGEON_AUTHOR,
 } from "./agents/surgeon.js";
 import { verifyJob, type VerificationResult, type VerifierOptions } from "./agents/verifier.js";
-import { checkDoneCondition, type DoneConditionContext } from "./agents/verifier.js";
-import { patientInstallCommand, runCommand, fileExists, type CommandRunner } from "./agents/triage.js";
+import { checkDoneCondition, isPartialFixNote, TARGET_TESTS_DONE_CONDITION, type DoneConditionContext } from "./agents/verifier.js";
+import { patientInstallCommand, patientTestCommand, parseFailedTestNames, parseTestOutput, runCommand, fileExists, type CommandRunner } from "./agents/triage.js";
+import { canonicalTestName } from "./agents/test-names.js";
 import {
   mergeJob,
   MERGE_AGENT,
@@ -62,6 +65,7 @@ import {
   type WatchCheck,
 } from "./rounds.js";
 import { trimTrailing } from "./text.js";
+import { rememberNoSafeFix, splitKnownNoSafeFix } from "./memory/no-safe-fix.js";
 
 export const NIGHT_AGENT = "night";
 export const DEFAULT_NIGHT_MAX_HOURS = 6;
@@ -241,15 +245,16 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
       now,
     }));
   const initialRecords = await checkpoints.load();
-  const hadPreviousState = initialRecords.length > 0;
   const patientPath = await ensurePatientCheckout({
     config,
     workspaceDir,
     gitRunner: options.gitRunner,
   });
   const startedAt = previousNightStart(initialRecords) ?? firstNow.toISOString();
-  if (!initialRecords.some((record) => record.jobId === NIGHT_AGENT && record.step === "started")) {
-    await checkpoints.markStep(NIGHT_AGENT, "started", "done", undefined, { startedAt });
+  const isFirstStart = !initialRecords.some((record) => record.jobId === NIGHT_AGENT && record.step === "started");
+  if (isFirstStart) {
+    // The stamp rides the state, so a restart can find this night's log again.
+    await checkpoints.markStep(NIGHT_AGENT, "started", "done", undefined, { startedAt, runStamp: logger.runStamp });
   }
   // Jira tickets ride the log stream: when the env carries the settings, the
   // sync listens to every event from before night.started on. Without them no
@@ -268,16 +273,22 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     });
     logger.addListener(jiraSync.onEvent);
   }
-  await logger.log({
-    agent: NIGHT_AGENT,
-    event: "night.started",
-    detail: { patientPath, targetBranch: config.targetBranch, runId: checkpoints.runId },
-  });
-  if (hadPreviousState) {
+  if (isFirstStart) {
+    await logger.log({
+      agent: NIGHT_AGENT,
+      event: "night.started",
+      detail: { patientPath, targetBranch: config.targetBranch, runId: checkpoints.runId },
+    });
+  } else {
+    // A restart never re-opens the night: it states its gap openly instead.
     await logger.log({
       agent: NIGHT_AGENT,
       event: "night.resumed",
-      detail: resumeDetail(initialRecords),
+      detail: {
+        ...resumeDetail(initialRecords),
+        runId: checkpoints.runId,
+        sinceLastEventSeconds: await sinceLastEventSeconds(logger, now),
+      },
     });
   }
 
@@ -344,13 +355,12 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
     }
   }
 
-  // Second pass: retry jobs that need human and failed at surgeon or policy stage
+  // Second pass: retry jobs that need human and failed at surgeon, policy,
+  // verification or gate stage. Every retry is a real third attempt, and the
+  // attempt number alone bounds it: a job never runs a fourth time, even
+  // after a crash and resume.
   const secondPassRecords = await checkpoints.load();
-  const secondPassJobs = plan.jobs.filter((job) => {
-    const state = storedJobState(secondPassRecords, job.id);
-    return state?.status === "needs_human" &&
-      (state.lastRejectionStage === "surgeon" || state.lastRejectionStage === "policy");
-  });
+  const secondPassJobs = plan.jobs.filter((job) => isSecondPassJob(storedJobState(secondPassRecords, job.id)));
 
   if (secondPassJobs.length > 0) {
     await context.logger.log({
@@ -384,7 +394,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
 
       // Run the job again through the normal attempt path
       const jobState = storedJobState(secondPassRecords, job.id);
-      await runPlannedJob(job, jobState, context, deadlineMs, needMinutes);
+      await runSecondPassRetry(job, jobState, context, deadlineMs, needMinutes);
 
       // Check the result
       const updatedRecords = await checkpoints.load();
@@ -461,13 +471,14 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
       },
       plan: async (vitals) => {
         try {
-          return await context.steps.planner({
-            vitals,
+          const planned = await context.steps.planner({
+            vitals: await plannerVitals(context, vitals),
             logger: context.logger,
             checkpoints: undefined,
             env: context.env,
             plannerRunner: context.plannerRunner,
           });
+          return fitCoverageJobs(planned, maxJobs - attemptedIds.size);
         } catch (error) {
           await context.logger.log({
             agent: NIGHT_AGENT,
@@ -513,10 +524,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
         const records = await context.checkpoints.load();
         for (const job of jobs) {
           const state = storedJobState(records, job.id);
-          if (state?.status !== "needs_human") {
-            continue;
-          }
-          if (state.lastRejectionStage !== "surgeon" && state.lastRejectionStage !== "policy") {
+          if (!isSecondPassJob(state)) {
             continue;
           }
           const nowMs = context.now().getTime();
@@ -533,7 +541,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
             });
             continue;
           }
-          await runPlannedJob(job, state, context, deadlineMs, needMinutes);
+          await runSecondPassRetry(job, state, context, deadlineMs, needMinutes);
         }
         latestRecords = await context.checkpoints.load();
       },
@@ -689,6 +697,105 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
   return summary;
 }
 
+/**
+ * Where the no-safe-fix memory lives: LAZARUS_STATE_DIR when set, else the
+ * night's own state directory — the same place the lessons file lives.
+ */
+function noSafeFixStateDir(context: NightContext): string {
+  const configured = (context.env.LAZARUS_STATE_DIR ?? "").trim();
+  return configured === "" ? path.join(context.logger.runsDir, "state") : configured;
+}
+
+/**
+ * Remembers the findings a no_safe_fix job pointed at, so later plans leave
+ * them to the crew's memory instead of planning them again. A memory that
+ * cannot be written never fails the night: the job is already terminal and
+ * the log carries the refusal either way.
+ */
+async function rememberJobNoSafeFix(context: NightContext, job: Job, reason: string): Promise<void> {
+  try {
+    await rememberNoSafeFix(job, reason, {
+      nightId: context.checkpoints.runId,
+      stateDir: noSafeFixStateDir(context),
+      patientPath: context.patientPath,
+    });
+  } catch (error) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "night.no_safe_fix_memory_failed",
+      job: job.id,
+      detail: { reason: describe(error) },
+    });
+  }
+}
+
+/**
+ * The vitals for one planner call: the findings the crew already knows have
+ * no safe fix are taken out of vitals.sonar.issues, so the planner never
+ * plans them again. The matching sonar metrics fall by the number of issues
+ * taken out, per issue type, so the planner's per-metric fallback stays quiet
+ * instead of planning work the memory already owns. The log and the report
+ * keep the complete vitals; only the planner sees the reduced copy. Logs one
+ * planner.known_no_safe_fix event for every plan that had something taken out.
+ */
+async function plannerVitals(context: NightContext, vitals: PatientVitals): Promise<PatientVitals> {
+  if (vitals.sonar.status !== "ok") {
+    return vitals;
+  }
+  const paired = vitals.sonar.issues.map((issue) => ({
+    issue,
+    finding: { file: issue.filePath, rule: issue.rule, line: issue.line },
+  }));
+  const { open, known } = await splitKnownNoSafeFix(paired.map((pair) => pair.finding), {
+    stateDir: noSafeFixStateDir(context),
+    patientPath: context.patientPath,
+  });
+  if (known.length === 0) {
+    return vitals;
+  }
+  const openFindings = new Set(open);
+  const openIssues = paired.filter((pair) => openFindings.has(pair.finding)).map((pair) => pair.issue);
+  const removedIssues = paired.filter((pair) => !openFindings.has(pair.finding)).map((pair) => pair.issue);
+  await context.logger.log({
+    agent: "planner",
+    event: "planner.known_no_safe_fix",
+    detail: { findings: known.map(({ file, rule, reason, nightId }) => ({ file, rule, reason, nightId })) },
+  });
+  return {
+    ...vitals,
+    sonar: {
+      ...vitals.sonar,
+      issues: openIssues,
+      metrics: lowerMetricsForRemoved(vitals.sonar.metrics, removedIssues),
+    },
+  };
+}
+
+/** The metric one Sonar issue type lowers when its issue leaves the planner's list. */
+const REMOVED_ISSUE_METRIC: Record<SonarIssue["type"], "bugs" | "vulnerabilities" | "codeSmells"> = {
+  VULNERABILITY: "vulnerabilities",
+  CODE_SMELL: "codeSmells",
+  BUG: "bugs",
+};
+
+/**
+ * Lowers each metric a taken-out issue matches by one: a known finding is no
+ * longer work the Planner should plan, so its metric count falls with it and
+ * the per-metric fallback stays quiet. A metric the patient reports as null
+ * stays null; no count falls below zero.
+ */
+function lowerMetricsForRemoved(metrics: SonarMetrics, removed: readonly SonarIssue[]): SonarMetrics {
+  const lowered: SonarMetrics = { ...metrics };
+  for (const issue of removed) {
+    const field = REMOVED_ISSUE_METRIC[issue.type];
+    const value = lowered[field];
+    if (value !== null) {
+      lowered[field] = Math.max(0, value - 1);
+    }
+  }
+  return lowered;
+}
+
 async function triageOnce(context: NightContext): Promise<PatientVitals> {
   const records = await context.checkpoints.load();
   if (TRIAGE_STEPS.every((step) => recordDone(records, TRIAGE_JOB, step))) {
@@ -748,21 +855,118 @@ async function planOnce(context: NightContext, vitals: PatientVitals, maxJobs: n
   );
   const saved = asPlan(previous?.detail);
   if (saved !== undefined) {
-    await logPlannerPlan(context, saved, maxJobs);
-    return saved;
+    const fitted = fitCoverageJobs(saved, maxJobs - attemptedJobs(records, saved.jobs));
+    await logPlannerPlan(context, fitted, maxJobs);
+    return fitted;
   }
-  const plan = await context.steps.planner({
-    vitals,
+  const planned = await context.steps.planner({
+    vitals: await plannerVitals(context, vitals),
     logger: context.logger,
     checkpoints: context.checkpoints,
     env: context.env,
     plannerRunner: context.plannerRunner,
   });
+  const plan = fitCoverageJobs(planned, maxJobs - attemptedJobs(records, planned.jobs));
   if (!context.checkpoints.isDone(PLANNER_JOB, PLANNER_STEP)) {
     await context.checkpoints.markStep(PLANNER_JOB, PLANNER_STEP, "done", undefined, plan);
   }
   await logPlannerPlan(context, plan, maxJobs);
   return plan;
+}
+
+	/**
+	 * Drops the coverage jobs when the night has no room for them: a coverage
+	 * job rides along only when at least one job slot is left after every other
+	 * planned job, so a coverage job never pushes out a repair job.
+	 */
+	function fitCoverageJobs(plan: Plan, slotsLeft: number): Plan {
+	  const coverageCount = plan.jobs.filter((job) => job.concern === "coverage").length;
+	  if (coverageCount === 0 || slotsLeft > plan.jobs.length - coverageCount) {
+	    return plan;
+	  }
+	  return { ...plan, jobs: plan.jobs.filter((job) => job.concern !== "coverage") };
+	}
+
+	/**
+	 * Keeps the latest verified test counts as the night's newest baseline: when
+	 * a merge ended with passing or failing counts or failing names that differ
+	 * from what the night recorded, the "tests-latest" checkpoint carries the new
+	 * numbers, and every later comparison reads it before the triage "tests"
+	 * step. Unparseable counts leave the baseline as it is.
+	 */
+	async function recordTestsLatest(context: NightContext, verification: VerificationResult): Promise<void> {
+	  const passed = verification.tests.passed;
+	  const failed = verification.tests.failed;
+	  if (passed === null || failed === null) {
+	    return;
+	  }
+	  const records = await context.checkpoints.load();
+	  const baseline =
+	    records.find((record) => record.jobId === TRIAGE_JOB && record.step === "tests-latest" && record.status === "done") ??
+	    records.find((record) => record.jobId === TRIAGE_JOB && record.step === "tests" && record.status === "done");
+	  const detail = baseline?.detail as { passed?: unknown; failed?: unknown; failedNames?: unknown } | undefined;
+	  const sortedNames = (names: unknown): string[] =>
+	    Array.isArray(names)
+	      ? names.filter((n): n is string => typeof n === "string").slice().sort((a, b) => a.localeCompare(b))
+	      : [];
+	  const baselineNames = sortedNames(detail?.failedNames);
+	  const latestNames = sortedNames(verification.failedNames);
+	  const unchanged =
+	    baseline !== undefined &&
+	    detail?.passed === passed &&
+	    detail?.failed === failed &&
+	    baselineNames.length === latestNames.length &&
+	    baselineNames.every((name, index) => name === latestNames[index]);
+	  if (unchanged) {
+	    return;
+	  }
+	  await context.checkpoints.markStep(TRIAGE_JOB, "tests-latest", "done", undefined, {
+	    passed,
+	    failed,
+	    failedNames: verification.failedNames ?? [],
+	    ...(verification.coverage === null ? {} : { coverage: verification.coverage }),
+	  });
+	}
+
+/** The attempt number the second-pass retry runs: a real third attempt. */
+const SECOND_PASS_ATTEMPT = 3;
+
+/**
+ * True when the second pass retries this state with a third attempt: a
+ * needs_human job below attempt three that failed at surgeon, policy,
+ * verification or gate stage. The attempt number alone bounds the retries:
+ * a job that finished attempt three never qualifies again, even after a
+ * crash and resume.
+ */
+function isSecondPassJob(state: StoredJobState | undefined): boolean {
+  if (state?.status !== "needs_human" || state.attempt >= SECOND_PASS_ATTEMPT) {
+    return false;
+  }
+  const stage = state.lastRejectionStage;
+  return stage === "surgeon" || stage === "policy" || stage === "verification" || stage === "gate";
+}
+
+/**
+ * Runs one second-pass retry: exactly one attempt with the attempt number
+ * three, for the Surgeon, the Verifier, the Gate and the merge, with the
+ * previous failure reasons in the prompt. The attempt number alone bounds it:
+ * the job ends merged, no_safe_fix or needs_human with attempt three, and a
+ * crash mid-way resumes attempt three from its own checkpoints, never an
+ * attempt four.
+ */
+async function runSecondPassRetry(
+  job: Job,
+  saved: StoredJobState | undefined,
+  context: NightContext,
+  deadlineMs: number,
+  needMinutes: number,
+): Promise<void> {
+  const retry: StoredJobState = {
+    status: "retry",
+    attempt: SECOND_PASS_ATTEMPT - 1,
+    reasons: saved?.reasons ?? [],
+  };
+  await runPlannedJob(job, retry, context, deadlineMs, needMinutes);
 }
 
 /**
@@ -772,6 +976,9 @@ async function planOnce(context: NightContext, vitals: PatientVitals, maxJobs: n
  */
 async function preCheckJob(job: Job, context: NightContext): Promise<boolean> {
   const condition = job.doneCondition.trim();
+  if (TARGET_TESTS_DONE_CONDITION.test(condition)) {
+  	return await preCheckTargetTests(job, context, condition);
+  }
   const isAuditCondition = condition.startsWith("npm audit reports no advisories for");
   const isOutdatedCondition = condition.startsWith("npm outdated no longer lists");
   if (!isAuditCondition && !isOutdatedCondition) {
@@ -827,6 +1034,117 @@ async function preCheckJob(job: Job, context: NightContext): Promise<boolean> {
   return false; // Condition not met
 }
 
+/**
+ * Pre-checks a target-test done condition: one test run in the patient
+ * checkout, which carries every merged fix so far. When none of the job's
+ * target tests fail any more, an earlier job fixed the shared cause and the
+ * job is already done. A timeout, names that cannot be read while the run
+ * exits non-zero, or a run that cannot confirm enough assertions ran leave
+ * the job to run as normal: a crashed process must never look like a fix.
+ */
+async function preCheckTargetTests(job: Job, context: NightContext, condition: string): Promise<boolean> {
+  const targets = job.targetTests;
+  if (targets === undefined || targets.length === 0) {
+    return false; // Nothing to compare against; run the job.
+  }
+  const worktreePath = context.patientPath;
+  const hasLockfile = await fileExists(path.join(worktreePath, "package-lock.json"));
+  const installCmd = patientInstallCommand(context.env, hasLockfile);
+  const installOutcome = await context.commandRunner(installCmd.file, installCmd.args, worktreePath);
+  if (installOutcome.exitCode !== 0) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.install_failed",
+      job: job.id,
+      detail: { condition, exitCode: installOutcome.exitCode },
+    });
+    return false; // Install failed, run the job
+  }
+  const testCmd = patientTestCommand(context.env);
+  const testOutcome = await context.commandRunner(testCmd.file, testCmd.args, worktreePath);
+  if (testOutcome.timedOut === true) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.error",
+      job: job.id,
+      detail: { condition, error: "the test run timed out" },
+    });
+    return false; // Timed out, run the job
+  }
+  const output = `${testOutcome.stdout}\n${testOutcome.stderr}`;
+  // The same two rules as the Verifier: enough assertions ran, and the target
+  // tests are compared with the failures by count. A run that cannot confirm
+  // both leaves the job to run as normal.
+  const counts = parseTestOutput(output);
+  if (counts === undefined) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.error",
+      job: job.id,
+      detail: { condition, error: "the test run reported no test counts" },
+    });
+    return false; // Crashed run, run the job
+  }
+  // The baseline total the triage "tests" checkpoint recorded, when both of
+  // its counts are numbers.
+  const triageRecords = await context.checkpoints.load();
+  const triageTests = triageRecords.find(
+    (entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done",
+  );
+  const detail = triageTests?.detail as { passed?: unknown; failed?: unknown } | undefined;
+  const baselinePassed = detail?.passed;
+  const baselineFailed = detail?.failed;
+  const baselineTotal =
+    typeof baselinePassed === "number" && typeof baselineFailed === "number" ? baselinePassed + baselineFailed : null;
+  const ranAssertions = (counts.passed ?? 0) + (counts.failed ?? 0);
+  if (baselineTotal !== null && ranAssertions < baselineTotal) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.error",
+      job: job.id,
+      detail: {
+        condition,
+        error: `only ${ranAssertions} of ${baselineTotal} baseline assertions ran, so the result cannot be trusted`,
+      },
+    });
+    return false; // Too few assertions ran, run the job
+  }
+  const failedNames = parseFailedTestNames(output);
+  if (failedNames.length === 0 && testOutcome.exitCode !== 0) {
+    await context.logger.log({
+      agent: NIGHT_AGENT,
+      event: "job.precheck.error",
+      job: job.id,
+      detail: { condition, error: "failing test names could not be read" },
+    });
+    return false; // Names unreadable on a failed run, run the job
+  }
+  const failingCounts = new Map<string, number>();
+  for (const name of failedNames) {
+    const key = canonicalTestName(name);
+    failingCounts.set(key, (failingCounts.get(key) ?? 0) + 1);
+  }
+  let stillFailing = false;
+  for (const target of targets) {
+    const key = canonicalTestName(target);
+    const left = failingCounts.get(key) ?? 0;
+    if (left > 0) {
+      stillFailing = true;
+      failingCounts.set(key, left - 1);
+    }
+  }
+  if (stillFailing) {
+    return false; // Target tests still fail; run the job
+  }
+  await context.logger.log({
+    agent: NIGHT_AGENT,
+    event: "job.already_done",
+    job: job.id,
+    detail: { condition },
+  });
+  return true;
+}
+
 async function runPlannedJob(
   job: Job,
   saved: StoredJobState | undefined,
@@ -857,7 +1175,7 @@ async function runPlannedJob(
     });
   }
 
-  while (attempt <= 2) {
+  while (attempt <= SECOND_PASS_ATTEMPT) {
     const running: StoredJobState = { status: "running", attempt, reasons };
     await context.checkpoints.markStep(NIGHT_AGENT, job.id, "running", undefined, running);
     const promptJob = attempt === 1 ? job : withFailureReasons(job, reasons);
@@ -873,6 +1191,7 @@ async function runPlannedJob(
         job: job.id,
         detail: { jobId: job.id, reason: outcome.noSafeFix },
       });
+      await rememberJobNoSafeFix(context, job, outcome.noSafeFix);
       return;
     }
     if (outcome.failure === undefined) {
@@ -950,7 +1269,7 @@ async function runPlannedJob(
     return;
   }
 
-  // A corrupt/manual checkpoint beyond attempt two must never create another retry.
+  // A corrupt/manual checkpoint beyond the third attempt must never create another retry.
   const needsHuman: StoredJobState = { status: "needs_human", attempt, reasons, lastRejectionStage: lastFailureStage };
   await context.checkpoints.markStep(NIGHT_AGENT, job.id, "done", undefined, needsHuman);
   await context.logger.log({
@@ -1093,9 +1412,25 @@ async function runAttempt(job: Job, attempt: number, context: NightContext): Pro
       checkpoints: context.checkpoints,
       attempt,
     });
-    return merge.passed
-      ? { merge }
-      : { failure: { stage: "merge", reasons: merge.reasons } };
+    if (!merge.passed) {
+      return { failure: { stage: "merge", reasons: merge.reasons } };
+    }
+    // The merge changed the patient: keep the verified counts as the baseline
+    // for the next job when they differ from what the night recorded.
+    await recordTestsLatest(context, verification);
+    // A partly fixed target-test job must not hide behind its merge: the note
+    // says what is left, and the next fix round plans what remains.
+    for (const note of verification.notes ?? []) {
+      if (isPartialFixNote(note)) {
+        await context.logger.log({
+          agent: NIGHT_AGENT,
+          event: "job.partial",
+          job: job.id,
+          detail: { jobId: job.id, note },
+        });
+      }
+    }
+    return { merge };
   } catch (error) {
     return rejectAttempt(context, job, "merge", [describe(error)]);
   }
@@ -1346,6 +1681,48 @@ function previousNightStart(records: CheckpointRecord[]): string | undefined {
     return (detail as { startedAt: string }).startedAt;
   }
   return started?.timestamp;
+}
+
+/**
+ * Whole seconds between the last event already written to the log file and
+ * now, so a restart states its gap openly instead of hiding it. A torn last
+ * line, from a kill mid-write, carries no event and is skipped; a file that
+ * holds nothing readable answers undefined and the detail drops the field.
+ */
+async function sinceLastEventSeconds(logger: JsonlLogger, now: () => Date): Promise<number | undefined> {
+  let content: string;
+  try {
+    content = await fs.readFile(logger.jsonlPath, "utf8");
+  } catch {
+    return undefined;
+  }
+  const lines = content.split("\n");
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = lines[index].trim();
+    if (line === "") {
+      continue;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      // The torn tail of a killed write: not an event, look further back.
+      continue;
+    }
+    if (typeof parsed !== "object" || parsed === null) {
+      continue;
+    }
+    const ts = (parsed as { ts?: unknown }).ts;
+    if (typeof ts !== "string") {
+      continue;
+    }
+    const lastMs = Date.parse(ts);
+    if (!Number.isFinite(lastMs)) {
+      continue;
+    }
+    return Math.floor((now().getTime() - lastMs) / 1000);
+  }
+  return undefined;
 }
 
 function readBudget(env: NodeJS.ProcessEnv, name: string, fallback: number): number {

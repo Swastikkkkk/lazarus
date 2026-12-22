@@ -78,7 +78,29 @@ describe("createReadNightTool", () => {
       skipped: 0,
       hoursOnShift: expect.any(Number),
       restarts: 2,
+      restartsDownSeconds: null,
     });
+  });
+
+  it("carries the restarts and the stated time down in the totals", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(
+        [
+          line("2026-12-22T21:00:00.000Z", "night", "night.started", { detail: { runId: "night-1" } }),
+          line("2026-12-22T21:15:00.000Z", "night", "night.resumed", { detail: { sinceLastEventSeconds: 900 } }),
+          line("2026-12-22T21:20:00.000Z", "night", "night.resumed", { detail: { sinceLastEventSeconds: 300 } }),
+          line("2026-12-22T21:25:00.000Z", "night", "night.finished", { detail: { reason: "plan_complete" } }),
+        ].join("\n"),
+      ),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: nurseEnv(),
+      jsonlPath: "runs/2026-12-22T21-00-00Z.jsonl",
+      runStamp: "2026-12-22T21-00-00Z",
+    });
+    const result = createReadNightTool(model).execute() as unknown as ReadNightPayload;
+    expect(result.totals.restarts).toBe(2);
+    expect(result.totals.restartsDownSeconds).toBe(1200);
   });
 
   it("includes gate conditions for merged jobs", () => {
@@ -89,6 +111,28 @@ describe("createReadNightTool", () => {
     expect(j01).toBeDefined();
     expect(j01?.gateConditions).toBeDefined();
     expect(Array.isArray(j01?.gateConditions)).toBe(true);
+  });
+
+  it("carries the partial text of a partly fixed merged job in its facts", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(
+        [
+          line(NIGHT_START, "night", "night.started", { detail: { runId: "night-9" } }),
+          line(NIGHT_START, "night", "job.started", { job: "J01", detail: { title: "Fix the 10 failing tests" } }),
+          line(NIGHT_START, "merge", "job.merged", { job: "J01", detail: { commitSha: "e".repeat(40) } }),
+          line(NIGHT_START, "night", "job.partial", { job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail: tests/a.test.js, tests/b.test.js" } }),
+        ].join("\n"),
+      ),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: nurseEnv(),
+      jsonlPath: "runs/2026-12-22T21-00-00Z.jsonl",
+      runStamp: "2026-12-22T21-00-00Z",
+    });
+    const payload = createReadNightTool(model).execute() as ReadNightPayload;
+    const j01 = payload.jobs.find((job) => job.id === "J01");
+    expect(j01?.status).toBe("merged");
+    expect(j01?.partial).toBe("fixed 8 of 10 target tests; 2 still fail");
   });
 });
 

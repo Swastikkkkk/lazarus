@@ -94,6 +94,7 @@ describe("createIssueTracker settings", () => {
 describe("createIssueTracker openIssue", () => {
   it("files an issue with the Bearer token and returns its number and url", async () => {
     const { tracker, requests } = makeTracker([
+      { status: 201, body: { id: 900, name: "night-job", color: "0e8a16" } },
       {
         status: 201,
         body: { number: 42, html_url: "https://github.com/acme/issues-patient/issues/42" },
@@ -110,10 +111,15 @@ describe("createIssueTracker openIssue", () => {
       number: 42,
       url: "https://github.com/acme/issues-patient/issues/42",
     });
-    expect(requests[0]?.url).toBe(`https://api.github.com${ISSUES_PATH}`);
+    // The label is prepared in the repo before the issue itself is filed.
+    expect(requests[0]?.url).toBe(`https://api.github.com/repos/${REPO}/labels`);
     expect(requests[0]?.method).toBe("POST");
-    expect(requests[0]?.headers.Authorization).toBe(`Bearer ${TOKEN}`);
-    expect(JSON.parse(requests[0]?.body ?? "{}")).toEqual({
+    // GitHub's label API wants the color without the leading "#".
+    expect(JSON.parse(requests[0]?.body ?? "{}")).toEqual({ name: "night-job", color: "0e8a16" });
+    expect(requests[1]?.url).toBe(`https://api.github.com${ISSUES_PATH}`);
+    expect(requests[1]?.method).toBe("POST");
+    expect(requests[1]?.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(requests[1]?.body ?? "{}")).toEqual({
       title: "Night job 17: fix the failing test",
       body: "Job details\nSecond line",
       labels: ["night-job"],
@@ -157,13 +163,158 @@ describe("createIssueTracker close", () => {
 
 describe("createIssueTracker label", () => {
   it("adds the label through the issue's labels endpoint", async () => {
-    const { tracker, requests } = makeTracker([{ status: 200, body: ["night-job"] }]);
+    const { tracker, requests } = makeTracker([
+      { status: 201, body: { id: 900, name: "night-job", color: "0e8a16" } },
+      { status: 200, body: ["night-job"] },
+    ]);
 
     await tracker.label(42, "night-job");
 
-    expect(requests[0]?.url).toBe(`https://api.github.com${ISSUES_PATH}/42/labels`);
+    expect(requests).toHaveLength(2);
+    // The label is prepared in the repo before the issue call that needs it.
+    expect(requests[0]?.url).toBe(`https://api.github.com/repos/${REPO}/labels`);
     expect(requests[0]?.method).toBe("POST");
-    expect(JSON.parse(requests[0]?.body ?? "{}")).toEqual({ labels: ["night-job"] });
+    expect(requests[1]?.url).toBe(`https://api.github.com${ISSUES_PATH}/42/labels`);
+    expect(requests[1]?.method).toBe("POST");
+    expect(JSON.parse(requests[1]?.body ?? "{}")).toEqual({ labels: ["night-job"] });
+  });
+});
+
+describe("createIssueTracker label preparation", () => {
+  const LABELS_URL = `https://api.github.com/repos/${REPO}/labels`;
+
+  function labelRequests(requests: CapturedRequest[]): CapturedRequest[] {
+    return requests.filter((request) => request.url === LABELS_URL);
+  }
+
+  it("makes one label request when two issues open at once with the same label", async () => {
+    const { tracker, requests } = makeTracker([
+      { status: 201, body: { id: 900, name: "night-job", color: "0e8a16" } },
+      { status: 201, body: { number: 41, html_url: "https://github.com/acme/issues-patient/issues/41" } },
+      { status: 201, body: { number: 42, html_url: "https://github.com/acme/issues-patient/issues/42" } },
+    ]);
+
+    const opened = await Promise.all([
+      tracker.openIssue({ title: "One", body: "b", labels: ["night-job"] }),
+      tracker.openIssue({ title: "Two", body: "b", labels: ["night-job"] }),
+    ]);
+
+    expect(labelRequests(requests)).toHaveLength(1);
+    expect(labelRequests(requests)[0]?.method).toBe("POST");
+    expect(JSON.parse(labelRequests(requests)[0]?.body ?? "{}")).toEqual({
+      name: "night-job",
+      color: "0e8a16",
+    });
+    expect(opened.map((issue) => issue.number).sort()).toEqual([41, 42]);
+    const issueRequests = requests.filter((request) => request.url === `https://api.github.com${ISSUES_PATH}`);
+    expect(issueRequests).toHaveLength(2);
+    expect(issueRequests.map((request) => JSON.parse(request.body ?? "{}").title).sort()).toEqual(["One", "Two"]);
+  });
+
+  it("remembers a 422 whose body says the label already exists", async () => {
+    const { tracker, requests } = makeTracker([
+      {
+        status: 422,
+        body: {
+          message: "Validation Failed",
+          errors: [{ resource: "Label", code: "already_exists", field: "color" }],
+        },
+      },
+      { status: 201, body: { number: 41, html_url: "https://github.com/acme/issues-patient/issues/41" } },
+      { status: 201, body: { number: 42, html_url: "https://github.com/acme/issues-patient/issues/42" } },
+    ]);
+
+    const first = await tracker.openIssue({ title: "One", body: "b", labels: ["night-job"] });
+    const second = await tracker.openIssue({ title: "Two", body: "b", labels: ["night-job"] });
+
+    expect(first.number).toBe(41);
+    expect(second.number).toBe(42);
+    // The "already exists" answer is kept: the next call does not ask again.
+    expect(labelRequests(requests)).toHaveLength(1);
+  });
+
+  it("forgets a 422 that is not already_exists and retries the label on the next call", async () => {
+    const { tracker, requests } = makeTracker([
+      { status: 422, body: { message: "Validation Failed", errors: [{ resource: "Label", code: "invalid" }] } },
+      { status: 201, body: { number: 41, html_url: "https://github.com/acme/issues-patient/issues/41" } },
+      { status: 201, body: { id: 901, name: "night-job", color: "0e8a16" } },
+      { status: 201, body: { number: 42, html_url: "https://github.com/acme/issues-patient/issues/42" } },
+    ]);
+
+    const first = await tracker.openIssue({ title: "One", body: "b", labels: ["night-job"] });
+    const second = await tracker.openIssue({ title: "Two", body: "b", labels: ["night-job"] });
+
+    // The issue still opens; the failed label is forgotten and retried.
+    expect(first.number).toBe(41);
+    expect(second.number).toBe(42);
+    expect(labelRequests(requests)).toHaveLength(2);
+  });
+
+  it("treats a 422 whose body does not parse as a failure and retries the label", async () => {
+    const { tracker, requests } = makeTracker([
+      { status: 422, body: "<html>not json</html>" },
+      { status: 201, body: { number: 41, html_url: "https://github.com/acme/issues-patient/issues/41" } },
+      { status: 201, body: { id: 901, name: "night-job", color: "0e8a16" } },
+      { status: 201, body: { number: 42, html_url: "https://github.com/acme/issues-patient/issues/42" } },
+    ]);
+
+    const first = await tracker.openIssue({ title: "One", body: "b", labels: ["night-job"] });
+    const second = await tracker.openIssue({ title: "Two", body: "b", labels: ["night-job"] });
+
+    expect(first.number).toBe(41);
+    expect(second.number).toBe(42);
+    expect(labelRequests(requests)).toHaveLength(2);
+  });
+
+  it("does not read a 422 body without an already_exists entry as the label existing", async () => {
+    const bodies: unknown[] = [
+      { message: "Validation Failed" },
+      '"just a string"',
+      { errors: "already_exists" },
+      { errors: [null, "already_exists"] },
+      { errors: [{ message: "Validation Failed" }] },
+    ];
+    for (const body of bodies) {
+      const { tracker, requests } = makeTracker([
+        { status: 422, body },
+        { status: 201, body: { number: 42, html_url: "https://github.com/acme/issues-patient/issues/42" } },
+      ]);
+
+      const issue = await tracker.openIssue({ title: "One", body: "b", labels: ["night-job"] });
+
+      // The label is not made sure, but the issue call still goes on.
+      expect(issue.number).toBe(42);
+      expect(labelRequests(requests)).toHaveLength(1);
+    }
+  });
+
+  it("still opens the issue when preparing the label fails, and retries the label on the next call", async () => {
+    const { tracker, requests } = makeTracker([
+      { status: 500, body: { message: "Server Error" } },
+      { status: 201, body: { number: 41, html_url: "https://github.com/acme/issues-patient/issues/41" } },
+      { status: 201, body: { id: 901, name: "night-job", color: "0e8a16" } },
+      { status: 201, body: { number: 42, html_url: "https://github.com/acme/issues-patient/issues/42" } },
+    ]);
+
+    const first = await tracker.openIssue({ title: "One", body: "b", labels: ["night-job"] });
+    const second = await tracker.openIssue({ title: "Two", body: "b", labels: ["night-job"] });
+
+    expect(first.number).toBe(41);
+    expect(second.number).toBe(42);
+    expect(labelRequests(requests)).toHaveLength(2);
+  });
+
+  it("asks GitHub for a label once across later calls", async () => {
+    const { tracker, requests } = makeTracker([
+      { status: 201, body: { id: 900, name: "night-job", color: "0e8a16" } },
+      { status: 201, body: { number: 41, html_url: "https://github.com/acme/issues-patient/issues/41" } },
+      { status: 201, body: { number: 42, html_url: "https://github.com/acme/issues-patient/issues/42" } },
+    ]);
+
+    await tracker.openIssue({ title: "One", body: "b", labels: ["night-job"] });
+    await tracker.openIssue({ title: "Two", body: "b", labels: ["night-job"] });
+
+    expect(labelRequests(requests)).toHaveLength(1);
   });
 });
 

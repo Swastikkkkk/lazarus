@@ -64,6 +64,17 @@ describe("timeline", () => {
     expect(timeline).toContain("gate OK");
   });
 
+  it("shows a partly fixed job with its note, and the bare mark without one", () => {
+    const raw = [
+      line(NIGHT_START, "night", "job.merged", { job: "J01", detail: { commitSha: "abc" } }),
+      line(NIGHT_START, "night", "job.partial", { job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } }),
+      line(NIGHT_START, "night", "job.partial", { job: "J02", detail: { jobId: "J02" } }),
+    ].join("\n");
+    const timeline = renderTimelineText(parseNightEvents(raw));
+    expect(timeline).toContain("job.partial [J01] partly fixed: fixed 8 of 10 target tests; 2 still fail");
+    expect(timeline).toContain("job.partial [J02] partly fixed");
+  });
+
   it("keeps an unknown event in the timeline instead of dropping it", () => {
     const raw = line(NIGHT_START, "surgeon", "surgeon.newThing", { job: "J01", detail: { note: "hello" } });
     const timeline = renderTimelineText(parseNightEvents(raw));

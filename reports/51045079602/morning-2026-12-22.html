@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">
+<title>Lazarus chart: request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Poppins, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+.monitor {
+  background: #0d0f10;
+  color: #e6e8e6;
+  border: 1px solid #23272a;
+  border-radius: 12px;
+  padding: 20px;
+}
+.monitor h2 {
+  color: #9aa0a6;
+  border-bottom: none;
+}
+.monitor-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+@media (max-width: 700px) {
+  .monitor-tiles { grid-template-columns: repeat(2, 1fr); }
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid #23272a;
+  border-radius: 10px;
+  padding: 12px;
+}
+.tile-label { display: block; font-size: 12px; color: #9aa0a6; }
+.tile-value { display: block; font-size: 26px; font-weight: 600; line-height: 1.1; }
+.tile-change { display: block; font-size: 12px; color: #9aa0a6; }
+.tile-trend { display: block; font-size: 12px; font-weight: 500; }
+.tile-trend-better { color: #8fd6a6; }
+.tile-trend-worse { color: #d6c38f; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-22T11:25:33.427Z</dd></div><div class="fact"><dt>Discharged</dt><dd>2026-12-22T11:58:33.152Z</dd></div><div class="fact"><dt>Hours on shift</dt><dd><a href="../../runs/2026-12-22T11-25-33Z.jsonl">0.5</a></dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="../../runs/2026-12-22T11-25-33Z.jsonl">0</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace trace_bce04825-742f-421b-afce-f0529856adcf, path agent</dd></div><div class="fact"><dt>Chart source</dt><dd><a href="../../runs/2026-12-22T11-25-33Z.jsonl">2026-12-22T11-25-33Z.jsonl</a></dd></div></dl>
+</header>
+<section class="monitor">
+<h2>Patient monitor</h2>
+<svg class="monitor-svg" viewBox="0 0 1000 180" preserveAspectRatio="none" width="100%" height="180">
+<path class="trace" d="M 0 110 L 645 110 L 649 102 L 653 110 L 655 120 L 657 25 L 660 135 L 663 110 L 669 100 L 675 110 L 982 110 L 988 128 L 994 110 L 1000 110" fill="none" stroke="#8fd6a6" stroke-width="2"/>
+<text class="beat-label" x="657" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J04</text>
+<text class="beat-label" x="988" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J01</text>
+</svg>
+<div class="monitor-tiles"><div class="tile"><span class="tile-label">Critical warnings</span><span class="tile-value">0</span><span class="tile-change">before 0 after 0</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">High warnings</span><span class="tile-value">0</span><span class="tile-change">before 0 after 0</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">All warnings</span><span class="tile-value">8</span><span class="tile-change">before 8 after 8</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">Merged</span><span class="tile-value">1</span></div><div class="tile"><span class="tile-label">No safe fix</span><span class="tile-value">0</span></div><div class="tile"><span class="tile-label">Needs a person</span><span class="tile-value">1</span></div><div class="tile"><span class="tile-label">Hours on shift</span><span class="tile-value">0.5</span></div><div class="tile"><span class="tile-label">Shift handovers</span><span class="tile-value">0</span></div></div>
+</section>
+<section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
+<p class="attribution">(written by the model)</p>
+<p><strong>Headline:</strong> J04 partly fixed 16 of 20 tests; J01 needs human after SonarQube gate failure</p>
+<strong>Notes:</strong>
+<ul>
+<li>J04 merged after fixing 16 of 20 target tests in tests/test-tunnel.js with 4 tests still failing</li>
+<li>J01 stopped at surgeon stage after 2 attempts because SonarQube quality gate failed and no time remained for retry</li>
+<li>All quality gate conditions passed for J04 including reliability security maintainability and security hotspots reviewed</li>
+<li>Shift completed in 0.5 hours with 1 merged job and 1 job needing human intervention</li>
+</ul>
+<strong>Next night:</strong>
+<ul>
+<li>Investigate J01 SonarQube quality gate failure and plan fix for next shift</li>
+<li>Address the 4 remaining failing tests in tests/test-tunnel.js from J04 partial fix</li>
+<li>Review surgeon stage time limits to prevent premature human escalation</li>
+</ul></section>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="../../runs/2026-12-22T11-25-33Z.jsonl">passing</a></td><td><a href="../../runs/2026-12-22T11-25-33Z.jsonl">passing</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="../../runs/2026-12-22T11-25-33Z.jsonl">1476</a></td><td><a href="../../runs/2026-12-22T11-25-33Z.jsonl">1502</a></td><td><span class="arrow">↑</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.5%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.6%</a></td><td><span class="arrow">↑</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="../../runs/2026-12-22T11-25-33Z.jsonl">8</a></td><td><a href="../../runs/2026-12-22T11-25-33Z.jsonl">8</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="../../runs/2026-12-22T11-25-33Z.jsonl">2</a></td><td><a href="../../runs/2026-12-22T11-25-33Z.jsonl">2</a></td><td><span class="arrow">→</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">11:25:33 night    night.started night opened for master
+11:25:33 triage   triage.step.started [triage] admission step install started
+11:25:47 triage   triage.step.finished [triage] admission step install done
+11:25:47 triage   triage.step.started [triage] admission step build started
+11:25:47 triage   triage.step.finished [triage] admission step build done
+11:25:47 triage   triage.step.started [triage] admission step tests started
+11:25:53 triage   triage.step.finished [triage] admission step tests done
+11:25:53 triage   triage.step.started [triage] admission step audit started
+11:25:55 triage   triage.step.finished [triage] admission step audit done
+11:25:55 triage   triage.step.started [triage] admission step outdated started
+11:25:56 triage   triage.step.finished [triage] admission step outdated done
+11:25:56 triage   triage.step.started [triage] admission step sonar started
+11:25:56 triage   triage.step.finished [triage] admission step sonar done
+11:25:56 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 8 findings, 2 outdated deps
+11:26:03 triage   triage.diagnosis {&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model diagnosis accepted&quot;,&quot;summary&quot;:&quot;34 tests fail due to expired certificates and tunnelin...
+11:26:16 planner  planner.lessons {&quot;count&quot;:0,&quot;demoted&quot;:[]}
+11:26:16 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;nvidia/nemotron-3-ultra-550b-a55b&quot;,&quot;droppedJob...
+11:26:16 planner  planner.plan {&quot;jobs&quot;:[{&quot;id&quot;:&quot;J04&quot;,&quot;title&quot;:&quot;Fix the 20 failing tests in tests/test-tunnel.js&quot;,&quot;concern&quot;:&quot;tests&quot;,&quot;doneCondition&quot;:&quot;th...
+11:26:22 night    job.started [J04] started: Fix the 20 failing tests in tests/test-tunnel.js
+11:26:22 surgeon  surgeon.started [J04] worktree on branch lazarus/job-J04
+11:27:13 surgeon  surgeon.model_failed_fast [J04] {&quot;model&quot;:&quot;nvidia/nemotron-3-ultra-550b-a55b&quot;,&quot;profile&quot;:&quot;nvidia&quot;,&quot;afterSeconds&quot;:51,&quot;exitCode&quot;:1}
+11:46:23 surgeon  tirion.finished [J04] CRASH: Tirion exited with code 1
+11:46:23 surgeon  tirion.incomplete [J04] {&quot;exitCode&quot;:1,&quot;reason&quot;:null}
+11:46:23 surgeon  surgeon.committed [J04] {&quot;commitSha&quot;:&quot;08ee9ec33ff8513bb18819a590550491028ab304&quot;}
+11:46:30 verifier tests.result [J04] tests passed: 1502 passed, 8 failed, coverage 92.97%
+11:47:14 gate     gate.result [J04] quality gate OK
+11:47:14 merge    job.merged [J04] merged as 08ee9ec33f
+11:47:14 night    job.partial [J04] partly fixed: fixed 16 of 20 target tests; 4 still fail: https over http, tunnel=false &gt; should be equivalent, http-&gt;https over http, tunnel=false &gt; should be equivalent, https-&gt;http over http, tunnel=false &gt; should be equivalent, https-&gt;https over http, tunnel=false &gt; should be equivalent
+11:47:20 night    job.already_done [J03] {&quot;condition&quot;:&quot;the 10 failing tests in tests/test-https.js pass and no other test starts failing&quot;}
+11:47:26 night    job.started [J01] started: Fix the 2 failing tests in tests/test-agentOptions.js
+11:47:26 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+11:57:13 surgeon  surgeon.kept_partial_work [J01] {&quot;model&quot;:&quot;nvidia/nemotron-3-ultra-550b-a55b&quot;,&quot;profile&quot;:&quot;nvidia&quot;,&quot;afterSeconds&quot;:587,&quot;reason&quot;:&quot;recovery_exhausted&quot;}
+11:57:13 surgeon  tirion.finished [J01] CRASH: Tirion exited with code 1
+11:57:13 surgeon  tirion.incomplete [J01] {&quot;exitCode&quot;:1,&quot;reason&quot;:&quot;recovery_exhausted&quot;}
+11:57:13 surgeon  surgeon.committed [J01] {&quot;commitSha&quot;:&quot;04415e94389378d67b7de5cdf4a16bcf567b17a7&quot;}
+11:57:20 verifier tests.result [J01] tests passed: 1504 passed, 6 failed, coverage 93.07%
+11:57:52 gate     gate.result [J01] quality gate ERROR: SonarQube quality gate failed
+11:57:52 gate     job.rejected [J01] REJECTED at gate: SonarQube quality gate failed
+11:57:52 gate     gate.restore.start [J01] {&quot;targetPath&quot;:&quot;/home/runner/work/lazarus/lazarus/workspace/target&quot;,&quot;projectVersion&quot;:&quot;night-51045079602-J01-restore&quot;}
+11:58:24 gate     gate.restored [J01] {&quot;ok&quot;:true,&quot;reason&quot;:&quot;&quot;}
+11:58:24 night    night.time_left [J01] {&quot;minutesLeft&quot;:25,&quot;needMinutes&quot;:28,&quot;jobId&quot;:&quot;J01&quot;,&quot;attempt&quot;:2}
+11:58:24 night    job.needs_human [J01] NEEDS HUMAN after 2 attempts: SonarQube quality gate failed; no time left for a retry
+11:58:24 night    night.second_pass.started {&quot;jobs&quot;:[&quot;J01&quot;]}
+11:58:24 night    night.time_left [J01] {&quot;minutesLeft&quot;:25,&quot;needMinutes&quot;:28,&quot;jobId&quot;:&quot;J01&quot;,&quot;attempt&quot;:3}
+11:58:24 night    night.second_pass.finished {&quot;merged&quot;:0,&quot;stillNeedsHuman&quot;:0,&quot;skippedForTime&quot;:1}
+11:58:24 triage   triage.step.started [triage] admission step install started
+11:58:25 triage   triage.step.finished [triage] admission step install done
+11:58:25 triage   triage.step.started [triage] admission step build started
+11:58:25 triage   triage.step.finished [triage] admission step build done
+11:58:25 triage   triage.step.started [triage] admission step tests started
+11:58:30 triage   triage.step.finished [triage] admission step tests done
+11:58:30 triage   triage.step.started [triage] admission step audit started
+11:58:31 triage   triage.step.finished [triage] admission step audit done
+11:58:31 triage   triage.step.started [triage] admission step outdated started
+11:58:32 triage   triage.step.finished [triage] admission step outdated done
+11:58:32 triage   triage.step.started [triage] admission step sonar started
+11:58:33 triage   triage.step.finished [triage] admission step sonar done
+11:58:33 triage   triage.vitals [triage] vitals recorded: build passing, tests 1502 passed / 8 failed, audit 8 findings, 2 outdated deps
+11:58:33 triage   triage.vitals [triage-after] vitals recorded: build passing, tests 1502 passed / 8 failed, audit 8 findings, 2 outdated deps
+11:58:33 night    night.finished night closed: NIGHT_MAX_HOURS, 1 merged, 1 needs-human</pre></section>
+<section class="block"><h2>Treatment log</h2><ul><li><span class="treatment-title">J04 Fix the 20 failing tests in tests/test-tunnel.js (fixed 16 of 20 target tests; 4 still fail)</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/08ee9ec33ff8513bb18819a590550491028ab304">08ee9ec33f</a> <span class="commit-message">merge job J04: Fix the 20 failing tests in tests/test-tunnel.js (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_26e11d4f-44f9-4091-99d2-835f04fa2e56, trace_fd6f347d-4cca-451d-b274-074d28a27f45
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li></ul></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">rejected fix</span> J01 was rejected at gate: SonarQube quality gate failed</li>
+<li><span class="kind">needs a human</span> J01 needs a human after 2 attempts: SonarQube quality gate failed; no time left for a retry</li>
+<li><span class="kind">skipped</span> J01: not enough time left in the night</li>
+<li><span class="kind">skipped</span> J01: not enough time left in the night</li>
+<li><span class="kind">crash</span> J04: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J01: Tirion exited with code 1</li></ul></section>
+<section class="block"><h2>No safe fix</h2><p>None. Every critical and high advisory has a planned fix job.</p></section>
+
+<section id="futureagi">
+<h2>Checked by Future AGI</h2>
+<p>Future AGI: 3 of 3 offline checks passed, cloud scores off (no Future AGI keys)</p>
+<table>
+<tr><th>Check</th><th>Metric</th><th>Score</th><th>Result</th></tr>
+<tr><td>handover</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J04</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J04</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
+</table>
+</section>
+</main>
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script>
+window.addEventListener("DOMContentLoaded", function () {
+  if (!window.gsap) {
+    return;
+  }
+  var trace = document.querySelector(".monitor .trace");
+  if (trace) {
+    var length = trace.getTotalLength();
+    trace.style.strokeDasharray = String(length);
+    trace.style.strokeDashoffset = String(length);
+    window.gsap.to(trace, { strokeDashoffset: 0, duration: 3.5, ease: "none" });
+  }
+  window.gsap.from(".monitor .beat-label", { opacity: 0, duration: 0.6, stagger: 0.05 });
+  window.gsap.from(".monitor .tile", { y: 12, opacity: 0, duration: 0.5, stagger: 0.06 });
+});
+</script>
+</body>
+</html>

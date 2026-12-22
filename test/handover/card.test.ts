@@ -107,6 +107,7 @@ function night6Model(overrides: Partial<MorningModel> = {}): MorningModel {
     runStamp: "2026-12-20T20-00-00Z",
     noSafeFix: [],
     skippedNoSafeFix: [],
+    knownNoSafeFix: [],
     jobNoSafeFix: [
       { jobId: "J04", title: "Pin lodash to a patched version", reason: "no safe fix: no patched release yet" },
       { jobId: "J05", title: "Update axios past the advisory", reason: "no safe fix: the fix breaks the tests" },
@@ -116,6 +117,19 @@ function night6Model(overrides: Partial<MorningModel> = {}): MorningModel {
 }
 
 describe("buildChatCard", () => {
+  it("shows the partial text on a merged bullet and cuts only a long title", () => {
+    const longTitle = "Fix the very long failing test description that keeps going on and on past the budget";
+    const model = night6Model({
+      treatments: [
+        makeTreatment({ jobId: "J02", title: "Update uuid to the latest version", partial: "fixed 8 of 10 target tests; 2 still fail" }),
+        makeTreatment({ jobId: "J06", title: longTitle, partial: "fixed 8 of 10 target tests; 2 still fail" }),
+      ],
+    });
+    const { text } = buildChatCard(model);
+    expect(text).toContain("• J02 Update uuid to the latest version (fixed 8 of 10 target tests; 2 still fail)");
+    expect(text).toContain(`• J06 ${longTitle.slice(0, 67).trimEnd()}... (fixed 8 of 10 target tests; 2 still fail)`);
+  });
+
   it("builds the night 6 card with the exact first four lines", () => {
     const { subject, text } = buildChatCard(night6Model());
     expect(subject).toBe("Lazarus night report: 2 fixes merged on request");

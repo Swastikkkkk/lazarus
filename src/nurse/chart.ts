@@ -21,6 +21,7 @@ import {
   jobNoSafeFixEntries,
   nightFinish,
   nightStartedAt,
+  restartsDownSeconds,
   type JobNoSafeFixEntry,
   type NightEvent,
 } from "./events.js";
@@ -28,6 +29,7 @@ import { buildMonitor, type MonitorModel } from "./monitor.js";
 import { commitUrl, sonarDashboardUrl, workflowRunUrl } from "./proof.js";
 import { renderTimelineText } from "./timeline.js";
 import { diffVitals, toVitalsSnapshot, type VitalsRow, type VitalsSnapshot } from "./vitals.js";
+import type { NoSafeFixEntry as KnownNoSafeFixEntry } from "../memory/no-safe-fix.js";
 
 export type { JobNoSafeFixEntry } from "./events.js";
 
@@ -35,6 +37,8 @@ export type { JobNoSafeFixEntry } from "./events.js";
 export interface TreatmentEntry {
   jobId: string;
   title: string;
+  /** The partial text of a job only partly fixed: its job.partial note up to the first list of names. Absent when the job was fully fixed. */
+  partial?: string;
   /** The message the merge wrote for this commit. */
   commitMessage: string;
   commitSha: string | null;
@@ -65,6 +69,12 @@ export interface MorningModel {
   dischargedAt: string | null;
   hoursOnShift: number | null;
   restarts: number;
+  /**
+   * The total seconds of the gaps the restarts stated (the sinceLastEventSeconds
+   * of their night.resumed events); null when no restart stated one, so the
+   * reports show no time-down line rather than a guess.
+   */
+  restartsDownSeconds?: number | null;
   /** Local proof path every count taken from the log links to. */
   logProofPath: string | null;
   /** Every log file of the night, in the order the files ran; more than one when the night ran in several legs. */
@@ -86,6 +96,8 @@ export interface MorningModel {
   skippedNoSafeFix: SkippedNoSafeFixEntry[];
   /** Jobs the Surgeon refused as unsafe (job.no_safe_fix events): honest refusals, not failures. */
   jobNoSafeFix?: JobNoSafeFixEntry[];
+  /** Findings the crew remembers as having no safe fix (from no-safe-fix.json). */
+  knownNoSafeFix: KnownNoSafeFixEntry[];
   /** The ICU monitor view's numbers for the night: its beats and its tiles. */
   monitor?: MonitorModel;
 }
@@ -93,6 +105,32 @@ export interface MorningModel {
 /** A refused job's label: "J09 (its title)" when the log has a title, else the job id. */
 export function noSafeFixJobLabel(entry: Pick<JobNoSafeFixEntry, "jobId" | "title">): string {
   return entry.title === undefined ? entry.jobId : `${entry.jobId} (${entry.title})`;
+}
+
+/**
+ * A number of seconds as a short readable span: "1h 2m 5s", "45s", "0s". Zero
+ * hours and zero minutes drop out; a span under a whole second reads "0s", and
+ * an unreadable or non-positive total reads "0s" too, never a crash.
+ */
+export function formatDurationSeconds(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return "0s";
+  }
+  const seconds = Math.floor(totalSeconds);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = seconds % 60;
+  const parts: string[] = [];
+  if (hours > 0) {
+    parts.push(`${hours}h`);
+  }
+  if (minutes > 0) {
+    parts.push(`${minutes}m`);
+  }
+  if (rest > 0 || parts.length === 0) {
+    parts.push(`${rest}s`);
+  }
+  return parts.join(" ");
 }
 
 /** A security advisory that the planner could not produce a safe fix job for. */
@@ -125,6 +163,8 @@ export interface ChartInput {
   /** Every log file of the night, in the order the files ran. Defaults to the one jsonlPath. */
   logProofPaths?: readonly string[];
   runStamp: string | null;
+  /** The remembered no-safe-fix findings, when the caller read them. Defaults to none. */
+  knownNoSafeFix?: readonly KnownNoSafeFixEntry[];
   /** SonarQube base URL override, for tests only. */
   sonarBaseUrl?: string;
 }
@@ -156,6 +196,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
 
   const titles = titlesByJob(ordered);
   const merges = mergedJobs(ordered, input.checkpointRecords);
+  const partials = partialTextByJob(ordered);
   const gateUrls = gateLinks(ordered, projectKey, input.sonarBaseUrl);
   const traces = traceIdsByJob(ordered);
   const sessions = input.sessionIds;
@@ -167,6 +208,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     return {
       jobId: merge.jobId,
       title,
+      partial: partials.get(merge.jobId),
       commitMessage: commitMessageFor(merge.jobId, title),
       commitSha: merge.commitSha,
       commitLink: merge.commitSha === null ? null : commitUrl(input.env.TARGET_REPO_URL ?? "", merge.commitSha),
@@ -186,6 +228,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
   const skippedNoSafeFix = extractSkippedNoSafeFix(ordered);
   const hoursOnShift = hoursBetween(admittedAt, dischargedAt);
   const restarts = countRestarts(ordered);
+  const restartsDown = restartsDownSeconds(ordered);
   const monitor = buildMonitor(ordered, { admittedAt, dischargedAt, hoursOnShift, restarts });
 
   return {
@@ -194,6 +237,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     dischargedAt,
     hoursOnShift,
     restarts,
+    restartsDownSeconds: restartsDown,
     logProofPath: input.jsonlPath,
     logProofPaths,
     vitalsRows,
@@ -207,6 +251,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     noSafeFix,
     skippedNoSafeFix,
     jobNoSafeFix: jobNoSafeFixEntries(ordered),
+    knownNoSafeFix: [...(input.knownNoSafeFix ?? [])],
     monitor,
   };
 }
@@ -284,6 +329,32 @@ export function mergedJobs(
 
 function commitMessageFor(jobId: string, title: string): string {
   return title === "" ? `merge job ${jobId}` : `merge job ${jobId}: ${title} (gate passed)`;
+}
+
+/**
+ * Per job, the partial text of its last job.partial event: the note up to the
+ * first list of names, "fixed 8 of 10 target tests; 2 still fail". A job
+ * without a job.partial event has no entry, so fully fixed jobs stay clean.
+ */
+export function partialTextByJob(ordered: readonly NightEvent[]): Map<string, string> {
+  const byJob = new Map<string, string>();
+  for (const event of ordered) {
+    if (event.event !== "job.partial" || event.job === undefined) {
+      continue;
+    }
+    const note = detailString(event, "note");
+    if (note === undefined) {
+      continue;
+    }
+    byJob.set(event.job, noteHead(note));
+  }
+  return byJob;
+}
+
+/** Cuts a job.partial note at the first list of names: everything before the ": " that opens them. */
+function noteHead(note: string): string {
+  const cut = note.indexOf(": ");
+  return cut === -1 ? note : note.slice(0, cut);
 }
 
 interface GateLink {

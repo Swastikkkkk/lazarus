@@ -1,0 +1,41 @@
+{
+  "local": [
+    {
+      "name": "handover",
+      "metric": "length_less_than",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J01",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J01",
+      "metric": "length_less_than",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J04",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J04",
+      "metric": "length_less_than",
+      "score": 1,
+      "passed": true
+    }
+  ],
+  "cloud": [],
+  "summary": {
+    "scored": 0,
+    "passed": 5,
+    "lowest": null,
+    "text": "Future AGI: 5 of 5 offline checks passed, cloud scores off (no Future AGI keys)"
+  }
+}

@@ -10,6 +10,12 @@ interface CapturedRequest {
 
 interface FakeAnswer {
   status?: number;
+  /** Response headers, like a Retry-After on a 429. */
+  headers?: Record<string, string>;
+  /** A JSON body to answer with; defaults to {"ok":true}. */
+  body?: unknown;
+  /** A raw text body that is not JSON, for bodies that fail to parse. */
+  rawBody?: string;
   /** Reject with this error instead of answering. */
   error?: unknown;
   /** Never answer on its own: only the abort signal settles the request. */
@@ -35,7 +41,8 @@ function fakeFetch(answers: FakeAnswer[]): { fetch: typeof fetch; requests: Capt
     }
     if (answer.error !== undefined) throw answer.error;
     const status = answer.status ?? 200;
-    return new Response(JSON.stringify({ ok: true }), { status });
+    const text = answer.rawBody ?? JSON.stringify(answer.body ?? { ok: true });
+    return new Response(text, { status, headers: answer.headers });
   });
   return { fetch: fetchImpl as unknown as typeof fetch, requests };
 }
@@ -128,19 +135,43 @@ describe("createJiraNotifier.notify", () => {
   });
 
   it("returns false when one webhook fails and still posts to the other", async () => {
-    const fake = fakeFetch([{ status: 500 }, { status: 200 }]);
-    const notifier = createJiraNotifier({ env: ENV, fetch: fake.fetch });
+    const sleeps: number[] = [];
+    // Discord's 500 fails all three tries; Slack's 200 answers every line.
+    const fake = fakeFetch([{ status: 500 }, { status: 200 }, { status: 500 }, { status: 500 }]);
+    const notifier = createJiraNotifier({
+      env: ENV,
+      fetch: fake.fetch,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
     await expect(notifier?.notify("line")).resolves.toBe(false);
-    expect(fake.requests).toHaveLength(2);
+    // The default backoff stands between the failed tries: 1 then 2 seconds.
+    expect(sleeps).toEqual([1000, 2000]);
+    // Slack still got its line: one request to Slack, three failed tries to Discord.
+    expect(fake.requests).toHaveLength(4);
+    expect(fake.requests[1]?.url).toBe(SLACK_URL);
+    expect(notifier?.lastFailures()).toEqual(["Discord post failed with status 500 after 3 tries"]);
   });
 
   it("returns false without throwing or logging when a webhook's fetch rejects", async () => {
     const logs = vi.spyOn(console, "log");
     const errors = vi.spyOn(console, "error");
     const warns = vi.spyOn(console, "warn");
-    const fake = fakeFetch([{ error: new Error(`fetch failed for ${SLACK_URL}`) }, { status: 200 }]);
-    const notifier = createJiraNotifier({ env: ENV, fetch: fake.fetch });
+    const fake = fakeFetch([
+      { error: new Error(`fetch failed for ${SLACK_URL}`) },
+      { status: 200 },
+      { error: new Error("still down") },
+      { error: new Error("still down") },
+    ]);
+    const notifier = createJiraNotifier({
+      env: ENV,
+      fetch: fake.fetch,
+      sleep: async () => {},
+    });
     await expect(notifier?.notify("line")).resolves.toBe(false);
+    // The failure text carries no status and, above all, no URL.
+    expect(notifier?.lastFailures()).toEqual(["Discord post failed after 3 tries"]);
     // The URL rides along in the underlying error but must never surface:
     // no thrown error, no log line, no return text carries it.
     for (const spy of [logs, errors, warns]) {
@@ -153,11 +184,195 @@ describe("createJiraNotifier.notify", () => {
 
   it("aborts a webhook that does not answer within 10 seconds", async () => {
     vi.useFakeTimers();
-    const fake = fakeFetch([{ hang: true }, { status: 200 }]);
+    // Both webhooks hang on every try: three tries each, aborting at 10
+    // seconds, with the default 1 and 2 second waits between the tries.
+    const fake = fakeFetch([
+      { hang: true },
+      { hang: true },
+      { hang: true },
+      { hang: true },
+      { hang: true },
+      { hang: true },
+    ]);
     const notifier = createJiraNotifier({ env: ENV, fetch: fake.fetch });
     const result = notifier?.notify("line");
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(33_000);
     await expect(result).resolves.toBe(false);
+    expect(fake.requests).toHaveLength(6);
+  });
+});
+
+describe("createJiraNotifier retries and order", () => {
+  const noWait = async (): Promise<void> => {};
+
+  it("posts one at a time per webhook, in the order notify was called", async () => {
+    const order: string[] = [];
+    const inFlight = new Map<string, number>();
+    let maxPerWebhook = 0;
+    const fetchImpl = vi.fn(async (url: unknown, init: RequestInit | undefined) => {
+      const webhook = String(url) === DISCORD_URL ? "discord" : "slack";
+      const now = (inFlight.get(webhook) ?? 0) + 1;
+      inFlight.set(webhook, now);
+      if (now > maxPerWebhook) maxPerWebhook = now;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const body = JSON.parse(init?.body ?? "{}") as { content?: string; text?: string };
+      order.push(`${webhook}:${body.content ?? body.text ?? ""}`);
+      inFlight.set(webhook, now - 1);
+      return new Response("{}", { status: 200 });
+    });
+    const notifier = createJiraNotifier({
+      env: ENV,
+      fetch: fetchImpl as unknown as typeof fetch,
+      sleep: noWait,
+    });
+    await Promise.all(["a", "b", "c"].map((line) => notifier?.notify(line)));
+    const discordOrder = order.filter((entry) => entry.startsWith("discord:"));
+    const slackOrder = order.filter((entry) => entry.startsWith("slack:"));
+    expect(discordOrder).toEqual(["discord:a", "discord:b", "discord:c"]);
+    expect(slackOrder).toEqual(["slack:a", "slack:b", "slack:c"]);
+    // One at a time per webhook, while the two webhooks run beside each other.
+    expect(maxPerWebhook).toBe(1);
+    expect(order).toHaveLength(6);
+  });
+
+  it("does not let one slow webhook hold up the other", async () => {
+    let releaseDiscord: (() => void) | undefined;
+    const discordGate = new Promise<void>((resolve) => {
+      releaseDiscord = resolve;
+    });
+    const slackRequests: string[] = [];
+    const fetchImpl = vi.fn(async (url: unknown) => {
+      if (String(url) === DISCORD_URL) {
+        await discordGate;
+        return new Response("{}", { status: 200 });
+      }
+      slackRequests.push(String(url));
+      return new Response("{}", { status: 200 });
+    });
+    const notifier = createJiraNotifier({
+      env: ENV,
+      fetch: fetchImpl as unknown as typeof fetch,
+      sleep: noWait,
+    });
+    const first = notifier?.notify("a");
+    // Slack posts while Discord still waits for its gate: the chains are separate.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(slackRequests).toEqual([SLACK_URL]);
+    releaseDiscord?.();
+    await expect(first).resolves.toBe(true);
+  });
+
+  it("waits the Retry-After header after a 429 and then succeeds", async () => {
+    const sleeps: number[] = [];
+    const fake = fakeFetch([
+      { status: 429, headers: { "retry-after": "2" } },
+      { status: 200 },
+      { status: 200 },
+    ]);
+    const notifier = createJiraNotifier({
+      env: ENV,
+      fetch: fake.fetch,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    await expect(notifier?.notify("line")).resolves.toBe(true);
+    // Discord's 429 waited its own 2 seconds, then its second try succeeded.
+    expect(sleeps).toEqual([2000]);
+    expect(fake.requests.map((request) => request.url)).toEqual([
+      DISCORD_URL,
+      SLACK_URL,
+      DISCORD_URL,
+    ]);
+    expect(notifier?.lastFailures()).toEqual([]);
+  });
+
+  it("waits Discord's retry_after body field after a 429 and then succeeds", async () => {
+    const sleeps: number[] = [];
+    const fake = fakeFetch([
+      { status: 429, body: { retry_after: 3 } },
+      { status: 200 },
+      { status: 200 },
+    ]);
+    const notifier = createJiraNotifier({
+      env: ENV,
+      fetch: fake.fetch,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    await expect(notifier?.notify("line")).resolves.toBe(true);
+    expect(sleeps).toEqual([3000]);
+    expect(fake.requests).toHaveLength(3);
+    expect(notifier?.lastFailures()).toEqual([]);
+  });
+
+  it("caps a long Retry-After wait at 10 seconds", async () => {
+    const sleeps: number[] = [];
+    const fake = fakeFetch([
+      { status: 429, headers: { "retry-after": "60" } },
+      { status: 200 },
+      { status: 200 },
+    ]);
+    const notifier = createJiraNotifier({
+      env: ENV,
+      fetch: fake.fetch,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    await expect(notifier?.notify("line")).resolves.toBe(true);
+    expect(sleeps).toEqual([10_000]);
+  });
+
+  it("falls back to the default backoff when a 429 carries no usable wait", async () => {
+    const sleeps: number[] = [];
+    const fake = fakeFetch([
+      // A 429 whose body does not parse at all.
+      { status: 429, rawBody: "rate limited" },
+      { status: 200 },
+      { status: 200 },
+      // A 429 whose header is not a number and whose body has no retry_after.
+      { status: 429, headers: { "retry-after": "soon" }, body: { message: "slow down" } },
+      { status: 200 },
+      { status: 200 },
+      // A 429 whose retry_after is negative.
+      { status: 429, body: { retry_after: -1 } },
+      { status: 200 },
+      { status: 200 },
+    ]);
+    const notifier = createJiraNotifier({
+      env: ENV,
+      fetch: fake.fetch,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    await expect(notifier?.notify("line")).resolves.toBe(true);
+    await expect(notifier?.notify("line")).resolves.toBe(true);
+    await expect(notifier?.notify("line")).resolves.toBe(true);
+    // No usable Retry-After anywhere: the 1-second wait stands on every try.
+    expect(sleeps).toEqual([1000, 1000, 1000]);
+  });
+
+  it("tries a 404 once and does not retry it", async () => {
+    const sleeps: number[] = [];
+    const fake = fakeFetch([{ status: 404 }, { status: 200 }]);
+    const notifier = createJiraNotifier({
+      env: ENV,
+      fetch: fake.fetch,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    await expect(notifier?.notify("line")).resolves.toBe(false);
+    // Discord's 404 is not retried: one try, no sleep; Slack answered fine.
+    expect(fake.requests).toHaveLength(2);
+    expect(fake.requests[0]?.url).toBe(DISCORD_URL);
+    expect(sleeps).toEqual([]);
+    expect(notifier?.lastFailures()).toEqual(["Discord post failed with status 404 after 1 try"]);
+    // lastFailures hands the texts out once and clears them.
+    expect(notifier?.lastFailures()).toEqual([]);
   });
 });
 

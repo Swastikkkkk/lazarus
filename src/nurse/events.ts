@@ -118,6 +118,27 @@ export function countRestarts(events: readonly NightEvent[]): number {
 }
 
 /**
+ * The total seconds of the gaps the night stated: the sum of the
+ * sinceLastEventSeconds of every night.resumed event. Null when no resumed
+ * event states a finite number, so the reports never invent a gap the log
+ * never stated.
+ */
+export function restartsDownSeconds(events: readonly NightEvent[]): number | null {
+  let total: number | null = null;
+  for (const event of events) {
+    if (event.event !== "night.resumed") {
+      continue;
+    }
+    const seconds = detailNumber(event, "sinceLastEventSeconds");
+    if (seconds === undefined) {
+      continue;
+    }
+    total = (total ?? 0) + seconds;
+  }
+  return total;
+}
+
+/**
  * The night's start time: the first event's timestamp (the logger writes it
  * for every line), falling back to the run stamp "2026-12-19T21-04-11Z".
  */

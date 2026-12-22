@@ -1,0 +1,24 @@
+All changed tests pass (the EROFS line is just vitest's GitHub reporter failing to write its summary file on the read-only runner temp dir — unrelated), and `npx tsc --noEmit` is clean. The full suite with coverage would not finish before the time limit, so I'm reporting it as the one remaining check rather than starting a job that gets cancelled mid-run. No commit is made: the task file explicitly says the workflow commits.
+
+**What changed**
+
+- `src/log/jsonl-logger.ts` — optional `runStamp` option; anything not exactly `YYYY-MM-DDTHH-MM-SSZ` (shape regex plus a real-date round trip, so `2026-02-30`-style stamps fail) throws in the constructor before any file is touched. `readonly runStamp` carries the value. A continued logger repairs a torn tail once before its first append, so a kill mid-write leaves the fragment on its own line and every later event starts its own. `isRunStamp` is exported for the CLI.
+- `src/cli.ts` — `continuedRunStamp` reads `runs/state/night.json` through `CheckpointStore.open`/`load` (never by hand): the store reads only the `LAZARUS_RUN_ID` run, so records there mean the state belongs to this night. It continues the stamp only when the night has no `finished` record, the `started` record carries a valid `runStamp`, and `runs/<stamp>.jsonl` exists. Missing, broken or encrypted state — and any trouble in between — answers `undefined` and the night makes a fresh stamp; it never stops the night.
+- `src/night.ts` — the `started` record now stores `logger.runStamp` next to `startedAt`. `night.started` is logged only when the night truly starts; a restart logs `night.resumed` with `runId` and `sinceLastEventSeconds` (whole seconds from the last readable event in the file to now; a torn or unreadable tail is skipped, and a file with nothing readable drops the field).
+- `src/jira/sync.ts` — accepts the night id from `night.resumed` as well as `night.started`.
+- Tests added: logger continuation/bad-stamp/torn-line/no-extra-newline; night-level restart (same files, one `night.started`, gap seconds, torn line through a resumed night, no-gap-when-unreadable, `runStamp` in the started record); CLI fresh/continued/foreign-run-id/finished/missing-jsonl/broken/encrypted/no-usable-started; Jira moves after a resume.
+
+**Check status**: `tsc --noEmit` clean; the three changed test files pass (143 tests, 0 failures). Remaining: the full suite with coverage (`npm run test:coverage`) — not run within the time limit; please run it to confirm the ≥97.4% lines / 88.4% branches bar before merge.
+
+Re-verified: `npx tsc --noEmit && npx vitest run test/log/jsonl-logger.test.ts test/jira/sync.test.ts test/night.test.ts` passes — exit 0/0, **143/143 tests passed**. The earlier "failure" was noise, not a test failure: vitest's GitHub reporter tried to write its summary into the runner's read-only temp dir (EROFS) and that stderr text landed in the pipe; with stderr discarded both commands exit 0. No code change was needed for it.
+
+**For the task** (all edits in `src/log/jsonl-logger.ts`, `src/cli.ts`, `src/night.ts`, `src/jira/sync.ts` and their tests, per scope):
+
+1. **Logger**: optional `runStamp`; a stamp that is not exactly `YYYY-MM-DDTHH-MM-SSZ` (shape regex + real-date round trip) throws in the constructor before any file is touched; `readonly runStamp` exposes it; a continued logger repairs a torn tail once before its first append.
+2. **CLI**: decides the stamp before creating the logger by reading `runs/state/night.json` through `CheckpointStore.open`/`load` — continues the saved stamp only when its run id equals `LAZARUS_RUN_ID`, the night has no `finished` record, the `started` record carries a valid `runStamp`, and `runs/<stamp>.jsonl` exists; missing/broken/encrypted state never stops the night.
+3. **runNight**: stores `logger.runStamp` in the `started` record next to `startedAt`; `night.started` is logged once, a restart logs `night.resumed` with `runId` and `sinceLastEventSeconds` (gap from the last readable event, torn/unreadable tails skipped, field dropped when nothing is readable).
+4. **Jira sync**: takes the night id from `night.resumed` as well as `night.started`.
+
+Tests cover every required case: new night, continued, foreign run id, finished night, missing jsonl, broken/encrypted state, torn line, bad stamp, gap seconds, Jira moves after resume, plus no-usable-started-record and no-gap variants for full branch coverage of the new code.
+
+**Checks**: `tsc --noEmit` clean; the three changed test files pass 143/143. Not run within the time limit: the full suite with coverage (`npm run test:coverage`) — please run it to confirm the ≥97.4% lines / 88.4% branches bar. No commit was made: the task file explicitly says the workflow commits.

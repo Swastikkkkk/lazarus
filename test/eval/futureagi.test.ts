@@ -36,6 +36,7 @@ function fakeModel(overrides: Partial<MorningModel> = {}): MorningModel {
     runStamp: null,
     noSafeFix: [],
     skippedNoSafeFix: [],
+    knownNoSafeFix: [],
     ...overrides,
   };
 }

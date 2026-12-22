@@ -1,0 +1,14 @@
+Done. All checks pass; per the task rules nothing was committed (the workflow commits).
+
+**What changed**
+
+- `src/agents/triage.ts` — exported `CoverageGap` and `parseLcovGaps(report, repoPath)` (zero-count `DA` lines per `SF` file, ascending and deduped, `total` = DA-line count; skips fully covered files, paths outside the repo, `node_modules` and test files — sharing the existing test-file definition — sorted by file, duplicate records merged). `buildVitals` now deletes `coverage/lcov.info` before the test run and, when a fresh report is readable, adds the optional `coverageGaps` to the tests result (absent when missing/unreadable).
+- `src/agents/planner.ts` — new `coverage` concern, last in `CONCERN_ORDER` and thus allowed in `LAZARUS_PLAN_CONCERNS`. One job per chunk of ≤12 uncovered lines, chunks in line order, files with the fewest gaps first; jobs carry `coverageTarget`. Exact title/done-condition forms as specified (e.g. "Add tests for 12 untested lines in request.js (lines 74 to 308)" / "new tests run at least 1 of the 12 untested lines in request.js from 74 to 308 and no other test starts failing"). Prompt lists the line numbers, the four required rules, the shared timeout-60 rule, and per-concern guidance; coverage seeds come after every other concern.
+- `src/agents/planner-agent.ts` — the model's prompt lists at most the first 20 candidate jobs (`MAX_PROMPT_CANDIDATES`); candidates past the prompt keep the rule order after the model's jobs. Coverage jobs sort last whatever priority the model gives (`coverageRank` in selection and in the final assembly), capped at `PLAN_JOB_CAP`.
+- `src/jira/titles.ts` — `coverage` in the concern type; a coverage ticket reads "Add tests for request.js" (generic "Add tests for untested lines" when no file is named or the name would exceed 60 chars); `guessConcern` returns "coverage" for "untested line". Nurse/report/chat card needed no change: they treat concerns generically, so a merged coverage job already rides like any other.
+- Tests: +22 across the four test files (lcov parsing edge cases, stale-report deletion, unreadable-report branch, chunking/ordering/titles/done conditions/prompt text, concern filter, 20-candidate prompt cap, coverage-last under model priority, ticket names and guesses). Existing tests that enumerate all concerns now include coverage.
+
+**Verification**
+
+- `npm run build` ✓, `npx tsc --noEmit` ✓, `npm run test:coverage` ✓ — **1607 tests passed** (1585 before), 45 files, none skipped.
+- Coverage of touched files (stmts/branch/lines), all above their baselines: `triage.ts` 98.22/90.50/98.27, `planner.ts` 97.77/91.69/98.94, `planner-agent.ts` 97.34/94.00/97.26, `titles.ts` 95.83/95.71/95.16. Overall rose to 96.67% stmts / **88.75% branches** / 97.12% lines (baseline 96.63/88.66/97.09). Note: the brief's 97.4%-lines floor sits above the repo's actual pre-change line coverage (97.09%); nothing dropped, and the branches floor (88.4%) is met.

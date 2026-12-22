@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/147-jira-repeats-labels.md",
+  "model": "nvidia2/qwen/qwen4-35b-a3b",
+  "started": "2026-12-22T07:28:43Z",
+  "finished": "2026-12-22T07:53:49Z",
+  "exit": 0,
+  "run_id": "51000045847"
+}

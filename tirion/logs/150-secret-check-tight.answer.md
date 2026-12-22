@@ -1,0 +1,11 @@
+Done. All checks pass; per the standing rules I did not commit (the workflow commits). Only the two allowed files changed — `tirion/logs/150-secret-check-tight.answer.md` was already untracked and is out of scope.
+
+**What changed in `src/policy/codegen-policy.ts`:**
+1. **Every PEM header judged on its own** — new `offendingPemHeader()` scans every `-----BEGIN` on a line via `indexOf`; the line passes only when each header is public. A public header followed by a private one on one line is now rejected.
+2. **No more key bodies in logs** — the rejection detail prints only the offending header, from `-----BEGIN` to its closing `-----`, cut to 60 chars (`MAX_PRINTED_PEM_HEADER`); an unclosed header prints just the marker.
+3. **Structural diff reading** — `diffSecretSections` now: `diff --git ` starts a new file; `--- `/`+++ ` headers count only before the first `@@` of that file; inside a hunk `+++ ...`/`--- ...` are added/removed lines (a forged `+++ b/tests/ssl/a.key` added line no longer changes the current file). A `--- ` line directly followed by `+++ ` and `@@` still starts a new file inside a hunk (keeps header-less `diff --git` diffs working), and a diff with no `@@` line anywhere is read by the old algorithm (`legacyDiffSecretSections`).
+4. **Regexes gone** — `PEM_LABEL_RE` and `PRIVATE_KEY_HEADER_RE` replaced with `indexOf`/`startsWith`-based helpers (`pemLabelAt`, `isPrivateKeyHeaderLine`), so S8786 has nothing to flag.
+
+**Tests:** 16 new tests in `test/policy/codegen-policy.test.ts` (multi-header lines both orders, all-public line, one-line key body never printed, 60-char cut, unclosed header, removed public header ≠ published key, forged added/removed headers in hunks, header pair inside a hunk, real two-file git diff, unknown-file/pre-hunk/deletion-header/odd-pair edge cases). No existing assertion changed — none checked the printed line.
+
+**Results:** `npm run build` ✓, `npx tsc --noEmit` ✓, full suite: **1530 passed, 0 failed, 0 skipped** (44 files). Coverage: overall 97.45% lines / 88.69% branches (above the 97.4/88.4 floor); touched file `src/policy/codegen-policy.ts`: **98.57% lines, 94.75% branches**, 98.62% stmts, 100% funcs.

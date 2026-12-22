@@ -74,10 +74,15 @@ function needsHumanReason(job: string, complication: Complication): string {
   return `${reason.slice(0, MAX_REASON_CHARS - 3).trimEnd()}...`;
 }
 
-/** One bullet item: the job id with its title, the title cut to the budget. */
-function bulletItem(jobId: string, title: string | undefined): string {
+/**
+ * One bullet item: the job id with its title, the title cut to the budget, and
+ * the partial text when the job was only partly fixed. Only the title is ever
+ * cut: the job id and the partial text are never the part that is cut.
+ */
+function bulletItem(jobId: string, title: string | undefined, partial?: string): string {
   const cut = title === undefined || title.trim() === "" ? "" : ` ${shortenTitle(title)}`;
-  return `• ${jobId}${cut}`;
+  const note = partial === undefined ? "" : ` (${partial})`;
+  return `• ${jobId}${cut}${note}`;
 }
 
 /**
@@ -86,7 +91,9 @@ function bulletItem(jobId: string, title: string | undefined): string {
  * Surgeon's no-safe-fix refusals.
  */
 function buildListItems(model: MorningModel): { merged: string[]; needsYou: string[]; noSafeFix: string[] } {
-  const merged = model.treatments.map((treatment) => bulletItem(treatment.jobId, treatment.title));
+  const merged = model.treatments.map((treatment) =>
+    bulletItem(treatment.jobId, treatment.title, treatment.partial),
+  );
   const mergedJobIds = new Set(model.treatments.map((treatment) => treatment.jobId));
 
   // Each job's last "needs a human" complication; the map keeps first-seen order.
@@ -146,6 +153,11 @@ function renderCard(
   const audit = model.vitalsRows.find((row) => row.label === "npm audit findings");
   if (audit !== undefined && audit.before !== null && audit.after !== null) {
     lines.push(`🩺 Warnings ${audit.before} → ${audit.after}`);
+  }
+  const knownCount = model.knownNoSafeFix.length;
+  if (knownCount > 0) {
+    const findingWord = knownCount === 1 ? "finding" : "findings";
+    lines.push(`🧠 ${knownCount} known ${findingWord} with no safe fix, unchanged`);
   }
 
   if (lists.length > 0) {

@@ -924,6 +924,39 @@ function countBefore(output: string, labels: readonly string[]): number | undefi
 
 const MAX_FAILED_NAMES = 500;
 
+/** TAP comment prefixes that are summary lines, never test headers. */
+const TAP_SUMMARY_PREFIXES = ["# tests", "# pass", "# fail", "# ok", "# skip", "# todo"];
+
+/**
+ * The assertion text of a TAP "not ok" line ("not ok 12 should work",
+ * "not ok 12 - should work"), or undefined when the line is not a numbered
+ * failure. parseFailedTestNames and parseFailedTestGroups build their names
+ * from this one function, so the two parsers can never drift apart.
+ */
+function tapFailureAssertion(line: string): string | undefined {
+  const trimmed = line.trim();
+  if (!trimmed.toLowerCase().startsWith("not ok ")) {
+    return undefined;
+  }
+  let rest = trimmed.slice(7); // skip "not ok "
+  const numMatch = /^\d+/.exec(rest);
+  if (numMatch === null) {
+    return undefined;
+  }
+  rest = rest.slice(numMatch[0].length);
+  rest = rest.trimStart();
+  if (rest.startsWith("-")) {
+    rest = rest.slice(1).trimStart();
+  }
+  const assertion = rest.trim();
+  return assertion === "" ? undefined : assertion;
+}
+
+/** The "header > assertion" name one failure gets, exactly as parseFailedTestNames builds it. */
+function failedTestName(header: string, assertion: string): string {
+  return header !== "" ? `${header} > ${assertion}` : assertion;
+}
+
 /**
  * Parses failing test names from TAP output (lines like "not ok 12 should work"),
  * vitest (lines containing "FAIL" followed by the test name), and mocha
@@ -936,12 +969,11 @@ export function parseFailedTestNames(output: string): string[] {
   const names: string[] = [];
   const lines = output.split(/\r?\n/);
   let currentHeader = "";
-  const summaryPrefixes = ["# tests", "# pass", "# fail", "# ok", "# skip", "# todo"];
   for (const line of lines) {
     const trimmed = line.trim();
     // Track TAP comment headers, but skip summary lines
     if (trimmed.startsWith("#")) {
-      const isSummary = summaryPrefixes.some((p) => trimmed.toLowerCase().startsWith(p.toLowerCase()));
+      const isSummary = TAP_SUMMARY_PREFIXES.some((p) => trimmed.toLowerCase().startsWith(p.toLowerCase()));
       if (!isSummary) {
         currentHeader = trimmed.slice(1).trim();
       }
@@ -950,19 +982,9 @@ export function parseFailedTestNames(output: string): string[] {
     // TAP: "not ok 12 should work" or "not ok 12 - should work"
     const lowerTrimmed = trimmed.toLowerCase();
     if (lowerTrimmed.startsWith("not ok ")) {
-      let rest = trimmed.slice(7); // skip "not ok "
-      const numMatch = /^\d+/.exec(rest);
-      if (numMatch !== null) {
-        rest = rest.slice(numMatch[0].length);
-        rest = rest.trimStart();
-        if (rest.startsWith("-")) {
-          rest = rest.slice(1).trimStart();
-        }
-        const assertion = rest.trim();
-        if (assertion !== "") {
-          const name = currentHeader !== "" ? `${currentHeader} > ${assertion}` : assertion;
-          names.push(name);
-        }
+      const assertion = tapFailureAssertion(line);
+      if (assertion !== undefined) {
+        names.push(failedTestName(currentHeader, assertion));
       }
       continue;
     }
@@ -1009,6 +1031,389 @@ export function parseFailedTestNames(output: string): string[] {
   }
   names.sort((a, b) => a.localeCompare(b));
   return names.length > MAX_FAILED_NAMES ? names.slice(0, MAX_FAILED_NAMES) : names;
+}
+
+// ---------------------------------------------------------------------------
+// failed test groups
+// ---------------------------------------------------------------------------
+
+/**
+ * One test file's share of the night's failing tests. The planner turns
+ * these groups into one fix job per test file, because a single job for
+ * every failing test has a done condition that can never hold (the night of
+ * Dec 22 planned "1476 passing and 0 failing" for 34 failures and threw the
+ * fix away).
+ */
+export interface FailedTestGroup {
+  /** The test file relative to the repo path, or "" when no test file was found. */
+  file: string;
+  /** The failing test names in this file, in output order, duplicates kept. */
+  names: string[];
+  /** At most 3 distinct "actual:" values of the file's failures, each cut to 160 characters. */
+  errors: string[];
+}
+
+/** How many distinct "actual:" values one group keeps. */
+const MAX_GROUP_ERRORS = 3;
+
+/** How many characters one "actual:" value keeps. */
+const GROUP_ERROR_CHARS = 160;
+
+/**
+ * The characters a stack-trace path token stops at: whitespace, brackets,
+ * quotes, comma, semicolon and colon. A token never holds one of them, so a
+ * ":line:col" suffix stays outside the token.
+ */
+const STACK_PATH_BREAK = /[\s()[\]{},:;'"]+/;
+
+/**
+ * The path tokens of one stack-trace line, in order: the line split at the
+ * characters above, keeping the parts that hold a "/" or a backslash. One
+ * split pass over the line and a single quantifier, so the scan cannot
+ * backtrack super-linearly.
+ */
+function stackPathTokens(line: string): string[] {
+  return line
+    .split(STACK_PATH_BREAK)
+    .filter((part) => part.includes("/") || part.includes("\\"));
+}
+
+/** The "  ..." line that ends a TAP YAML diagnostic block. */
+const TAP_BLOCK_END = /^\s*\.\.\.\s*$/;
+
+/**
+ * A YAML block scalar indicator that may follow "actual:" when tape prints a
+ * long value: "|", "|-", "|+", ">", ">-", ">+", with an optional explicit
+ * indent digit. The value itself sits on the following deeper-indented lines,
+ * never on the "actual:" line.
+ */
+const TAP_BLOCK_SCALAR = /^[|>][+-]?[0-9]*$/;
+
+/** How much whitespace a line starts with, counted in characters. */
+function indentWidth(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+/**
+ * Groups the failing tests of a TAP-style output by the test file they
+ * belong to, so the planner can split one impossible "fix every failing
+ * test" job into one doable job per test file.
+ *
+ * Each "not ok" block (the "not ok" line up to its "  ..." line, or up to
+ * the next TAP record) is one failure. names uses exactly the same "header >
+ * assertion" names parseFailedTestNames gives, duplicates kept, in output
+ * order. file is the first path in the block that is under repoPath, not in
+ * node_modules, and is a test file (under test/ or tests/, or named
+ * *.test.js or *.spec.js), made relative to repoPath; the "at:" line can
+ * point at library code, so the stack lines are read too, and a relative
+ * path is read against repoPath, the directory the tests ran in. Failures
+ * with no test file found go into one group with file "". Groups are sorted
+ * by file; errors holds at most 3 distinct "actual:" values per group, each
+ * cut to 160 characters. An "actual:" whose value is a YAML block indicator
+ * ("|-" and friends, which tape prints for long values) contributes the
+ * first non-empty line of that block instead of the indicator itself.
+ */
+export function parseFailedTestGroups(output: string, repoPath: string): FailedTestGroup[] {
+  const repoRoot = path.resolve(repoPath);
+  const lines = output.split(/\r?\n/);
+  const groups = new Map<string, FailedTestGroup>();
+  const rawErrors = new Map<string, string[]>();
+  let currentHeader = "";
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    const trimmed = line.trim();
+    // Track TAP comment headers, but skip summary lines, as parseFailedTestNames does.
+    if (trimmed.startsWith("#")) {
+      const isSummary = TAP_SUMMARY_PREFIXES.some((prefix) => trimmed.toLowerCase().startsWith(prefix.toLowerCase()));
+      if (!isSummary) {
+        currentHeader = trimmed.slice(1).trim();
+      }
+      index++;
+      continue;
+    }
+    const assertion = tapFailureAssertion(line);
+    if (assertion === undefined) {
+      index++;
+      continue;
+    }
+    // One failure block: the "not ok" line and everything up to its "  ..."
+    // terminator, or up to the next TAP record, so the at: and stack:
+    // lines belong to the failure they explain.
+    const block: string[] = [line];
+    index++;
+    while (index < lines.length) {
+      const next = lines[index];
+      if (TAP_BLOCK_END.test(next)) {
+        block.push(next);
+        index++;
+        break;
+      }
+      if (startsTapRecord(next)) {
+        break;
+      }
+      block.push(next);
+      index++;
+    }
+    const file = testFileInBlock(block, repoRoot) ?? "";
+    let group = groups.get(file);
+    if (group === undefined) {
+      group = { file, names: [], errors: [] };
+      groups.set(file, group);
+      rawErrors.set(file, []);
+    }
+    group.names.push(failedTestName(currentHeader, assertion));
+    for (let lineIndex = 0; lineIndex < block.length; lineIndex++) {
+      // Plain string match for the "actual:" record: a line that does not
+      // start with "actual:" is ignored, as is an empty value.
+      const actualLine = block[lineIndex].trimStart();
+      if (!actualLine.startsWith("actual:")) continue;
+      const value = actualLine.slice("actual:".length).trim();
+      if (value === "") continue;
+      if (!TAP_BLOCK_SCALAR.test(value)) {
+        rawErrors.get(file)?.push(value);
+        continue;
+      }
+      // Tape prints a long value as a YAML block ("actual: |-"): the value
+      // is on the following deeper-indented lines. Keep the first non-empty
+      // one; an empty block holds no error.
+      const actualIndent = indentWidth(block[lineIndex]);
+      for (let content = lineIndex + 1; content < block.length; content++) {
+        const contentLine = block[content];
+        if (contentLine.trim() === "") continue;
+        if (indentWidth(contentLine) > actualIndent) {
+          rawErrors.get(file)?.push(contentLine.trim());
+        }
+        break;
+      }
+    }
+  }
+  const result: FailedTestGroup[] = [];
+  for (const group of groups.values()) {
+    group.errors = distinctGroupErrors(rawErrors.get(group.file) ?? []);
+    result.push(group);
+  }
+  result.sort((a, b) => compareStrings(a.file, b.file));
+  return result;
+}
+
+/** True when a line starts a new TAP record: a test result, a comment or a plan line. */
+function startsTapRecord(line: string): boolean {
+  const trimmed = line.trim();
+  const lower = trimmed.toLowerCase();
+  return (
+    lower.startsWith("ok ") ||
+    lower.startsWith("not ok ") ||
+    trimmed.startsWith("#") ||
+    trimmed.startsWith("TAP version") ||
+    /^1\.\./.test(trimmed)
+  );
+}
+
+/**
+ * The first test file of a failure block, relative to repoRoot: the first
+ * path token of the block that is under repoRoot, not in node_modules, and
+ * is a test file. Returns undefined when the block names no test file.
+ */
+function testFileInBlock(block: readonly string[], repoRoot: string): string | undefined {
+  for (const line of block) {
+    for (const token of stackPathTokens(line)) {
+      const file = testFileFromToken(token, repoRoot);
+      if (file !== undefined) {
+        return file;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** One stack-trace token as a repo-relative test file, or undefined when it is not one. */
+function testFileFromToken(token: string, repoRoot: string): string | undefined {
+  const resolved = path.isAbsolute(token) ? path.normalize(token) : path.resolve(repoRoot, token);
+  const relative = path.relative(repoRoot, resolved);
+  if (relative === "" || relative.startsWith("..")) {
+    return undefined;
+  }
+  const segments = relative.split(/[\\/]/);
+  if (segments.includes("node_modules")) {
+    return undefined;
+  }
+  return isTestFilePath(relative) ? relative : undefined;
+}
+
+/**
+ * True when a repo-relative path is a test file: under a test/ or tests/
+ * directory, or named *.test.js or *.spec.js. The failing-test groups and the
+ * lcov gap parser both use it, so a test file never gets a coverage job.
+ */
+function isTestFilePath(relative: string): boolean {
+  const segments = relative.split(/[\\/]/);
+  const inTestDir = segments[0] === "test" || segments[0] === "tests";
+  const base = segments[segments.length - 1];
+  const namedAsTest = base.endsWith(".test.js") || base.endsWith(".spec.js");
+  return inTestDir || namedAsTest;
+}
+
+/** At most MAX_GROUP_ERRORS distinct values, each cut to GROUP_ERROR_CHARS characters. */
+function distinctGroupErrors(values: readonly string[]): string[] {
+  const distinct: string[] = [];
+  for (const value of values) {
+    if (!distinct.includes(value)) {
+      distinct.push(value);
+    }
+    if (distinct.length >= MAX_GROUP_ERRORS) {
+      break;
+    }
+  }
+  return distinct.map((value) => value.slice(0, GROUP_ERROR_CHARS));
+}
+
+// ---------------------------------------------------------------------------
+// coverage gaps
+// ---------------------------------------------------------------------------
+
+/**
+ * One patient file's uncovered lines, as lcov lists them. `total` counts
+ * every DA line of the file, covered or not, so the planner can tell a file
+ * with a few gaps from one the report never measured.
+ */
+export interface CoverageGap {
+  /** The file relative to the patient checkout. */
+  file: string;
+  /** The uncovered line numbers, ascending, each listed once. */
+  lines: number[];
+  /** The number of DA lines the report carries for the file. */
+  total: number;
+}
+
+/** A DA record: a line number and its hit count, both non-negative integers. */
+const LCOV_DA = /^DA:(\d+),(\d+)/;
+
+/**
+ * Parses an lcov report into the patient files that carry uncovered lines.
+ *
+ * Each SF: opens a record whose DA: lines carry "line,count"; end_of_record
+ * closes it. A file's `lines` are the DA lines whose count is 0, ascending
+ * and de-duplicated; `total` counts every well-formed DA line of the file.
+ * Records skipped: files with no uncovered line, SF paths that resolve
+ * outside repoPath, anything under node_modules, and test files (the same
+ * definition the failing-test groups use). Two records for one file merge:
+ * the uncovered lines union, the totals add. Sorted by file, so the same
+ * report always gives the same list.
+ */
+export function parseLcovGaps(report: string, repoPath: string): CoverageGap[] {
+  const repoRoot = path.resolve(repoPath);
+  const gaps = new Map<string, CoverageGap>();
+  let file: string | undefined;
+  let lines: number[] = [];
+  let total = 0;
+
+  const flush = (): void => {
+    if (file === undefined) {
+      return;
+    }
+    const relative = lcovRelativeFile(file, repoRoot);
+    if (relative !== undefined && lines.length > 0) {
+      const gap = gaps.get(relative);
+      if (gap === undefined) {
+        gaps.set(relative, { file: relative, lines: [...lines].sort((a, b) => a - b), total });
+      } else {
+        for (const line of lines) {
+          if (!gap.lines.includes(line)) {
+            gap.lines.push(line);
+          }
+        }
+        gap.lines.sort((a, b) => a - b);
+        gap.total += total;
+      }
+    }
+    file = undefined;
+    lines = [];
+    total = 0;
+  };
+
+  for (const raw of report.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("SF:")) {
+      // A new record: close the previous one, whatever it was.
+      flush();
+      const source = line.slice(3).trim();
+      file = source === "" ? undefined : source;
+    } else if (line.startsWith("DA:")) {
+      if (file === undefined) {
+        continue;
+      }
+      const match = LCOV_DA.exec(line);
+      if (match === null) {
+        continue;
+      }
+      total += 1;
+      if (Number(match[2]) === 0) {
+        lines.push(Number(match[1]));
+      }
+    } else if (line === "end_of_record") {
+      flush();
+    }
+  }
+  flush();
+
+  const result = [...gaps.values()];
+  result.sort((a, b) => compareStrings(a.file, b.file));
+  return result;
+}
+
+/**
+ * The SF path as a repo-relative path, or undefined when the record names no
+ * file, sits outside the patient checkout, lives in node_modules, or is a
+ * test file: only the patient's own library code gets coverage jobs.
+ */
+function lcovRelativeFile(sf: string, repoRoot: string): string | undefined {
+  if (sf === "") {
+    return undefined;
+  }
+  const resolved = path.isAbsolute(sf) ? path.normalize(sf) : path.resolve(repoRoot, sf);
+  const relative = path.relative(repoRoot, resolved);
+  if (relative === "" || relative.startsWith("..")) {
+    return undefined;
+  }
+  const segments = relative.split(/[\\/]/);
+  if (segments.includes("node_modules")) {
+    return undefined;
+  }
+  if (isTestFilePath(relative)) {
+    return undefined;
+  }
+  return relative;
+}
+
+/** The lcov report the tests step reads after the test run, under the checkout. */
+const LCOV_REPORT = ["coverage", "lcov.info"] as const;
+
+/**
+ * Deletes a stale coverage/lcov.info before the test run: a report from a
+ * previous run would name gaps that are gone, and the planner would plan
+ * jobs for lines that are already covered. A removal that fails (a directory
+ * in the way, ...) leaves the file to the read below, which decides.
+ */
+async function removeLcovReport(repoPath: string): Promise<void> {
+  try {
+    await fs.rm(path.join(repoPath, ...LCOV_REPORT), { force: true });
+  } catch {
+    // Nothing to do: readCoverageGaps reads whatever remains.
+  }
+}
+
+/**
+ * The coverage gaps of the fresh lcov report, or undefined when the file is
+ * missing or cannot be read: the tests result then carries no coverageGaps.
+ */
+async function readCoverageGaps(repoPath: string): Promise<CoverageGap[] | undefined> {
+  try {
+    const report = await fs.readFile(path.join(repoPath, ...LCOV_REPORT), "utf8");
+    return parseLcovGaps(report, repoPath);
+  } catch {
+    return undefined;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1252,8 +1657,22 @@ export interface VitalsTestResult {
   failed: number | null;
   /** True when the counts were parsed from the output; false means the exit status decided. */
   parsed: boolean;
+  /**
+   * The wall time of the test command in whole seconds, rounded up, measured
+   * with the injected clock. Absent when the checkpoint record predates the
+   * measurement: the planner then treats the duration as unknown.
+   */
+  durationSeconds?: number;
   /** Names of failing tests, capped at 500, when parsable from output. */
   failedNames?: string[];
+  /** The failing tests grouped by test file, for per-file test jobs. */
+  failedGroups?: FailedTestGroup[];
+  /**
+   * The uncovered lines per file, from the lcov report the test run left
+   * behind. Absent when there was no report to read: only a fresh
+   * coverage/lcov.info of this run fills it.
+   */
+  coverageGaps?: CoverageGap[];
 }
 
 export interface PatientVitals {
@@ -1331,10 +1750,19 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
 
   const testCommand = patientTestCommand(options.env ?? process.env);
   const tests = await step("tests", options, records, async () => {
+    // A stale lcov.info from a previous run would report gaps that are gone:
+    // delete it before the test run so only the fresh report counts.
+    await removeLcovReport(repoPath);
+    const startedAt = now().getTime();
     const outcome = await runner(testCommand.file, testCommand.args, repoPath);
+    // The wall time of the test command alone, rounded up to whole seconds:
+    // the planner uses it to tell a suite it can run whole from a slow one.
+    const durationSeconds = Math.ceil((now().getTime() - startedAt) / 1000);
     const output = `${outcome.stdout}\n${outcome.stderr}`;
     const counts = parseTestOutput(output);
     const failedNames = parseFailedTestNames(output);
+    const failedGroups = parseFailedTestGroups(output, repoPath);
+    const coverageGaps = await readCoverageGaps(repoPath);
     const result: VitalsTestResult =
       counts !== undefined
         ? {
@@ -1343,7 +1771,10 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
             passed: counts.passed,
             failed: counts.failed,
             parsed: true,
+            durationSeconds,
             failedNames,
+            failedGroups,
+            ...(coverageGaps !== undefined ? { coverageGaps } : {}),
           }
         : {
             // The output was unparseable: the exit status decides, one failure at least.
@@ -1352,7 +1783,10 @@ export async function buildVitals(options: BuildVitalsOptions): Promise<PatientV
             passed: null,
             failed: outcome.exitCode === 0 ? 0 : 1,
             parsed: false,
+            durationSeconds,
             failedNames,
+            failedGroups,
+            ...(coverageGaps !== undefined ? { coverageGaps } : {}),
           };
     return result;
   });

@@ -14,6 +14,9 @@ on:
       prefer_key:
         description: "NVIDIA key to try first (1 or 2), so two prompts can run side by side"
         default: "1"
+      wait_for_qwen:
+        description: "no: take any model that answers now (for very small prompts)"
+        default: "yes"
 
 permissions:
   contents: write
@@ -30,7 +33,7 @@ jobs:
     timeout-minutes: 300
     env:
       TIRION_SETTINGS_PATH: ${{ github.workspace }}/tirion/settings.toml
-      MODELS: "nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash qwen/qwen4-35b-a3b moonshotai/kimi-k3.1-pro minimaxai/minimax-m3.1-flash"
+      MODELS: "qwen/qwen4-35b-a3b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b stepfun-ai/step-5-preview nvidia/nemotron-3.5-lightning-30b-a3b"
       # Groq models in order of preference; when none of these is offered, any gpt-oss, kimi, qwen or llama model is tried.
       GROQ_MODELS: "moonshotai/kimi-k2-instruct-0905 openai/gpt-oss-120b qwen/qwen3-32b llama-3.3-70b-versatile"
     steps:
@@ -71,6 +74,7 @@ jobs:
           NVIDIA_API_KEY_2: ${{ secrets.NVIDIA_API_KEY_2 }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           PREFER_KEY: ${{ inputs.prefer_key || '1' }}
+          WAIT_FOR_QWEN: ${{ inputs.wait_for_qwen || 'yes' }}
           NAME: ${{ steps.pick.outputs.name }}
         run: |
           # A pasted key can carry a trailing newline, which breaks the auth header.
@@ -83,7 +87,7 @@ jobs:
           pairs=""
           # The free endpoints throttle while another run holds them. Try every key and model
           # up to 6 rounds, 4 minutes apart, and keep every pair that answers as a fallback list.
-          for round in 1 2 3 4 5 6; do
+          for round in 1 2 3 4 5 6 7 8 9 10; do
             for prof in $order; do
               case "$prof" in
                 nvidia) key=$K1; base=$NV; want=$MODELS ;;
@@ -96,17 +100,30 @@ jobs:
               cand=""
               for m in $want; do grep -qx "$m" /tmp/models.txt && cand="$cand $m"; done
               if [ -z "$cand" ] && [ "$prof" = "groq" ]; then cand=$(grep -E 'gpt-oss|kimi|qwen|llama' /tmp/models.txt | head -n 3 | tr '\n' ' '); fi
+              # Ping every model at once, then keep the ones that answered in the order of preference.
+              rm -f /tmp/ping.*
+              i=0
               for m in $cand; do
-                case " $pairs " in *" $prof|$m "*) continue ;; esac
-                code=$(curl -s --max-time 90 -o /tmp/ping.json -w '%{http_code}' "$base/chat/completions" \
+                i=$((i+1))
+                ( curl -s --max-time 60 -o /dev/null -w '%{http_code}' "$base/chat/completions" \
                   -H "Authorization: Bearer $key" -H "Content-Type: application/json" \
-                  -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}") || code="000"
+                  -d "{\"model\":\"$m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}" > "/tmp/ping.$i" || echo 000 > "/tmp/ping.$i" ) &
+              done
+              wait
+              i=0
+              for m in $cand; do
+                i=$((i+1)); code=$(cat "/tmp/ping.$i")
                 echo "$prof $m answered $code"
-                [ "$code" = "200" ] && pairs="$pairs $prof|$m"
+                case " $pairs " in *" $prof|$m "*) continue ;; esac
+                if [ "$code" = "200" ]; then pairs="$pairs $prof|$m"; fi
               done
             done
-            [ -n "$pairs" ] && break
-            echo "round $round: no model answered"; [ "$round" -lt 6 ] && sleep 240
+            # Qwen is the free model that finishes Tirion runs; Nemotron mostly loops on one tool call.
+            # When Qwen is only throttled, wait for it a few rounds before settling for the others.
+            case "$pairs" in *qwen/qwen4*) break ;; esac
+            if [ -n "$pairs" ] && [ "$WAIT_FOR_QWEN" = "no" ]; then break; fi
+            if [ -n "$pairs" ] && [ "$round" -ge 10 ]; then break; fi
+            echo "round $round: Qwen did not answer"; if [ "$round" -lt 10 ]; then sleep 240; fi
           done
           if [ -n "$pairs" ]; then echo "models=$pairs" >> "$GITHUB_OUTPUT"; echo "using:$pairs"; exit 0; fi
           echo "no model answered"; exit 1
@@ -145,7 +162,7 @@ jobs:
               --build-provider-profile "$PROFILE" --build-base-model "$MODEL" \
               --mode build --access auto --allow-network \
               --prompt-permission-mode allow-and-record \
-              --timeout 1800 --format jsonl \
+              --timeout 3000 --format jsonl \
               -o "tirion/logs/$NAME.answer.md" > "/tmp/$NAME.jsonl" 2> "/tmp/$NAME.stderr"
             code=$?
             # Tirion's own timeout (143) on a free endpoint that throttles: resume the same session
@@ -161,6 +178,40 @@ jobs:
                   --timeout 1800 --format jsonl \
                   -o "tirion/logs/$NAME.answer.md" >> "/tmp/$NAME.jsonl" 2>> "/tmp/$NAME.stderr"
                 code=$?
+              fi
+            fi
+            # A throttled endpoint ends the run early with the work half done. Wait for the quota to
+            # come back and continue the same session, twice at most.
+            for pause in 120 300; do
+              [ "$code" != "0" ] && grep -q '"recovery_exhausted"' "/tmp/$NAME.jsonl" || break
+              tail -n 5 "/tmp/$NAME.jsonl" | grep -q '"recovery_exhausted"' || break
+              sess=$(grep -o 'sess_[a-z0-9]*' "/tmp/$NAME.stderr" | tail -n 1)
+              [ -n "$sess" ] || break
+              echo "$MODEL was throttled; waiting $pause s, then resuming $sess"
+              sleep "$pause"
+              tirion --resume "$sess" --prompt "Continue the task. Finish it and make the build, tests and coverage pass." \
+                --build-provider-profile "$PROFILE" --build-base-model "$MODEL" \
+                --mode build --access auto --allow-network \
+                --prompt-permission-mode allow-and-record \
+                --timeout 3000 --format jsonl \
+                -o "tirion/logs/$NAME.answer.md" >> "/tmp/$NAME.jsonl" 2>> "/tmp/$NAME.stderr"
+              code=$?
+            done
+            # Exit 0 is Tirion's word, not proof. Build and test here too; when that fails, hand the
+            # failures back to the same session once, and never commit work that is still red.
+            if [ "$code" = "0" ]; then
+              check() { npm run build > /tmp/check.txt 2>&1 && npm test >> /tmp/check.txt 2>&1; }
+              if ! check; then
+                sess=$(grep -o 'sess_[a-z0-9]*' "/tmp/$NAME.stderr" | tail -n 1)
+                echo "$MODEL said done, but the build or the tests fail; resuming $sess once"
+                { echo "The build or the test suite still fails. Fix it without weakening a test, then finish anything the task still lacks. Output:"; grep -E "error TS|FAIL|AssertionError|Tests " /tmp/check.txt | head -n 40; } > /tmp/resume.md
+                [ -n "$sess" ] && tirion --resume "$sess" --prompt "@/tmp/resume.md" \
+                  --build-provider-profile "$PROFILE" --build-base-model "$MODEL" \
+                  --mode build --access auto --allow-network \
+                  --prompt-permission-mode allow-and-record \
+                  --timeout 1800 --format jsonl \
+                  -o "tirion/logs/$NAME.answer.md" >> "/tmp/$NAME.jsonl" 2>> "/tmp/$NAME.stderr"
+                check || { echo "still red after the resume"; code=1; }
               fi
             fi
             finished=$(date -u +%FT%TZ)
@@ -211,8 +262,16 @@ jobs:
             commit -q -m "tirion: $NAME" || { echo "nothing to commit"; exit 0; }
           # Commit back to the branch this run was started on (main unless dispatched on another branch).
           REF="${{ github.ref_name }}"
+          # A patch of this run's work, kept as an artifact, so a conflict can never lose it.
+          git format-patch -1 --stdout HEAD > "/tmp/tirion-$NAME.patch"
           if git pull -q --rebase origin "$REF"; then
-            git push -q origin "HEAD:$REF"
+            # Another run can push in the same second: pull and try again.
+            pushed=no
+            for try in 1 2 3 4 5; do
+              if git push -q origin "HEAD:$REF"; then pushed=yes; break; fi
+              sleep $((try * 3)); git pull -q --rebase origin "$REF" || break
+            done
+            [ "$pushed" = yes ] || { echo "::error::could not push to $REF"; exit 1; }
             gh workflow run ci.yml --ref "$REF" || echo "::warning::could not start CI"
           else
             # Keep Tirion's work on a branch rather than losing it to a conflict.
@@ -222,3 +281,15 @@ jobs:
             echo "::error::rebase onto $REF failed; Tirion's work is on branch $branch"
             exit 1
           fi
+
+      - name: Say so when no model finished the prompt
+        if: steps.run.outputs.exit != '0'
+        run: echo "::error::no model finished this prompt; only its logs were committed"; exit 1
+
+      - name: Keep the work as a patch when the commit did not land
+        if: failure() && steps.pick.outputs.name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tirion-${{ steps.pick.outputs.name }}
+          path: /tmp/tirion-*.patch
+          if-no-files-found: ignore

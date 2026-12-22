@@ -1,4 +1,5 @@
-# Starts the 6-hour night on GitHub's runner at a set time, so nobody has to be awake.
+# Starts the 6-hour night on GitHub's runners. One runner stops at 6 hours, so the night runs in two legs;
+# 6.75 hours of budget give at least 6 hours of work, because the last job needs room to finish.
 # 20:30 UTC on Dec 18 is 2:00 AM IST on Dec 19. GitHub can start scheduled runs a few minutes late.
 name: kickoff
 
@@ -24,10 +25,12 @@ jobs:
             -f sonar_project_key=Swastikkkkk_request \
             -f push_patient=false \
             -f runner=ubuntu-latest \
-            -f minutes=345 \
+            -f minutes=330 \
+            -f legs_left=1 \
+            -f night_hours=6.75 \
             -f surgeon_minutes=20 \
             -f fresh=true \
-            -f plan_concerns=build,security,deps,smells,bugs \
+            -f plan_concerns=build,tests,security,deps,smells,bugs,coverage \
             -f sonar_sources=index.js,request.js,lib \
             -f sonar_tests=tests
           echo "night started"

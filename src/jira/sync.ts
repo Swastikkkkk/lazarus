@@ -14,12 +14,18 @@
  * event's work and its message goes to warn instead. Events named
  * "jira.*" are ignored, so the sync's own writes can never loop back.
  *
+ * A job.partial event only comments: "Partly fixed: <note>" goes to the
+ * ticket and, on the shared issue chain, to its GitHub issue, with no
+ * status, label or assignee change and no chat line, closed issues included.
+ *
  * With a notifier, every created ticket and every real status move posts one
  * line to chat; with an issue tracker, every ticket is linked to a GitHub
  * issue both ways. A link that failed retries on every later event of its
- * job, at most three tries per ticket, with issue opens spread one at a time
+ * job, at most three tries per ticket, with issue writes spread one at a time
  * across all jobs; each failure warns once with the method, path and status,
- * never a token. A failing mirror only warns and never stops the night.
+ * never a token. A failing mirror only warns and never stops the night. A
+ * chat line that never arrives answers false; its short failure texts warn
+ * once each and never stop the ticket's own work.
  */
 
 import type { LogEvent } from "../log/jsonl-logger.js";
@@ -140,6 +146,8 @@ interface EventAction {
   status?: string;
   /** The comment to add, before cutting. */
   comment?: string;
+  /** True when the event's comment also goes to the ticket's GitHub issue, on the shared issue chain, with no status move and no chat line. */
+  issueComment?: boolean;
 }
 
 /** Lowercases and replaces every character outside a-z 0-9 - with a dash. */
@@ -253,6 +261,14 @@ function actionFor(event: LogEvent): EventAction | null {
       return { agentLabel: AGENT_OMEGA, status: STATUS_NO_SAFE_FIX, comment: detailString(event.detail, "reason") };
     case "job.needs_human":
       return { agentLabel: AGENT_HUMAN, status: STATUS_NEEDS_HUMAN, comment: detailFirstReason(event.detail) };
+    case "job.partial":
+      // A partly fixed job keeps its status, label and assignee; only the
+      // comment tells what is left, on the ticket and on its GitHub issue.
+      return {
+        agentLabel: AGENT_OMEGA,
+        comment: `Partly fixed: ${detailString(event.detail, "note")}`,
+        issueComment: true,
+      };
     case "job.rejected":
       // A rejected attempt keeps its status and label; the comment tells why.
       return { agentLabel: AGENT_OMEGA, comment: `Attempt rejected at ${detailString(event.detail, "stage")}: ${detailFirstReason(event.detail)}` };
@@ -298,7 +314,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   const issues = options.issues ?? null;
   const jiraBaseUrl = options.jiraBaseUrl ?? "";
   const maxTickets = options.maxTickets ?? DEFAULT_MAX_TICKETS;
-  /** The night id from night.started; job events before it are ignored. */
+  /** The night id from night.started or night.resumed; job events before it are ignored. */
   let nightId = "";
   /** Tickets this night has filed, created or found, against the cap. */
   let filedTickets = 0;
@@ -310,13 +326,15 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   const missingStatuses = new Set<string>();
   /** Agent names whose assign already failed; each is warned about once. */
   const failedAssignments = new Set<string>();
+  /** Chat failure texts already warned about; each distinct text warns once. */
+  const warnedNotifyFailures = new Set<string>();
   /** One promise chain per job: calls for one ticket run in order. */
   const chains = new Map<string, Promise<void>>();
   /** Issue-link tries spent per ticket; at most MAX_LINK_TRIES in total. */
   const linkTries = new Map<string, number>();
   /** Tickets whose link failure already went to warn; each warns once. */
   const linkWarned = new Set<string>();
-  /** One shared chain: issue links across all jobs run one at a time. */
+  /** One shared chain: issue writes across all jobs run one at a time. */
   let issueChain: Promise<void> = Promise.resolve();
 
   /** Reports a failure through warn; warn itself must never break the chain. */
@@ -325,6 +343,19 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       warn(message);
     } catch {
       // A broken warn must not take the night down; the chain moves on.
+    }
+  }
+
+  /**
+   * Warns each distinct failure text the notifier hands out, once per text.
+   * A failed chat line never stops the ticket's own work.
+   */
+  function drainNotifyFailures(chat: JiraNotifier): void {
+    for (const text of chat.lastFailures()) {
+      if (!warnedNotifyFailures.has(text)) {
+        warnedNotifyFailures.add(text);
+        warnMessage(text);
+      }
     }
   }
 
@@ -351,9 +382,10 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   async function notifyCreated(ticket: Ticket): Promise<void> {
     if (notifier === null) return;
     try {
-      await notifier.notify(
+      const ok = await notifier.notify(
         formatLine("created", { key: ticket.key, summary: ticket.summary, agent: "omega" }),
       );
+      if (!ok) drainNotifyFailures(notifier);
     } catch (error) {
       warnMessage(error instanceof Error ? error.message : String(error));
     }
@@ -383,12 +415,12 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   }
 
   /**
-   * Runs one ticket's link attempt on the shared issue chain, so opens for
+   * Runs one GitHub issue task on the shared issue chain, so issue writes for
    * different jobs never run at the same moment. The chain itself never
    * rejects; every caller sees its own task's result.
    */
-  function linkOnChain(ticket: Ticket): Promise<void> {
-    const run = issueChain.then(() => linkIssue(ticket));
+  function issueWriteOnChain(task: () => Promise<void>): Promise<void> {
+    const run = issueChain.then(task);
     issueChain = run.then(
       () => undefined,
       () => undefined,
@@ -408,7 +440,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     if (spent >= MAX_LINK_TRIES) return;
     linkTries.set(ticket.key, spent + 1);
     try {
-      await linkOnChain(ticket);
+      await issueWriteOnChain(() => linkIssue(ticket));
     } catch (error) {
       if (!linkWarned.has(ticket.key)) {
         linkWarned.add(ticket.key);
@@ -502,7 +534,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   async function mirrorMove(ticket: Ticket, action: EventAction, status: string): Promise<void> {
     if (notifier !== null) {
       try {
-        await notifier.notify(
+        const ok = await notifier.notify(
           formatLine("moved", {
             key: ticket.key,
             summary: ticket.summary,
@@ -510,21 +542,45 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
             agent: agentNameFor(action.agentLabel),
           }),
         );
+        if (!ok) drainNotifyFailures(notifier);
       } catch (error) {
         warnMessage(error instanceof Error ? error.message : String(error));
       }
     }
     if (issues === null || ticket.issue === undefined) return;
+    const tracker: IssueTracker = issues;
+    const number = ticket.issue.number;
     const text = moveText(status, action.agentLabel, action.comment);
     try {
-      if (status === STATUS_DONE || status === STATUS_NO_SAFE_FIX) {
-        await issues.close(ticket.issue.number, text);
-        return;
-      }
-      await issues.comment(ticket.issue.number, text);
-      if (status === STATUS_NEEDS_HUMAN) {
-        await issues.label(ticket.issue.number, ISSUE_NEEDS_HUMAN_LABEL);
-      }
+      // The mirror writes run on the shared issue chain, one at a time.
+      await issueWriteOnChain(async () => {
+        if (status === STATUS_DONE || status === STATUS_NO_SAFE_FIX) {
+          await tracker.close(number, text);
+          return;
+        }
+        await tracker.comment(number, text);
+        if (status === STATUS_NEEDS_HUMAN) {
+          await tracker.label(number, ISSUE_NEEDS_HUMAN_LABEL);
+        }
+      });
+    } catch (error) {
+      warnMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /**
+   * Adds one plain comment to the ticket's GitHub issue on the shared issue
+   * chain, for events that comment without moving: a partly fixed job's
+   * note. A closed issue still takes the comment; a failure only warns.
+   */
+  async function mirrorIssueComment(ticket: Ticket, text: string): Promise<void> {
+    if (issues === null || ticket.issue === undefined) return;
+    const tracker: IssueTracker = issues;
+    const number = ticket.issue.number;
+    try {
+      await issueWriteOnChain(async () => {
+        await tracker.comment(number, text);
+      });
     } catch (error) {
       warnMessage(error instanceof Error ? error.message : String(error));
     }
@@ -535,17 +591,23 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     /** The status name of a real move this event made; "" for no move or a repeat. */
     let movedStatus = "";
     if (action.status !== undefined) {
-      const isRepeat = ticket.status === action.status;
-      const moved = await client.transitionTo(ticket.key, action.status);
-      if (moved) {
-        if (!isRepeat) movedStatus = action.status;
-        ticket.status = action.status;
-      } else {
-        // The board has no such status: say so on the ticket instead.
-        await client.addComment(ticket.key, cutComment(`Status: ${action.status}`));
-        if (!missingStatuses.has(action.status)) {
-          missingStatuses.add(action.status);
-          warnMessage(`Jira board has no status "${action.status}"`);
+      // A found ticket carries Jira's own spelling, so a repeat compares
+      // ignoring case. A repeat skips the transition — a board without a self
+      // transition would answer "no such status" — but still relabels, reassigns
+      // and comments below.
+      const isRepeat = ticket.status.toLowerCase() === action.status.toLowerCase();
+      if (!isRepeat) {
+        const moved = await client.transitionTo(ticket.key, action.status);
+        if (moved) {
+          movedStatus = action.status;
+          ticket.status = action.status;
+        } else {
+          // The board has no such status: say so on the ticket instead.
+          await client.addComment(ticket.key, cutComment(`Status: ${action.status}`));
+          if (!missingStatuses.has(action.status)) {
+            missingStatuses.add(action.status);
+            warnMessage(`Jira board has no status "${action.status}"`);
+          }
         }
       }
       const labels = withAgentLabel(ticket.labels, action.agentLabel);
@@ -556,7 +618,11 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       }
     }
     if (action.comment !== undefined) {
-      await client.addComment(ticket.key, cutComment(action.comment));
+      const cut = cutComment(action.comment);
+      await client.addComment(ticket.key, cut);
+      if (action.issueComment === true) {
+        await mirrorIssueComment(ticket, cut);
+      }
     }
     if (movedStatus !== "") {
       await mirrorMove(ticket, action, movedStatus);
@@ -566,7 +632,9 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   return {
     async onEvent(event: LogEvent): Promise<void> {
       if (event.event.startsWith("jira.")) return Promise.resolve();
-      if (event.event === "night.started") {
+      // A restarted leg opens its stream with night.resumed, so the night id
+      // comes from both opening events.
+      if (event.event === "night.started" || event.event === "night.resumed") {
         const runId = detailString(event.detail, "runId");
         if (runId !== "") nightId = runId;
         return Promise.resolve();

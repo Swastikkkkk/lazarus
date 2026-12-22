@@ -62,6 +62,8 @@ export interface NightJobFact {
   reasons: string[];
   /** Gate condition values when present. */
   gateConditions?: GateConditionFact[];
+  /** The partial text when a merged job was only partly fixed; absent otherwise. */
+  partial?: string;
 }
 
 /** A gate condition fact. */
@@ -82,6 +84,8 @@ export interface NightTotals {
   skipped: number;
   hoursOnShift: number | null;
   restarts: number;
+  /** The total seconds of the gaps the restarts stated; null when no restart stated one. */
+  restartsDownSeconds: number | null;
 }
 
 /** The triage diagnosis fact, if present. */
@@ -98,6 +102,7 @@ const NURSE_SYSTEM_PROMPT = [
   "No prose outside the JSON. Wrap the JSON in a markdown code fence if you like.",
   "Write plain sentences. Never use em dashes or en dashes.",
   "A no_safe_fix job was correctly left unchanged because the protocol requires that code. Describe it as correctly left unchanged, never as rejected or failed.",
+  "A merged job whose fact carries a partial text was only partly fixed: describe it as partly fixed, naming both numbers of the partial text, the tests fixed and the tests still failing. Never describe such a job as fully fixed.",
 ].join("\n");
 
 /** The read-only tool's name. */
@@ -116,7 +121,7 @@ export function createReadNightTool(model: MorningModel) {
   // needs_human wins over rejected (final state), merged comes from treatments,
   // skipped only applies with no other final status, and a no_safe_fix refusal
   // wins over all of them.
-  const jobStatus = new Map<string, { status: "merged" | "rejected" | "needs_human" | "skipped" | "no_safe_fix"; stage: string; reasons: string[]; title?: string; gateConditions?: NightJobFact["gateConditions"] }>();
+  const jobStatus = new Map<string, { status: "merged" | "rejected" | "needs_human" | "skipped" | "no_safe_fix"; stage: string; reasons: string[]; title?: string; gateConditions?: NightJobFact["gateConditions"]; partial?: string }>();
 
   // Start with merged jobs from treatments (final state: merged)
   for (const treatment of model.treatments) {
@@ -125,6 +130,7 @@ export function createReadNightTool(model: MorningModel) {
       stage: "merge",
       reasons: treatment.gateConditions.length > 0 ? treatment.gateConditions.map((c) => `${c.metricName ?? c.metricKey}: ${c.status}`) : ["gate passed"],
       title: treatment.title || undefined,
+      partial: treatment.partial,
       gateConditions: treatment.gateConditions.map((c) => ({
         metricName: c.metricName ?? c.metricKey ?? "unknown",
         status: c.status ?? "",
@@ -227,6 +233,7 @@ export function createReadNightTool(model: MorningModel) {
     skipped,
     hoursOnShift: model.hoursOnShift,
     restarts: model.restarts,
+    restartsDownSeconds: model.restartsDownSeconds ?? null,
   };
 
   // Build triage diagnosis from the first triage.vitals event's detail

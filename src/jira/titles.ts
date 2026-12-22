@@ -39,6 +39,12 @@ const PINNED_OR_UPDATED_PACKAGE = /\b(?:update|upgrade|pins)\s+(\S+)/i;
 /** Matches a file name right after the word "in". */
 const FILE_AFTER_IN = /\bin\s+(\S+)/;
 
+/** Matches the count a tests job title carries before "failing test(s)". */
+const FAILING_TESTS_COUNT = /\b(\d+)\s+failing\s+tests?\b/i;
+
+/** Matches the words the planner puts in a tests job title when it found no file. */
+const NO_KNOWN_FILE = /\bwith no known file\b/i;
+
 /** The package name a title names after Update/Upgrade/pins, or "" when none. */
 function namedPackage(title: string, pattern: RegExp): string {
   const match = pattern.exec(title);
@@ -51,6 +57,35 @@ function namedFile(title: string): string {
   return match === null ? "" : trimTrailing(match[1], ".,;:");
 }
 
+/**
+ * The count and noun a tests job title carries, like "10 failing tests" or
+ * "1 failing test", or just "failing tests" when the title names no count.
+ */
+function failingTestsWord(title: string): string {
+  const match = FAILING_TESTS_COUNT.exec(title);
+  if (match === null) return "failing tests";
+  const count = match[1];
+  return count === "1" ? "1 failing test" : `${count} failing tests`;
+}
+
+/**
+ * The name of a tests job: one that names a file after "in" carries the
+ * file's base name and the count ("Fix 10 failing tests in test-https.js"),
+ * the job for the failures with no known file keeps the count alone
+ * ("Fix 3 failing tests"), and every other tests job keeps the suite name.
+ */
+function testsTitle(title: string): string {
+  const file = namedFile(title);
+  if (file !== "") {
+    const base = file.slice(file.lastIndexOf("/") + 1);
+    return `Fix ${failingTestsWord(title)} in ${base}`;
+  }
+  if (NO_KNOWN_FILE.test(title)) {
+    return `Fix ${failingTestsWord(title)}`;
+  }
+  return "Get the test suite passing";
+}
+
 /** The short generic name of a concern, used when the specific name grows too long. */
 function genericTitle(concern: string): string {
   switch (concern) {
@@ -58,17 +93,21 @@ function genericTitle(concern: string): string {
       return "Upgrade an outdated package";
     case "security":
       return "Close a security finding";
+    case "tests":
+      return "Fix failing tests";
     case "bugs":
       return "Fix a flagged bug";
     case "smells":
       return "Tidy up flagged code";
+    case "coverage":
+      return "Add tests for untested lines";
     default:
       return "Fix a flagged issue";
   }
 }
 
 /** A concern a job can carry, or "" when its own words imply none. */
-export type Concern = "deps" | "security" | "tests" | "build" | "bugs" | "smells" | "";
+export type Concern = "deps" | "security" | "tests" | "build" | "bugs" | "smells" | "coverage" | "";
 
 /**
  * The concern a job's own words imply, for the nights whose log carries no
@@ -88,6 +127,7 @@ export function guessConcern(title: string, doneCondition = ""): Concern {
     return "security";
   }
   if (text.includes("failing test") || text.includes("test suite")) return "tests";
+  if (text.includes("untested line")) return "coverage";
   if (text.includes("build") || text.includes("compile")) return "build";
   if (text.includes("bug")) return "bugs";
   if (
@@ -114,7 +154,7 @@ function concernFor(job: TicketJob): string {
 function titleForConcern(job: TicketJob): string {
   switch (concernFor(job)) {
     case "tests":
-      return "Get the test suite passing";
+      return testsTitle(job.title);
     case "build":
       return "Make the build pass again";
     case "deps": {
@@ -135,6 +175,10 @@ function titleForConcern(job: TicketJob): string {
     case "smells": {
       const file = namedFile(job.title);
       return file === "" ? "Tidy up flagged code" : `Tidy up code in ${file}`;
+    }
+    case "coverage": {
+      const file = namedFile(job.title);
+      return file === "" ? "Add tests for untested lines" : `Add tests for ${file}`;
     }
     default:
       return "Fix a flagged issue";

@@ -9,7 +9,8 @@
 
 import path from "node:path";
 import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry, SkippedNoSafeFixEntry, JobNoSafeFixEntry } from "./chart.js";
-import { noSafeFixJobLabel } from "./chart.js";
+import { formatDurationSeconds, noSafeFixJobLabel } from "./chart.js";
+import type { NoSafeFixEntry as KnownNoSafeFixEntry } from "../memory/no-safe-fix.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
@@ -37,6 +38,8 @@ export function renderMorningMarkdown(
   parts.push(renderNoSafeFixSection(model.noSafeFix, model.jobNoSafeFix ?? []));
   const skippedSection = renderSkippedNoSafeFixSection(model.skippedNoSafeFix);
   if (skippedSection) parts.push(skippedSection);
+  const knownSection = renderKnownNoSafeFixSection(model.knownNoSafeFix);
+  if (knownSection) parts.push(knownSection);
   return `${parts.join("\n\n").trimEnd()}\n`;
 }
 
@@ -74,6 +77,13 @@ function renderShiftSection(model: MorningModel): string {
   lines.push(
     `- Restarts survived: [${model.restarts}](${linkTarget(model.logProofPath)}) (count of night.resumed events)`,
   );
+  // Only a night whose restarts stated their gaps gets the line: no stated gap,
+  // no line, so reports of nights without restarts stay exactly as they were.
+  if (typeof model.restartsDownSeconds === "number") {
+    lines.push(
+      `- Time down between restarts: [${formatDurationSeconds(model.restartsDownSeconds)}](${linkTarget(model.logProofPath)})`,
+    );
+  }
   lines.push(
     `- Planner: trace ${model.planner.traceId ?? "none"}, path ${model.planner.path ?? "unknown"}`,
   );
@@ -131,7 +141,8 @@ function renderTreatmentSection(treatments: readonly TreatmentEntry[]): string {
   }
   for (const treatment of treatments) {
     const title = treatment.title === "" ? treatment.jobId : `${treatment.jobId} ${treatment.title}`;
-    const parts = [`- ${escapeMarkdown(title)}:`];
+    const titled = treatment.partial === undefined ? title : `${title} (${treatment.partial})`;
+    const parts = [`- ${escapeMarkdown(titled)}:`];
     parts.push(
       treatment.commitSha === null
         ? "no commit recorded"
@@ -231,6 +242,19 @@ function renderSkippedNoSafeFixSection(skippedNoSafeFix: readonly SkippedNoSafeF
   }
   for (const entry of skippedNoSafeFix) {
     lines.push(`- ${escapeMarkdown(entry.name)} (${escapeMarkdown(entry.severity)}): ${escapeMarkdown(entry.reason)}`);
+  }
+  return lines.join("\n");
+}
+
+function renderKnownNoSafeFixSection(entries: readonly KnownNoSafeFixEntry[]): string {
+  if (entries.length === 0) {
+    return "";
+  }
+  const lines = ["## Known, no safe fix"];
+  for (const entry of entries) {
+    lines.push(
+      `- ${escapeMarkdown(entry.file)} (${escapeMarkdown(entry.rule)}): ${escapeMarkdown(entry.reason)} (night ${escapeMarkdown(entry.nightId)})`,
+    );
   }
   return lines.join("\n");
 }

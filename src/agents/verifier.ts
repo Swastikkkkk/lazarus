@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { JsonlLogger } from "../log/jsonl-logger.js";
-import type { CheckpointStore } from "../state/checkpoint-store.js";
+import type { CheckpointRecord, CheckpointStore } from "../state/checkpoint-store.js";
 import type { Job } from "./planner.js";
 import {
   chooseBuildScript,
@@ -20,8 +20,10 @@ import {
   type CommandRunner,
   type FetchSonarOptions,
   type InstallResult,
+  type TestCounts,
 } from "./triage.js";
 import { runGitCommand, type GitRunner } from "./surgeon.js";
+import { canonicalTestName } from "./test-names.js";
 import { checkCodegenPolicy, type CodegenPolicyInput, type PolicyResult } from "../policy/codegen-policy.js";
 import {
   checkFlakyOnBase,
@@ -66,6 +68,14 @@ export interface DoneConditionContext {
   sonar?: FetchSonarOptions;
   gitRunner?: GitRunner;
   targetBranch?: string;
+  /** Names of the tests that failed in this run, after retry and flaky check; undefined when the checker runs without them. */
+  failedNames?: string[];
+  /** Names of tests that failed in this run but were not in the baseline, after retry and flaky check. */
+  newFailures?: string[];
+  /** The passing count the latest baseline (tests-latest or triage tests) recorded, when known. */
+  baselinePassed?: number | null;
+  /** The line coverage percentage the latest baseline record carries, when known. */
+  baselineCoverage?: number | null;
 }
 
 export type DoneConditionChecker = (
@@ -211,6 +221,22 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   const testCommand = patientTestCommand(env);
   const baselineFailed = await readBaselineFailedTests(checkpoints);
   const baselineFailedNames = await readBaselineFailedNames(checkpoints);
+  const baselineTotal = await readBaselineTestTotal(checkpoints);
+  const baselinePassed = await readBaselinePassed(checkpoints);
+  const baselineCoverage = await readBaselineCoverage(checkpoints);
+  
+  // A coverage job is judged by the lcov report its own test run leaves behind:
+  // delete a stale report first, like the triage tests step does, so a previous
+  // run's counts never decide the verdict. A removal that fails leaves the file
+  // to the read, which decides.
+  const isCoverageJob = COVERAGE_DONE_CONDITION.test(job.doneCondition.trim());
+  if (isCoverageJob) {
+    try {
+      await fs.rm(path.join(worktreePath, "coverage", "lcov.info"), { force: true });
+    } catch {
+      // Nothing to do: the checker reads whatever remains.
+    }
+  }
   
   let testOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
   if (testOutcome.timedOut === true) {
@@ -235,28 +261,68 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
   let failedNames = parseFailedTestNames(`${testOutcome.stdout}\n${testOutcome.stderr}`);
   const coverage = await readLcovCoverage(path.join(worktreePath, "coverage", "lcov.info"));
   
+  // The assertions one run executed (passed + failed): a runner that died
+  // early reports fewer than the baseline recorded, which must never look
+  // like a fix. A target-test job with no parsed counts fails outright.
+  const firstRunAssertions = countAssertionsRun(counts);
+  const tooFewAssertions = baselineTotal !== null && firstRunAssertions !== null && firstRunAssertions < baselineTotal;
+  const isTargetTestsJob = TARGET_TESTS_DONE_CONDITION.test(job.doneCondition.trim());
+  
   let retried = false;
+  let retryAssertions: number | null = null;
   let newFailures: string[] = [];
   let newFailuresBeforeFlakyCheck = 0;
   let hadFlakyDrops = false;
   
   if (baselineFailedNames !== null) {
     // Count-based name comparison: a name is a new failure when it fails more times
-    // now than in the baseline. On retry, keep for each name the smaller count of
-    // the two runs before comparing.
+    // now than in the baseline. Names are compared by their canonical form, so a
+    // renamed assertion (tape 5) never reads as a new failure, and the same test
+    // failing more often than before is still a new failure. On retry, keep for
+    // each name the smaller count of the two runs before comparing.
     function countNames(arr: string[]): Map<string, number> {
       const m = new Map<string, number>();
-      for (const n of arr) m.set(n, (m.get(n) ?? 0) + 1);
+      for (const n of arr) {
+        const key = canonicalTestName(n);
+        m.set(key, (m.get(key) ?? 0) + 1);
+      }
       return m;
+    }
+    /** The real names behind one canonical name, in the order the run reported them. */
+    function realNamesByCanonical(arr: string[]): Map<string, string[]> {
+      const m = new Map<string, string[]>();
+      for (const n of arr) {
+        const key = canonicalTestName(n);
+        const list = m.get(key);
+        if (list === undefined) {
+          m.set(key, [n]);
+        } else if (!list.includes(n)) {
+          list.push(n);
+        }
+      }
+      return m;
+    }
+    /** The excess of each name over the baseline, listed by its real names. */
+    function newFailureNames(counts: Map<string, number>, reals: Map<string, string[]>): string[] {
+      const failures: string[] = [];
+      for (const [name, count] of counts) {
+        const baselineCount = baselineCounts.get(name) ?? 0;
+        if (count > baselineCount) {
+          const names = reals.get(name) ?? [name];
+          for (let i = 0; i < count - baselineCount; i++) {
+            failures.push(names[i] ?? names[names.length - 1]);
+          }
+        }
+      }
+      return failures;
     }
     const baselineCounts = countNames(baselineFailedNames);
     let currentCounts = countNames(failedNames);
+    let currentReals = realNamesByCanonical(failedNames);
     
-    newFailures = Array.from(currentCounts.entries())
-      .filter(([name, count]) => count > (baselineCounts.get(name) ?? 0))
-      .flatMap(([name, count]) => Array(count - (baselineCounts.get(name) ?? 0)).fill(name));
+    newFailures = newFailureNames(currentCounts, currentReals);
     
-    if (newFailures.length > 0 && !retried) {
+    if ((newFailures.length > 0 || tooFewAssertions) && !retried) {
       // Retry once: run tests again and take the smaller count per name
       await logger?.log({
         agent: VERIFIER_AGENT,
@@ -283,8 +349,10 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
         );
       }
       const retryCounts = parseTestOutput(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
+      retryAssertions = countAssertionsRun(retryCounts);
       const retryFailedNames = parseFailedTestNames(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
       const retryCountsMap = countNames(retryFailedNames);
+      const retryReals = realNamesByCanonical(retryFailedNames);
       
       // For each name, keep the smaller count between first run and retry
       const mergedCounts = new Map<string, number>();
@@ -298,17 +366,30 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
       }
       currentCounts = mergedCounts;
       
-      // Rebuild failedNames from merged counts (sorted, with duplicates)
+      // Merge the real names: first-run names first, retry names for the rest.
+      const mergedReals = new Map<string, string[]>(currentReals);
+      for (const [name, reals] of retryReals) {
+        const list = mergedReals.get(name);
+        if (list === undefined) {
+          mergedReals.set(name, [...reals]);
+        } else {
+          for (const real of reals) {
+            if (!list.includes(real)) list.push(real);
+          }
+        }
+      }
+      currentReals = mergedReals;
+      
+      // Rebuild failedNames from merged counts (sorted, with duplicates), by real names
       failedNames = [];
       for (const [name, count] of currentCounts) {
-        for (let i = 0; i < count; i++) failedNames.push(name);
+        const names = currentReals.get(name) ?? [name];
+        for (let i = 0; i < count; i++) failedNames.push(names[i] ?? names[names.length - 1]);
       }
       failedNames.sort((a, b) => a.localeCompare(b));
       
       // Recompute newFailures after retry
-      newFailures = Array.from(currentCounts.entries())
-        .filter(([name, count]) => count > (baselineCounts.get(name) ?? 0))
-        .flatMap(([name, count]) => Array(count - (baselineCounts.get(name) ?? 0)).fill(name));
+      newFailures = newFailureNames(currentCounts, currentReals);
       
       // Use retry results for counts
       testOutcome = retryOutcome;
@@ -322,6 +403,41 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
         detail: { secondRunFailed: retryFailedNames.length, newFailures: newFailures.length },
       });
     }
+  }
+  
+  if (tooFewAssertions && !retried) {
+    // The baseline recorded no failing names to compare against, but the run
+    // executed fewer assertions than the baseline: retry once and take the
+    // larger total of the two runs. The missing assertions could have been a
+    // crash that hides failing tests.
+    await logger?.log({
+      agent: VERIFIER_AGENT,
+      event: "verifier.tests.retry",
+      job: job.id,
+      detail: { reason: "too_few_assertions", firstRunAssertions: firstRunAssertions ?? 0, baselineAssertions: baselineTotal ?? 0 },
+    });
+    const retryOutcome = await safeRun(runner, testCommand.file, testCommand.args, worktreePath);
+    if (retryOutcome.timedOut === true) {
+      // The retry hit the time limit too: reject the attempt, like the first run.
+      return await testRunTimedOutResult(
+        job,
+        commitSha,
+        install,
+        build,
+        testCommand.command,
+        readCommandTimeoutMinutes(env),
+        policyResults,
+        logger,
+        checkpoints,
+        checkpointStep,
+        true,
+      );
+    }
+    counts = parseTestOutput(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
+    retryAssertions = countAssertionsRun(counts);
+    failedNames = parseFailedTestNames(`${retryOutcome.stdout}\n${retryOutcome.stderr}`);
+    testOutcome = retryOutcome;
+    retried = true;
   }
   
   // Save count before flaky check for the silent-pass guard
@@ -426,6 +542,10 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     ...(options.sonar === undefined ? {} : { sonar: options.sonar }),
     gitRunner: options.gitRunner ?? runGitCommand,
     targetBranch: options.targetBranch,
+    failedNames,
+    newFailures,
+    baselinePassed,
+    baselineCoverage,
   };
   const checker = options.doneConditionChecker ?? checkDoneCondition;
   const doneCondition = await checker(job, context);
@@ -444,8 +564,8 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
     // This applies even when baseline has zero failures (empty array) -- any failure
     // is new unless filtered out by the flaky test check.
     if (newFailures.length > 0) {
-      const sample = newFailures.slice(0, 5).join(", ");
-      reasons.push(`${testCommand.command} has ${newFailures.length} new failing test(s) not in baseline: ${sample}${newFailures.length > 5 ? " ..." : ""}`);
+      const sample = newFailures.slice(0, 10).join(", ");
+      reasons.push(`${testCommand.command} has ${newFailures.length} new failing test(s) not in baseline: ${sample}${newFailures.length > 10 ? " ..." : ""}`);
     } else if (
       testOutcome.exitCode !== 0 &&
       counts !== undefined &&
@@ -472,6 +592,21 @@ export async function verifyJob(options: VerifierOptions): Promise<VerificationR
         ? `${testCommand.command} failed ${tests.failed} tests with no recorded baseline`
         : `${testCommand.command} failed ${tests.failed} tests (baseline: ${baselineFailed})`,
     );
+  }
+  // A crashed test process is never a fix: when fewer assertions ran than the
+  // baseline recorded, the missing ones could have been any test. The larger
+  // total of the run and its retry decides.
+  let ranAssertions = firstRunAssertions;
+  if (retryAssertions !== null && (ranAssertions === null || retryAssertions > ranAssertions)) {
+    ranAssertions = retryAssertions;
+  }
+  if (baselineTotal !== null && ranAssertions !== null && ranAssertions < baselineTotal) {
+    reasons.push(`only ${ranAssertions} of ${baselineTotal} baseline assertions ran, so the result cannot be trusted`);
+  }
+  // A target-test job with no parsed counts can never show its target tests
+  // fixed: a crashed run leaves them out of the output and they read as done.
+  if (isTargetTestsJob && counts === undefined) {
+    reasons.push("the target tests cannot be compared: the test run reported no test counts");
   }
   // A passed done condition must not fail verification: only a failed one
   // contributes reasons. Its notes (e.g. a deferred SonarQube check) ride along.
@@ -792,6 +927,213 @@ async function runCodegenPolicyCheck(
 }
 
 /**
+ * The done-condition grammar of a target-test job, as the Planner emits it:
+ * "the 3 failing tests in <file> pass and no other test starts failing"
+ * (singular: "the 1 failing test in <file> passes ...").
+ */
+export const TARGET_TESTS_DONE_CONDITION = /^the (\d+) failing tests? in (\S+) pass(?:es)? and no other test starts failing$/;
+
+	/**
+	 * The done-condition grammar of a coverage job, as the Planner emits it:
+	 * "new tests run at least 1 of the 12 untested lines in request.js from 74 to
+	 * 308 and no other test starts failing" (one line: "...1 of the 1 untested
+	 * line in lib/auth.js from 23 to 23...").
+	 */
+	export const COVERAGE_DONE_CONDITION = /^new tests run at least 1 of the (\d+) untested lines? in (\S+) from (\d+) to (\d+) and no other test starts failing$/;
+
+	/** The rejection reason when a verification run has new failing tests. */
+	function newFailuresReason(newFailures: readonly string[]): string {
+	  const sample = newFailures.slice(0, 10).join(", ");
+	  return `the verification run has ${newFailures.length} new failing test(s): ${sample}${newFailures.length > 10 ? " ..." : ""}`;
+	}
+
+	/**
+	 * True when a repo-relative path is a test file: under a test/ or tests/
+	 * directory, or named *.test.js or *.spec.js — the same definition the lcov
+	 * gap parser uses, so a file the planner never gives a coverage target for is
+	 * the only kind a coverage job may change.
+	 */
+	function isTestFilePath(filePath: string): boolean {
+	  const segments = filePath.split(/[\\/]/);
+	  const inTestDir = segments[0] === "test" || segments[0] === "tests";
+	  const base = segments[segments.length - 1];
+	  return inTestDir || base.endsWith(".test.js") || base.endsWith(".spec.js");
+	}
+
+	/**
+	 * True when an lcov SF: path names the target file: it resolves, inside the
+	 * worktree, to exactly that repo-relative path.
+	 */
+	function lcovSourceMatchesTarget(source: string, targetFile: string, worktreePath: string): boolean {
+	  if (source === "") {
+	    return false;
+	  }
+	  const root = path.resolve(worktreePath);
+	  const resolved = path.isAbsolute(source) ? path.normalize(source) : path.resolve(root, source);
+	  const relative = path.relative(root, resolved);
+	  return relative !== "" && !relative.startsWith("..") && relative.split(/[\\/]/).join("/") === targetFile.split(/[\\/]/).join("/");
+	}
+
+	/**
+	 * The hit count of every DA line an lcov report carries for the target file,
+	 * merging records for one file by keeping the larger count per line.
+	 */
+	function targetLineHits(report: string, targetFile: string, worktreePath: string): Map<number, number> {
+	  const hits = new Map<number, number>();
+	  let inTargetFile = false;
+	  for (const raw of report.split(/\r?\n/)) {
+	    const line = raw.trim();
+	    if (line.startsWith("SF:")) {
+	      inTargetFile = lcovSourceMatchesTarget(line.slice(3).trim(), targetFile, worktreePath);
+	    } else if (line.startsWith("DA:") && inTargetFile) {
+	      const match = /^DA:(\d+),(\d+)/.exec(line);
+	      if (match !== null) {
+	        const lineNumber = Number(match[1]);
+	        const count = Number(match[2]);
+	        if (count > (hits.get(lineNumber) ?? 0)) {
+	          hits.set(lineNumber, count);
+	        }
+	      }
+	    } else if (line === "end_of_record") {
+	      inTargetFile = false;
+	    }
+	  }
+	  return hits;
+	}
+
+	/**
+	 * Checks a coverage done condition: the job's target lines are counted in the
+	 * fresh lcov report of the verification run. At least one line covered, more
+	 * passing assertions than the baseline recorded and no new failures pass; the
+	 * job's diff may only add or change test files, because library code would
+	 * shift the line numbers the target names.
+	 */
+	async function checkCoverageDoneCondition(job: Job, context: DoneConditionContext): Promise<DoneConditionResult> {
+	  const target = job.coverageTarget;
+	  if (target === undefined || target.lines.length === 0) {
+	    return failed("the job carries no coverage target for its done condition");
+	  }
+	  const newFailures = context.newFailures ?? [];
+	  if (newFailures.length > 0) {
+	    return failed(newFailuresReason(newFailures));
+	  }
+	  // The diff check: any changed file that is not a test file invalidates the
+	 // target line numbers, so the job fails before the counts are read.
+	  const gitRunner = context.gitRunner ?? runGitCommand;
+	  const targetBranch = context.targetBranch ?? "origin/main";
+	  const baseCommitOutcome = await gitRunner(["merge-base", "HEAD", targetBranch], context.worktreePath);
+	  if (baseCommitOutcome.exitCode !== 0 || baseCommitOutcome.exitCode === null || !baseCommitOutcome.stdout.trim()) {
+	    return failed(`could not determine base commit for ${targetBranch}`);
+	  }
+	  const baseCommit = baseCommitOutcome.stdout.trim();
+	  const diffOutcome = await gitRunner(["diff", "--name-only", baseCommit, "--"], context.worktreePath);
+	  if (diffOutcome.exitCode !== 0 || diffOutcome.exitCode === null) {
+	    return failed(`git diff failed: ${diffOutcome.stderr.trim() || "unknown error"}`);
+	  }
+	  const changedFiles = diffOutcome.stdout.trim().split(/\r?\n/).filter((f) => f !== "");
+	  for (const file of changedFiles) {
+	    if (!isTestFilePath(file)) {
+	      return failed(`a coverage job changed library code: ${file}`);
+	    }
+	  }
+	  let report: string;
+	  try {
+	    report = await fs.readFile(path.join(context.worktreePath, "coverage", "lcov.info"), "utf8");
+	  } catch {
+	    return failed("the verification run reported no coverage report to count the target lines");
+	  }
+	  const hits = targetLineHits(report, target.file, context.worktreePath);
+	  let covered = 0;
+	  for (const line of target.lines) {
+	    if ((hits.get(line) ?? 0) > 0) {
+	      covered += 1;
+	    }
+	  }
+	  if (covered === 0) {
+	    return failed(`none of the ${target.lines.length} target lines are covered by the new tests`);
+	  }
+	  const baselinePassed = context.baselinePassed;
+	  if (baselinePassed === undefined || baselinePassed === null) {
+	    return failed("the baseline recorded no passing count to compare with the new tests");
+	  }
+	  const passed = context.tests.passed;
+	  if (passed === null) {
+	    return failed("the verification run reported no passing count to compare with the baseline");
+	  }
+	  if (passed <= baselinePassed) {
+	    return failed(`the run reports ${passed} passing, which is not more than the baseline's ${baselinePassed} passing`);
+	  }
+	  const currentCoverage = parseLcovCoverage(report).percentage;
+	  const note = `covered ${covered} of ${target.lines.length} target lines`;
+	  const baselineCoverage = context.baselineCoverage;
+	  return {
+	    passed: true,
+	    reasons: [],
+	    notes:
+	      baselineCoverage !== undefined && baselineCoverage !== null
+	        ? [`${note}; coverage ${baselineCoverage}% to ${currentCoverage}%`]
+	        : [note],
+	  };
+	}
+
+/**
+ * True when a done-condition note reports a target-test job that was only
+ * partly fixed: "fixed 8 of 10 target tests; 2 still fail: ...".
+ */
+export function isPartialFixNote(note: string): boolean {
+  return /^fixed \d+ of \d+ target tests/.test(note);
+}
+
+/**
+ * Checks a target-test done condition: the job's targetTests are compared with
+ * the failing names of the verification run by canonical name and count, so a
+ * renamed assertion never reads as a new failure. The npm exit code does not
+ * matter here: older failures keep it non-zero.
+ */
+function checkTargetTestsDoneCondition(job: Job, context: DoneConditionContext): DoneConditionResult {
+  const targets = job.targetTests;
+  if (targets === undefined || targets.length === 0) {
+    return failed("the job carries no target tests for its done condition");
+  }
+  const failedNames = context.failedNames;
+  if (failedNames === undefined) {
+    return failed("the verification run reported no failing test names to compare with the target tests");
+  }
+  const newFailures = context.newFailures ?? [];
+  if (newFailures.length > 0) {
+    return failed(newFailuresReason(newFailures));
+  }
+  const failingCounts = new Map<string, number>();
+  for (const name of failedNames) {
+    const key = canonicalTestName(name);
+    failingCounts.set(key, (failingCounts.get(key) ?? 0) + 1);
+  }
+  // Count comparison: a name that is in targetTests twice and fails once is
+  // one fixed and one left. Each failing instance matches one target instance.
+  const stillFailing: string[] = [];
+  for (const target of targets) {
+    const key = canonicalTestName(target);
+    const left = failingCounts.get(key) ?? 0;
+    if (left > 0) {
+      stillFailing.push(target);
+      failingCounts.set(key, left - 1);
+    }
+  }
+  if (stillFailing.length === 0) {
+    return passedCondition();
+  }
+  if (stillFailing.length === targets.length) {
+    return failed(`none of the ${targets.length} target tests were fixed`);
+  }
+  const fixed = targets.length - stillFailing.length;
+  return {
+    passed: true,
+    reasons: [],
+    notes: [`fixed ${fixed} of ${targets.length} target tests; ${stillFailing.length} still fail: ${stillFailing.join(", ")}`],
+  };
+}
+
+/**
  * Checks the concrete done conditions emitted by the Planner. Text that has no
  * deterministic checker is rejected rather than treated as satisfied.
  */
@@ -879,6 +1221,15 @@ export async function checkDoneCondition(
       : failed(`SonarQube reports ${value} ${sonarMetric[1]}`);
   }
 
+  const targetTestsCondition = TARGET_TESTS_DONE_CONDITION.exec(condition);
+  if (targetTestsCondition !== null) {
+    return checkTargetTestsDoneCondition(job, context);
+  }
+
+  if (COVERAGE_DONE_CONDITION.test(condition)) {
+    return await checkCoverageDoneCondition(job, context);
+  }
+
   const sonarFileIssues = /^SonarQube reports none of these issues in (\S+)$/.exec(condition);
   if (sonarFileIssues !== null) {
     const filePath = sonarFileIssues[1];
@@ -958,19 +1309,29 @@ function sumLcovValues(report: string, key: "LF" | "LH"): number {
 }
 
 /**
- * The failing test count Triage recorded at the base (the triage "tests"
- * checkpoint detail). null when triage never ran, did not finish, or could
- * not parse a count.
+ * The baseline record every comparison uses: the "tests-latest" step when the
+ * night recorded one (a merge changed the passing count), else the triage
+ * "tests" step. undefined when neither exists or neither finished.
+ */
+async function readBaselineRecord(checkpoints: CheckpointStore | undefined): Promise<CheckpointRecord | undefined> {
+  if (checkpoints === undefined) {
+    return undefined;
+  }
+  const records = await checkpoints.load();
+  return (
+    records.find((entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests-latest" && entry.status === "done") ??
+    records.find((entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done")
+  );
+}
+
+/**
+ * The failing test count the latest baseline recorded. null when no baseline
+ * record exists or it carries no count.
  */
 async function readBaselineFailedTests(
   checkpoints: CheckpointStore | undefined,
 ): Promise<number | null> {
-  if (checkpoints === undefined) {
-    return null;
-  }
-  const record = (await checkpoints.load()).find(
-    (entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done",
-  );
+  const record = await readBaselineRecord(checkpoints);
   const failed = (record?.detail as { failed?: unknown } | undefined)?.failed;
   return typeof failed === "number" && Number.isFinite(failed) ? failed : null;
 }
@@ -983,17 +1344,67 @@ async function readBaselineFailedTests(
 async function readBaselineFailedNames(
   checkpoints: CheckpointStore | undefined,
 ): Promise<string[] | null> {
-  if (checkpoints === undefined) {
-    return null;
-  }
-  const record = (await checkpoints.load()).find(
-    (entry) => entry.jobId === TRIAGE_JOB && entry.step === "tests" && entry.status === "done",
-  );
+  const record = await readBaselineRecord(checkpoints);
   const failedNames = (record?.detail as { failedNames?: unknown } | undefined)?.failedNames;
   if (!Array.isArray(failedNames)) {
     return null;
   }
   return failedNames.filter((n): n is string => typeof n === "string").sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * The total assertions Triage recorded at the base (the passed plus failed
+ * counts of the triage "tests" checkpoint). null when triage never ran, did
+ * not finish, or either count is not a finite number.
+ */
+async function readBaselineTestTotal(
+  checkpoints: CheckpointStore | undefined,
+): Promise<number | null> {
+  const record = await readBaselineRecord(checkpoints);
+  const detail = record?.detail as { passed?: unknown; failed?: unknown } | undefined;
+  const passed = detail?.passed;
+  const failed = detail?.failed;
+  if (
+    typeof passed !== "number" ||
+    typeof failed !== "number" ||
+    !Number.isFinite(passed) ||
+    !Number.isFinite(failed)
+  ) {
+    return null;
+  }
+  return passed + failed;
+}
+
+/**
+ * The passing count the latest baseline recorded, null when no baseline record
+ * exists or it carries no count. The coverage check compares with it.
+ */
+async function readBaselinePassed(checkpoints: CheckpointStore | undefined): Promise<number | null> {
+  const record = await readBaselineRecord(checkpoints);
+  const passed = (record?.detail as { passed?: unknown } | undefined)?.passed;
+  return typeof passed === "number" && Number.isFinite(passed) ? passed : null;
+}
+
+/**
+ * The line coverage percentage the latest baseline record carries (only a
+ * "tests-latest" record does), null when unknown.
+ */
+async function readBaselineCoverage(checkpoints: CheckpointStore | undefined): Promise<number | null> {
+  const record = await readBaselineRecord(checkpoints);
+  const coverage = (record?.detail as { coverage?: unknown } | undefined)?.coverage;
+  return typeof coverage === "number" && Number.isFinite(coverage) ? coverage : null;
+}
+
+/**
+ * The assertions one test run executed (passed + failed). null when no counts
+ * were parsed or either count is missing, so a crashed run reads as unknown,
+ * never as zero.
+ */
+function countAssertionsRun(counts: TestCounts | undefined): number | null {
+  if (counts === undefined || counts.passed === null || counts.failed === null) {
+    return null;
+  }
+  return counts.passed + counts.failed;
 }
 
 async function safeRun(

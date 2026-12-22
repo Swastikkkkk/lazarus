@@ -479,3 +479,43 @@ describe("postDiscordMessage", () => {
     expect(webhookResult.reason).not.toContain("secret/path");
   });
 });
+
+describe("trimEmbedText over the limit", () => {
+  it("keeps title, description and fields within Discord limits when every section is overlong", () => {
+    const longTitle = "t".repeat(200);
+    const longText = "c".repeat(200);
+    const copiedTreatment = { ...makeModel().treatments[0], title: "copied treatment with a new title" };
+    const model = makeModel({
+      treatments: [
+        ...Array.from({ length: 10 }, (_, i) => ({
+          jobId: `job-${i}`,
+          title: longTitle,
+          commitMessage: "",
+          commitSha: "sha",
+          commitLink: `https://github.com/commit/${i}`,
+          sessionId: null,
+          sessionLink: null,
+          gateStatus: null,
+          gateLink: null,
+          gateConditions: [],
+          traceIds: [],
+        })),
+        copiedTreatment,
+      ],
+      complications: Array.from({ length: 10 }, () => ({ kind: "rejected fix", job: "job-9", text: longText })),
+      doctor: Array.from({ length: 10 }, () => "d".repeat(200)),
+    });
+    const msg = buildDiscordMessage(model, { headline: "x".repeat(5000) });
+    const embed = msg.embeds[0];
+    let total = (embed.title?.length ?? 0) + (embed.description?.length ?? 0);
+    for (const field of embed.fields ?? []) {
+      total += field.name.length + field.value.length;
+    }
+    expect(total).toBeLessThanOrEqual(6000);
+    expect(embed.description?.length).toBeLessThanOrEqual(4096);
+    for (const field of embed.fields ?? []) {
+      expect(field.value.length).toBeLessThanOrEqual(1024);
+    }
+    expect(embed.fields?.[0]?.name).toBe("Fixed");
+  });
+});

@@ -11,6 +11,12 @@
  *
  * fetch is injected (defaulting to the global fetch) so tests can run without
  * any network.
+ *
+ * Every label an issue call needs is made sure to exist in the repository
+ * first: GitHub creates a label on first use, and two requests doing that at
+ * once can fail. One promise per label name is remembered, so calls at the
+ * same time share one request; a failed request is forgotten, so the next
+ * call tries again.
  */
 
 /** A GitHub issue the night crew linked to a Jira ticket. */
@@ -52,12 +58,40 @@ export interface IssueTrackerOptions {
 
 const API_BASE = "https://api.github.com";
 
+/**
+ * The color GitHub gives a label the crew creates. GitHub's label API takes
+ * the six hex digits without the leading "#"; with it the API answers 422.
+ */
+const LABEL_COLOR = "0e8a16";
+
 /** The shape of one issue as the issues endpoints return it. */
 interface IssueResponse {
   number?: number;
   html_url?: string;
   title?: unknown;
   body?: unknown;
+}
+
+/**
+ * True when a 422 label answer says the label already exists: the JSON body
+ * holds an errors entry with the code "already_exists". A body that does not
+ * parse, or one without that entry, is not "already exists".
+ */
+async function labelAlreadyExists(response: Response): Promise<boolean> {
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    return false;
+  }
+  const errors = (data as { errors?: unknown } | null | undefined)?.errors;
+  if (!Array.isArray(errors)) return false;
+  return errors.some(
+    (entry: unknown) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      (entry as { code?: unknown }).code === "already_exists",
+  );
 }
 
 /** Maps a GitHub issue answer onto the crew's view of it. */
@@ -81,11 +115,15 @@ export function createIssueTracker(
   if (!repo || !token) return null;
   const fetchImpl = options.fetch ?? fetch;
 
-  /** Performs one request; every non-2xx answer becomes a status+method+path error. */
+  /**
+   * Performs one request; every non-2xx answer becomes a status+method+path
+   * error, unless the answer's status is in tolerate.
+   */
   async function request(
     path: string,
     method: "GET" | "POST" | "PATCH",
     body?: unknown,
+    tolerate: number[] = [],
   ): Promise<Response> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${token}`,
@@ -101,7 +139,7 @@ export function createIssueTracker(
       headers,
       body: payload,
     });
-    if (!response.ok) {
+    if (!response.ok && !tolerate.includes(response.status)) {
       // Method, path and status only: the response body can carry anything,
       // and the token must never surface in an error message.
       throw new Error(
@@ -109,6 +147,41 @@ export function createIssueTracker(
       );
     }
     return response;
+  }
+
+  /** One label-creation promise per label name, shared by concurrent callers. */
+  const preparingLabels = new Map<string, Promise<void>>();
+
+  /**
+   * Makes sure the repository has a label before an issue call needs it:
+   * GitHub creates a label on first use, and two requests doing that at once
+   * can fail. One promise per name is remembered, so calls at the same time
+   * share one request. A 422 means the label already exists only when its
+   * answer says so; any other answer is a failure like a 500: the promise is
+   * forgotten, so the next call tries again, and the caller goes on with its
+   * own call either way.
+   */
+  function ensureLabel(name: string): Promise<void> {
+    const preparing = preparingLabels.get(name);
+    if (preparing !== undefined) return preparing;
+    const started = request(`/repos/${repo}/labels`, "POST", { name, color: LABEL_COLOR }, [422])
+      .then(async (response) => {
+        if (response.status === 422 && !(await labelAlreadyExists(response))) {
+          // A 422 that does not say "already exists" is a failure like any
+          // other: the catch below forgets it. The body stays out of it.
+          throw new Error(
+            `GitHub API POST /repos/${repo}/labels failed with status 422`,
+          );
+        }
+      })
+      .catch(() => {
+        // A failed request is forgotten: the next call tries again. The
+        // failure only means the label could not be prepared, so the caller
+        // goes on with its own issue call.
+        preparingLabels.delete(name);
+      });
+    preparingLabels.set(name, started);
+    return started;
   }
 
   /** Posts one plain-text comment; shared by comment() and close(). */
@@ -120,6 +193,7 @@ export function createIssueTracker(
 
   return {
     async openIssue(input: OpenIssueInput): Promise<TrackedIssue> {
+      await Promise.all(input.labels.map((name) => ensureLabel(name)));
       const response = await request(`/repos/${repo}/issues`, "POST", {
         title: input.title,
         body: input.body,
@@ -142,6 +216,7 @@ export function createIssueTracker(
     },
 
     async label(number: number, name: string): Promise<void> {
+      await ensureLabel(name);
       await request(`/repos/${repo}/issues/${number}/labels`, "POST", {
         labels: [name],
       });

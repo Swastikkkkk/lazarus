@@ -13,7 +13,8 @@
  */
 
 import type { Complication, MorningModel, TreatmentEntry, NoSafeFixEntry, SkippedNoSafeFixEntry, JobNoSafeFixEntry } from "./chart.js";
-import { noSafeFixJobLabel } from "./chart.js";
+import { formatDurationSeconds, noSafeFixJobLabel } from "./chart.js";
+import type { NoSafeFixEntry as KnownNoSafeFixEntry } from "../memory/no-safe-fix.js";
 import type { VitalsRow } from "./vitals.js";
 import type { GateCondition } from "../agents/gate.js";
 import type { NurseNote } from "./nurse-agent.js";
@@ -52,6 +53,7 @@ export function renderChartHtml(
     renderComplications(model.complications),
     renderNoSafeFix(model.noSafeFix, model.jobNoSafeFix ?? []),
     renderSkippedNoSafeFix(model.skippedNoSafeFix),
+    renderKnownNoSafeFix(model.knownNoSafeFix),
     "</main>",
     monitorScripts(),
     "</body>",
@@ -112,8 +114,19 @@ function renderHeader(model: MorningModel): string {
     ["Discharged", discharged],
     ["Hours on shift", hours],
     ["Restarts survived", restarts],
-    ["Planner", `trace ${escapeHtml(model.planner.traceId ?? "none")}, path ${escapeHtml(model.planner.path ?? "unknown")}`],
   ];
+  // Only a night whose restarts stated their gaps gets the line: no stated gap,
+  // no line, so reports of nights without restarts stay exactly as they were.
+  if (typeof model.restartsDownSeconds === "number") {
+    rows.push([
+      "Time down between restarts",
+      linked(formatDurationSeconds(model.restartsDownSeconds), model.logProofPath),
+    ]);
+  }
+  rows.push([
+    "Planner",
+    `trace ${escapeHtml(model.planner.traceId ?? "none")}, path ${escapeHtml(model.planner.path ?? "unknown")}`,
+  ]);
   if (model.logProofPaths !== undefined && model.logProofPaths.length > 1) {
     // A night that ran in several legs: name every one of its log files, in time order.
     rows.push(["Chart source", model.logProofPaths.map(logSourceHtml).join(", ")]);
@@ -195,6 +208,7 @@ function arrowHtml(arrow: VitalsRow["arrow"]): string {
 function renderTreatments(treatments: readonly TreatmentEntry[]): string {
   const items = treatments.map((treatment) => {
     const title = treatment.title === "" ? treatment.jobId : `${treatment.jobId} ${treatment.title}`;
+    const titled = treatment.partial === undefined ? title : `${title} (${treatment.partial})`;
     const commit =
       treatment.commitSha === null
         ? "no commit recorded"
@@ -215,7 +229,7 @@ function renderTreatments(treatments: readonly TreatmentEntry[]): string {
     const conditionsHtml = treatment.gateConditions.length > 0
       ? renderConditionsTableHtml(treatment.gateConditions)
       : "";
-    return `<li><span class="treatment-title">${escapeHtml(title)}</span> &mdash; ${commit} &middot; ${session} &middot; ${gate} &middot; ${traces}${conditionsHtml}</li>`;
+    return `<li><span class="treatment-title">${escapeHtml(titled)}</span> &mdash; ${commit} &middot; ${session} &middot; ${gate} &middot; ${traces}${conditionsHtml}</li>`;
   });
   const list =
     items.length === 0 ? "<li>No jobs merged tonight.</li>" : `<ul>${items.join("\n")}</ul>`;
@@ -275,6 +289,17 @@ function renderSkippedNoSafeFix(skippedNoSafeFix: readonly SkippedNoSafeFixEntry
     (entry) => `<li><strong>${escapeHtml(entry.name)}</strong> (${escapeHtml(entry.severity)}): ${escapeHtml(entry.reason)}</li>`,
   );
   return renderSection("Left alone (low or moderate, no safe fix)", `<ul>${items.join("\n")}</ul>`);
+}
+
+function renderKnownNoSafeFix(entries: readonly KnownNoSafeFixEntry[]): string {
+  if (entries.length === 0) {
+    return "";
+  }
+  const items = entries.map(
+    (entry) =>
+      `<li><strong>${escapeHtml(entry.file)}</strong> (${escapeHtml(entry.rule)}): ${escapeHtml(entry.reason)} (night ${escapeHtml(entry.nightId)})</li>`,
+  );
+  return renderSection("Known, no safe fix", `<ul>${items.join("\n")}</ul>`);
 }
 
 function renderSection(title: string, body: string): string {

@@ -17,6 +17,7 @@ import type { LogEvent } from "../log/jsonl-logger.js";
 import type { CheckpointRecord, CheckpointStore, StepStatus } from "../state/checkpoint-store.js";
 import { tracedCall } from "../tracing.js";
 import type { Job } from "./planner.js";
+import { patientInstallCommand } from "./triage.js";
 
 export const DEFAULT_SURGEON_TIMEOUT_MINUTES = 90;
 export const DEFAULT_SURGEON_QUICK_FAIL_SECONDS = 90;
@@ -38,6 +39,34 @@ export const DEFAULT_SURGEON_FIRST_ANSWER_SECONDS = 420;
 
 /** The failure reason once every configured model went silent. */
 export const ALL_MODELS_SILENT_REASON = "every Surgeon model was silent";
+
+/** A Tirion session id the night will remember: sess_ followed by lowercase alphanumerics. */
+const SESSION_ID_PATTERN = /^sess_[a-z0-9]+$/;
+
+/** How a job's last Surgeon try ended: "time" when it used up its budget, else "other". */
+export type SurgeonTryEnding = "time" | "other";
+
+/**
+ * The Tirion session the night remembers per job, next to the remembered model:
+ * the stream_header session id and how the try ended. A retry whose previous try
+ * ended with "time" continues this session on the same profile and model.
+ */
+export interface JobSessionMemory {
+  /** The stream_header session id, only when it matched the sess_ shape. */
+  sessionId?: string;
+  /** How the try ended: "time" when it used up its budget, else "other". */
+  ended: SurgeonTryEnding;
+}
+
+/** A model that failed fast this many times in one night is benched for the rest of the night. */
+export const SURGEON_BENCH_THRESHOLD = 2;
+
+/** The fixed instruction of a resumed try's prompt: the session continues where it stopped. */
+export const RESUME_PROMPT_INTRO =
+  "Continue this job. Your last try ran out of time. Do not repeat the investigation: make the change now, run the check once, and finish.";
+
+/** The marker night.ts writes before the failure reasons of a retry prompt. */
+const FAILURE_REASONS_MARKER = "The previous attempt failed for these reasons:";
 
 /**
  * The models the Surgeon tries, in order: LAZARUS_SURGEON_MODELS is a comma or space
@@ -598,7 +627,18 @@ export function runGitCommand(args: readonly string[], cwd: string): Promise<Git
 
 /** Copies only the variables Tirion is allowed to see. */
 export function buildTirionEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const allowed = new Set(["PATH", "HOME", "NVIDIA_API_KEY", "NVIDIA_API_KEY_2", "GROQ_API_KEY", "TIRION_SETTINGS_PATH"]);
+  const allowed = new Set([
+    "PATH",
+    "HOME",
+    "NVIDIA_API_KEY",
+    "NVIDIA_API_KEY_2",
+    "GROQ_API_KEY",
+    "TIRION_SETTINGS_PATH",
+    // The Surgeon's prompts name these two so Tirion runs the patient's own
+    // install and test commands; without them Tirion saw empty values.
+    "LAZARUS_PATIENT_TEST_COMMAND",
+    "LAZARUS_PATIENT_INSTALL_COMMAND",
+  ]);
   const result: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value !== undefined && (allowed.has(name) || name.startsWith("TIRION_"))) {
@@ -641,6 +681,41 @@ export function buildTirionArgs(
     "-o",
     answerPath,
   ];
+}
+
+/**
+ * The failure reasons a retry prompt carries: the "- reason" lines that follow
+ * the marker night.ts writes, up to the first line that is not such a line.
+ */
+function previousFailureReasons(prompt: string): string[] {
+  const lines = prompt.split("\n");
+  const marker = lines.indexOf(FAILURE_REASONS_MARKER);
+  if (marker < 0) {
+    return [];
+  }
+  const reasons: string[] = [];
+  for (let index = marker + 1; index < lines.length; index += 1) {
+    if (!lines[index].startsWith("- ")) {
+      break;
+    }
+    reasons.push(lines[index]);
+  }
+  return reasons;
+}
+
+/**
+ * Builds the prompt of a resumed try: the continue instruction, then the
+ * failure reasons the retry prompt already carries, then the job's done
+ * condition.
+ */
+export function buildResumePrompt(job: Pick<Job, "tirionPrompt" | "doneCondition">): string {
+  const reasons = previousFailureReasons(job.tirionPrompt);
+  const lines = [RESUME_PROMPT_INTRO];
+  if (reasons.length > 0) {
+    lines.push("", FAILURE_REASONS_MARKER, ...reasons);
+  }
+  lines.push("", `Done when: ${job.doneCondition}`);
+  return lines.join("\n");
 }
 
 /** Omega session bookkeeping uses this sandbox; only its execFile command override runs processes. */
@@ -900,6 +975,8 @@ export async function runSurgeon(options: SurgeonOptions): Promise<SurgeonResult
           sessionStorePath:
             options.sessionStorePath ?? path.join(path.resolve(logger.runsDir), "state", "tirion-sessions.json"),
           stalledModelsPath: path.join(path.resolve(logger.runsDir), "state", "surgeon-stalled-models.json"),
+          lastModelPath: path.join(path.resolve(logger.runsDir), "state", "surgeon-last-model.json"),
+          benchedModelsPath: path.join(path.resolve(logger.runsDir), "state", "surgeon-benched-models.json"),
           workflowRunId: options.checkpoints?.runId,
           runId: options.checkpoints?.runId,
           attempt: options.attempt,
@@ -1062,6 +1139,8 @@ interface ExecuteTirionOptions {
   workflowRunId?: string;
   attempt?: number;
   runId?: string;
+  /** The remembered session this try continues, when a retry resumes one. */
+  resumeSessionId?: string;
 }
 
 interface TirionExecution {
@@ -1088,6 +1167,10 @@ interface ExecuteTirionStepOptions {
   sessionStorePath: string;
   /** Where the night remembers the models that went silent. */
   stalledModelsPath: string;
+  /** Where the night remembers the model each job's last Surgeon try ended on. */
+  lastModelPath: string;
+  /** Where the night remembers the models that failed fast and are benched. */
+  benchedModelsPath: string;
   workflowRunId?: string;
   attempt?: number;
   runId?: string;
@@ -1122,137 +1205,305 @@ async function executeTirionStep(options: ExecuteTirionStepOptions): Promise<Tir
     };
   }
 
+  // Before the first Tirion run of the attempt, the patient's dependencies are
+  // installed once when the worktree has a package.json and no node_modules.
+  await prepareWorktreeInstall(options);
+
   const models = readSurgeonModels(options.env);
   const stalledModels = await loadStalledModels(options.stalledModelsPath, options.runId);
-  let startIndex = models.findIndex((entry) => !isEntryStalled(stalledModels, entry));
-  if (startIndex < 0) {
-    // Every model stalled earlier tonight: start again from the top of the list.
-    startIndex = 0;
+  const benchedCounts = await loadBenchedModels(options.benchedModelsPath, options.runId);
+  const memory = await loadNightModelMemory(options.lastModelPath, options.runId);
+  const isRetry = (options.attempt ?? 1) >= 2;
+  const rememberedKey = isRetry ? memory.lastModels.get(options.job.id) : undefined;
+  const rememberedSession = isRetry ? memory.sessions.get(options.job.id) : undefined;
+
+  // A retry whose previous try ended with "time" continues that session on the
+  // same profile and model, instead of moving to the next one. The worktree and
+  // its uncommitted changes stay as they are for the resumed try.
+  let resumeIndex = -1;
+  let resumeSessionId = "";
+  if (
+    rememberedSession?.ended === "time" &&
+    rememberedSession.sessionId !== undefined &&
+    rememberedKey !== undefined
+  ) {
+    const index = models.findIndex((entry) => `${entry.profile}|${entry.model}` === rememberedKey);
+    if (index >= 0) {
+      resumeIndex = index;
+      resumeSessionId = rememberedSession.sessionId;
+    }
+  }
+
+  const firstUnskipped = models.findIndex((entry) => !isEntrySkipped(stalledModels, benchedCounts, entry));
+  // When every model stalled or benched earlier tonight, the behaviour stays as
+  // today: start at the top of the list and try them all, skipped or not.
+  const allSkipped = firstUnskipped < 0;
+  let startIndex = allSkipped ? 0 : firstUnskipped;
+  if (resumeIndex >= 0) {
+    startIndex = resumeIndex;
+  } else if (isRetry && rememberedKey !== undefined) {
+    // A retry must not repeat the model the try before it ended on: start after
+    // that entry, going around the list, and skip stalled and benched models as
+    // always. With one model, or nothing remembered, the start above already stands.
+    const rememberedIndex = models.findIndex((entry) => `${entry.profile}|${entry.model}` === rememberedKey);
+    if (rememberedIndex >= 0) {
+      startIndex = nextUnskippedIndex(models, stalledModels, benchedCounts, rememberedIndex + 1);
+    }
   }
 
   const stepStartedAt = options.nowMs();
   let budgetLeftMs = options.timeoutMs;
   let lastJsonlPath = options.jsonlPath;
+  let lastTriedKey: string | undefined;
+  let lastSession: JobSessionMemory | undefined;
   const jsonlDir = path.dirname(options.jsonlPath);
   const jsonlBase = path.parse(options.jsonlPath).name;
-  for (let index = startIndex; index < models.length; index += 1) {
-    if (budgetLeftMs <= 0) {
-      break;
-    }
-    const entry = models[index];
-    const modelJsonlPath =
-      models.length > 1 ? path.join(jsonlDir, `${jsonlBase}-m${index + 1}.jsonl`) : options.jsonlPath;
-    lastJsonlPath = modelJsonlPath;
-    const modelStartedAt = options.nowMs();
-    const execution = await executeTirion({
-      job: options.job,
-      worktreePath: options.worktreePath,
-      answerPath: options.answerPath,
-      jsonlPath: modelJsonlPath,
-      env: options.env,
-      timeoutMs: budgetLeftMs,
-      firstAnswerMs: options.firstAnswerMs,
-      model: entry.model,
-      profile: entry.profile,
-      commandRunner: options.commandRunner,
-      sessionStore: options.sessionStore,
-      sessionStorePath: options.sessionStorePath,
-      workflowRunId: options.workflowRunId,
-      attempt: options.attempt,
-      runId: options.runId,
-    });
-    budgetLeftMs -= Math.max(0, options.nowMs() - modelStartedAt);
-    if (execution.detail.ok) {
-      return execution;
-    }
-    const afterSeconds = Math.max(0, Math.round((options.nowMs() - modelStartedAt) / 1000));
-    // Quick failure: non-zero exit within quickFailMs, not timed out, no worktree changes.
-    // Treat like a stall (try next model) but do not add to stalled list.
-    const isQuickFailure =
-      !execution.detail.stalled &&
-      !execution.detail.timedOut &&
-      execution.detail.exitCode !== 0 &&
-      afterSeconds * 1000 <= options.quickFailMs;
-    if (isQuickFailure) {
-      const status = await options.gitRunner(["status", "--porcelain"], options.worktreePath);
-      if (status.exitCode === 0 && status.stdout.trim() === "") {
-        // Only log and continue if there's a next model to try.
-        if (index + 1 < models.length) {
-          await options.logger.log({
-            agent: "surgeon",
-            event: "surgeon.model_failed_fast",
-            job: options.job.id,
-            detail: { model: entry.model, profile: entry.profile, afterSeconds, exitCode: execution.detail.exitCode },
-          });
-          await cleanStalledWorktree(options.gitRunner, options.worktreePath);
-          continue;
-        }
-        // Last model or single model: return the actual failure.
-        return execution;
+  try {
+    // Every try can visit each model once: start at startIndex, go around the
+    // list, and stop after models.length entries.
+    for (let step = 0; step < models.length; step += 1) {
+      if (budgetLeftMs <= 0) {
+        break;
       }
-    }
-    // Throttled run: the provider key or model is exhausted. Log it, clean the worktree
-    // and try the next entry, but never remember it as stalled.
-    if (
-      execution.throttleReason !== undefined &&
-      index + 1 < models.length &&
-      budgetLeftMs > options.firstAnswerMs
-    ) {
-      await options.logger.log({
-        agent: "surgeon",
-        event: "surgeon.model_throttled",
-        job: options.job.id,
-        detail: { model: entry.model, profile: entry.profile, afterSeconds, reason: execution.throttleReason },
-      });
-      await cleanStalledWorktree(options.gitRunner, options.worktreePath);
-      continue;
-    }
-    if (execution.detail.stalled !== true) {
-      return execution;
-    }
-    // The model was silent: remember it, log it, drop its remains and try the next model.
-    stalledModels.add(`${entry.profile}|${entry.model}`);
-    await saveStalledModels(options.stalledModelsPath, options.runId, stalledModels);
-    await options.logger.log({
-      agent: "surgeon",
-      event: "surgeon.model_stalled",
-      job: options.job.id,
-      detail: {
+      const index = (startIndex + step) % models.length;
+      const entry = models[index];
+      const isResumeTry = step === 0 && index === resumeIndex;
+      if (!isResumeTry && !allSkipped && isEntrySkipped(stalledModels, benchedCounts, entry)) {
+        // The night remembers this one going silent or benched: skip it without spending a try.
+        continue;
+      }
+      lastTriedKey = `${entry.profile}|${entry.model}`;
+      // The jsonl name keeps the model's position in the list, never the visit order.
+      const modelJsonlPath =
+        models.length > 1
+          ? path.join(jsonlDir, `${jsonlBase}-m${index + 1}.jsonl`)
+          : options.jsonlPath;
+      lastJsonlPath = modelJsonlPath;
+      // The budget this one try carries, for the "ran out of time" memory.
+      const tryBudgetMs = budgetLeftMs;
+      const modelStartedAt = options.nowMs();
+      const execution = await executeTirion({
+        job: options.job,
+        worktreePath: options.worktreePath,
+        answerPath: options.answerPath,
+        jsonlPath: modelJsonlPath,
+        env: options.env,
+        timeoutMs: budgetLeftMs,
+        firstAnswerMs: options.firstAnswerMs,
         model: entry.model,
         profile: entry.profile,
-        afterSeconds,
-      },
-    });
-    await cleanStalledWorktree(options.gitRunner, options.worktreePath);
-  }
+        commandRunner: options.commandRunner,
+        sessionStore: options.sessionStore,
+        sessionStorePath: options.sessionStorePath,
+        workflowRunId: options.workflowRunId,
+        attempt: options.attempt,
+        runId: options.runId,
+        ...(isResumeTry ? { resumeSessionId } : {}),
+      });
+      budgetLeftMs -= Math.max(0, options.nowMs() - modelStartedAt);
+      // Remember this try's Tirion session and how it ended, next to the model.
+      const sessionId = await readTirionSessionId(modelJsonlPath);
+      lastSession = {
+        ended:
+          ranOutOfTime(
+            execution.detail.exitCode,
+            execution.detail.timedOut,
+            execution.detail.stalled,
+            execution.detail.promptedForInput,
+            execution.detail.duration,
+            tryBudgetMs,
+          )
+            ? "time"
+            : "other",
+        ...(sessionId !== null ? { sessionId } : {}),
+      };
+      if (execution.detail.ok) {
+        return execution;
+      }
+      const afterSeconds = Math.max(0, Math.round((options.nowMs() - modelStartedAt) / 1000));
+      // Quick failure: non-zero exit within quickFailMs, not timed out, no worktree changes.
+      // Treat like a stall (try next model) but do not add to stalled list.
+      const isQuickFailure =
+        !execution.detail.stalled &&
+        !execution.detail.timedOut &&
+        execution.detail.exitCode !== 0 &&
+        afterSeconds * 1000 <= options.quickFailMs;
+      if (isQuickFailure) {
+        const status = await options.gitRunner(["status", "--porcelain"], options.worktreePath);
+        if (status.exitCode === 0 && status.stdout.trim() === "") {
+          // The fast failure counts toward the night's bench: a model that fails
+          // fast twice in one night, on any job, is benched for the rest of the
+          // night like a stalled one, logged once.
+          const entryKey = `${entry.profile}|${entry.model}`;
+          const fastFailures = (benchedCounts.get(entryKey) ?? 0) + 1;
+          benchedCounts.set(entryKey, fastFailures);
+          await saveBenchedModels(options.benchedModelsPath, options.runId, benchedCounts);
+          if (fastFailures === SURGEON_BENCH_THRESHOLD) {
+            await options.logger.log({
+              agent: "surgeon",
+              event: "surgeon.model_benched",
+              job: options.job.id,
+              detail: { model: entry.model, profile: entry.profile, count: fastFailures },
+            });
+          }
+          // A resumed run that failed fast is logged as a resume failure; any
+          // other fast failure keeps today's event. Only log and continue if
+          // this try has another model to ask.
+          if (hasNextModel(models, stalledModels, benchedCounts, allSkipped, index, step + 1)) {
+            await options.logger.log({
+              agent: "surgeon",
+              event: isResumeTry ? "surgeon.resume_failed" : "surgeon.model_failed_fast",
+              job: options.job.id,
+              detail: { model: entry.model, profile: entry.profile, afterSeconds, exitCode: execution.detail.exitCode },
+            });
+            await cleanStalledWorktree(options.gitRunner, options.worktreePath);
+            continue;
+          }
+          // Every model is visited or skipped by now: return the actual failure.
+          return execution;
+        }
+      }
+      // Throttled run: the provider key or model is exhausted. Log it, clean the worktree
+      // and try the next entry, but never remember it as stalled. Unless the try
+      // already changed the worktree: that work is kept and returned, so the
+      // night commits and verifies it instead of the next model cleaning it away.
+      if (
+        execution.throttleReason !== undefined &&
+        hasNextModel(models, stalledModels, benchedCounts, allSkipped, index, step + 1) &&
+        budgetLeftMs > options.firstAnswerMs
+      ) {
+        const status = await options.gitRunner(["status", "--porcelain"], options.worktreePath);
+        if (status.exitCode === 0 && status.stdout.trim() !== "") {
+          await options.logger.log({
+            agent: "surgeon",
+            event: "surgeon.kept_partial_work",
+            job: options.job.id,
+            detail: { model: entry.model, profile: entry.profile, afterSeconds, reason: execution.throttleReason },
+          });
+          return execution;
+        }
+        await options.logger.log({
+          agent: "surgeon",
+          event: "surgeon.model_throttled",
+          job: options.job.id,
+          detail: { model: entry.model, profile: entry.profile, afterSeconds, reason: execution.throttleReason },
+        });
+        await cleanStalledWorktree(options.gitRunner, options.worktreePath);
+        continue;
+      }
+      if (execution.detail.stalled !== true) {
+        return execution;
+      }
+      // The model was silent: remember it, log it, drop its remains and try the next model.
+      stalledModels.add(`${entry.profile}|${entry.model}`);
+      await saveStalledModels(options.stalledModelsPath, options.runId, stalledModels);
+      await options.logger.log({
+        agent: "surgeon",
+        event: "surgeon.model_stalled",
+        job: options.job.id,
+        detail: {
+          model: entry.model,
+          profile: entry.profile,
+          afterSeconds,
+        },
+      });
+      await cleanStalledWorktree(options.gitRunner, options.worktreePath);
+    }
 
-  return {
-    reused: false,
-    detail: {
-      ok: false,
-      exitCode: 1,
-      duration: Math.max(0, Math.round(options.nowMs() - stepStartedAt)),
-      answerPath: options.answerPath,
-      jsonlPath: lastJsonlPath,
-      timedOut: false,
-      promptedForInput: false,
-      stalled: true,
-      error: ALL_MODELS_SILENT_REASON,
-    },
-  };
+    return {
+      reused: false,
+      detail: {
+        ok: false,
+        exitCode: 1,
+        duration: Math.max(0, Math.round(options.nowMs() - stepStartedAt)),
+        answerPath: options.answerPath,
+        jsonlPath: lastJsonlPath,
+        timedOut: false,
+        promptedForInput: false,
+        stalled: true,
+        error: ALL_MODELS_SILENT_REASON,
+      },
+    };
+  } finally {
+    // The night remembers the model this try ended on, so a retry starts after
+    // it, and the try's Tirion session with how it ended, so a retry can
+    // continue a session that ran out of time.
+    if (lastTriedKey !== undefined) {
+      const saved = await loadNightModelMemory(options.lastModelPath, options.runId);
+      saved.lastModels.set(options.job.id, lastTriedKey);
+      if (lastSession !== undefined) {
+        saved.sessions.set(options.job.id, lastSession);
+      }
+      await saveNightModelMemory(options.lastModelPath, options.runId, saved.lastModels, saved.sessions);
+    }
+  }
+}
+
+/**
+ * The first model at or after `fromIndex` that the night's memory has not
+ * stalled or benched, going around the list; when every model is skipped, the
+ * top of the list, exactly where today's start lands.
+ */
+function nextUnskippedIndex(
+  models: readonly SurgeonModelEntry[],
+  stalledModels: ReadonlySet<string>,
+  benchedCounts: ReadonlyMap<string, number>,
+  fromIndex: number,
+): number {
+  for (let offset = 0; offset < models.length; offset += 1) {
+    const index = (fromIndex + offset) % models.length;
+    if (!isEntrySkipped(stalledModels, benchedCounts, models[index])) {
+      return index;
+    }
+  }
+  return 0;
+}
+
+/**
+ * True when this try still has a model to ask: one it has not walked to yet,
+ * going around the list from `index`, and that the night's memory has not
+ * stalled or benched. `walked` is how many entries this try has visited so
+ * far, the current one included. When every model is skipped, the plain rule
+ * of today stands: any entry that is not the last one of the list.
+ */
+function hasNextModel(
+  models: readonly SurgeonModelEntry[],
+  stalledModels: ReadonlySet<string>,
+  benchedCounts: ReadonlyMap<string, number>,
+  allSkipped: boolean,
+  index: number,
+  walked: number,
+): boolean {
+  if (allSkipped) {
+    return walked < models.length;
+  }
+  for (let offset = 1; offset <= models.length - walked; offset += 1) {
+    if (!isEntrySkipped(stalledModels, benchedCounts, models[(index + offset) % models.length])) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Executes one model's Tirion run through Omega's supervisor, with the stall watch around the process runner. */
 async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecution> {
   const store = options.sessionStore ?? new FileSubagentSessionStore(options.sessionStorePath);
-  const args = buildTirionArgs(
-    options.job,
+  // A resumed try continues the remembered session: the resume pair goes in
+  // front of the usual arguments, and the prompt tells the model to make the
+  // change now instead of investigating again.
+  const prompt =
+    options.resumeSessionId !== undefined ? buildResumePrompt(options.job) : options.job.tirionPrompt;
+  const promptJob: Job = { ...options.job, tirionPrompt: prompt };
+  const baseArgs = buildTirionArgs(
+    promptJob,
     options.answerPath,
     options.model,
     options.profile,
     options.env,
     Math.ceil(options.timeoutMs / 1000),
   );
+  const args =
+    options.resumeSessionId !== undefined ? ["--resume", options.resumeSessionId, ...baseArgs] : baseArgs;
   const environment = buildTirionEnv(options.env);
   const sandbox = new ExecFileSandbox(
     options.worktreePath,
@@ -1277,7 +1528,7 @@ async function executeTirion(options: ExecuteTirionOptions): Promise<TirionExecu
 
   try {
     const session = await supervisor.start({
-      task: options.job.tirionPrompt,
+      task: prompt,
       profile: {
         id: `lazarus-surgeon-${options.job.id}`,
         name: `Lazarus Surgeon ${options.job.id}`,
@@ -1434,6 +1685,20 @@ function isEntryStalled(stalledModels: ReadonlySet<string>, entry: SurgeonModelE
   return stalledModels.has(`${entry.profile}|${entry.model}`) || stalledModels.has(entry.model);
 }
 
+/** True when the night's bench memory has this entry failing fast often enough. */
+function isEntryBenched(benchedCounts: ReadonlyMap<string, number>, entry: SurgeonModelEntry): boolean {
+  return (benchedCounts.get(`${entry.profile}|${entry.model}`) ?? 0) >= SURGEON_BENCH_THRESHOLD;
+}
+
+/** True when the night's memory skips this entry: it stalled or it benched. */
+function isEntrySkipped(
+  stalledModels: ReadonlySet<string>,
+  benchedCounts: ReadonlyMap<string, number>,
+  entry: SurgeonModelEntry,
+): boolean {
+  return isEntryStalled(stalledModels, entry) || isEntryBenched(benchedCounts, entry);
+}
+
 /**
  * The night's memory of models that went silent: one small file under the runs state
  * directory, scoped to the night's run id so a new night starts clean. Entries are
@@ -1466,6 +1731,218 @@ async function saveStalledModels(
   const file = { runId: runId ?? null, models: [...models] };
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(filePath, `${JSON.stringify(file)}\n`, "utf8");
+}
+
+/** One saved session entry: the ended way is required, the session id only when it fits the shape. */
+function parseSessionMemory(value: unknown): JobSessionMemory | undefined {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const ended = record.ended;
+  if (ended !== "time" && ended !== "other") {
+    return undefined;
+  }
+  const sessionId = record.sessionId;
+  if (typeof sessionId === "string" && SESSION_ID_PATTERN.test(sessionId)) {
+    return { sessionId, ended };
+  }
+  return { ended };
+}
+
+/**
+ * The night's memory of each job's last Surgeon try: one small file under the
+ * runs state directory, scoped to the night's run id. It remembers the model
+ * the try ended on, so a retry starts after it, and the try's Tirion session
+ * with how it ended, so a retry can continue a session that ran out of time.
+ * A missing or foreign file simply means nothing is remembered.
+ */
+interface NightModelMemory {
+  lastModels: Map<string, string>;
+  sessions: Map<string, JobSessionMemory>;
+}
+
+async function loadNightModelMemory(filePath: string, runId: string | undefined): Promise<NightModelMemory> {
+  try {
+    const parsed: unknown = JSON.parse(await fs.readFile(filePath, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) {
+      return { lastModels: new Map(), sessions: new Map() };
+    }
+    const record = parsed as Record<string, unknown>;
+    const storedRunId = typeof record.runId === "string" ? record.runId : null;
+    if (storedRunId !== (runId ?? null)) {
+      return { lastModels: new Map(), sessions: new Map() };
+    }
+    const lastModels = new Map<string, string>();
+    if (typeof record.lastModels === "object" && record.lastModels !== null) {
+      for (const [jobId, model] of Object.entries(record.lastModels as Record<string, unknown>)) {
+        if (typeof model === "string" && model !== "") {
+          lastModels.set(jobId, model);
+        }
+      }
+    }
+    const sessions = new Map<string, JobSessionMemory>();
+    if (typeof record.sessions === "object" && record.sessions !== null) {
+      for (const [jobId, value] of Object.entries(record.sessions as Record<string, unknown>)) {
+        const session = parseSessionMemory(value);
+        if (session !== undefined) {
+          sessions.set(jobId, session);
+        }
+      }
+    }
+    return { lastModels, sessions };
+  } catch {
+    // A missing or unreadable file simply means nothing is remembered yet.
+    return { lastModels: new Map(), sessions: new Map() };
+  }
+}
+
+async function saveNightModelMemory(
+  filePath: string,
+  runId: string | undefined,
+  lastModels: ReadonlyMap<string, string>,
+  sessions: ReadonlyMap<string, JobSessionMemory>,
+): Promise<void> {
+  const sessionEntries: Record<string, unknown> = {};
+  for (const [jobId, session] of sessions) {
+    sessionEntries[jobId] = {
+      ended: session.ended,
+      ...(session.sessionId !== undefined ? { sessionId: session.sessionId } : {}),
+    };
+  }
+  const file = {
+    runId: runId ?? null,
+    lastModels: Object.fromEntries(lastModels),
+    sessions: sessionEntries,
+  };
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, `${JSON.stringify(file)}\n`, "utf8");
+}
+
+/**
+ * The night's memory of models that failed fast: one small file under the runs
+ * state directory, scoped to the night's run id, mapping each "profile|model"
+ * key to how many times it failed fast that night. A model that reached the
+ * bench threshold is skipped for the rest of the night, like a stalled one. A
+ * missing, foreign or corrupt file simply means nothing is benched.
+ */
+async function loadBenchedModels(filePath: string, runId: string | undefined): Promise<Map<string, number>> {
+  try {
+    const parsed: unknown = JSON.parse(await fs.readFile(filePath, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) {
+      return new Map();
+    }
+    const record = parsed as Record<string, unknown>;
+    const storedRunId = typeof record.runId === "string" ? record.runId : null;
+    if (storedRunId !== (runId ?? null) || typeof record.counts !== "object" || record.counts === null) {
+      return new Map();
+    }
+    const counts = new Map<string, number>();
+    for (const [key, value] of Object.entries(record.counts as Record<string, unknown>)) {
+      if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+        counts.set(key, value);
+      }
+    }
+    return counts;
+  } catch {
+    // A missing or unreadable file simply means no model has benched yet.
+    return new Map();
+  }
+}
+
+async function saveBenchedModels(
+  filePath: string,
+  runId: string | undefined,
+  counts: ReadonlyMap<string, number>,
+): Promise<void> {
+  const file = { runId: runId ?? null, counts: Object.fromEntries(counts) };
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, `${JSON.stringify(file)}\n`, "utf8");
+}
+
+/**
+ * Reads the Tirion session id from one try's jsonl: the session_id of its
+ * "stream_header" line, only when it matches the sess_ shape. Null when the
+ * file is missing or unreadable, carries no stream_header, or no session id
+ * that fits.
+ */
+export async function readTirionSessionId(jsonlPath: string): Promise<string | null> {
+  let content: string;
+  try {
+    content = await fs.readFile(jsonlPath, "utf8");
+  } catch {
+    return null;
+  }
+  for (const line of content.split("\n")) {
+    const text = line.trim();
+    if (text === "" || !text.startsWith("{")) {
+      continue;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // A line that is not JSON carries no session; the stream may simply be broken here.
+      continue;
+    }
+    if (typeof parsed !== "object" || parsed === null) {
+      continue;
+    }
+    const record = parsed as Record<string, unknown>;
+    if (record.type !== "stream_header") {
+      continue;
+    }
+    const data = record.data;
+    const sessionId =
+      typeof data === "object" && data !== null ? (data as Record<string, unknown>).session_id : undefined;
+    if (typeof sessionId === "string" && SESSION_ID_PATTERN.test(sessionId)) {
+      return sessionId;
+    }
+  }
+  return null;
+}
+
+/** True when the path exists, file or directory. */
+async function pathExists(target: string): Promise<boolean> {
+  try {
+    await fs.access(target);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Before the first Tirion run of the attempt, runs the patient's install
+ * command once when the worktree has a package.json and no node_modules, so
+ * Tirion starts with everything installed. The install goes through the same
+ * injected command runner as Tirion. A failed install only logs; Tirion still
+ * runs.
+ */
+async function prepareWorktreeInstall(options: ExecuteTirionStepOptions): Promise<void> {
+  if (!(await pathExists(path.join(options.worktreePath, "package.json")))) {
+    return;
+  }
+  if (await pathExists(path.join(options.worktreePath, "node_modules"))) {
+    return;
+  }
+  const hasLockfile = await pathExists(path.join(options.worktreePath, "package-lock.json"));
+  const install = patientInstallCommand(options.env, hasLockfile);
+  const started = performance.now();
+  const outcome = await options.commandRunner(install.file, install.args, {
+    cwd: options.worktreePath,
+    env: buildTirionEnv(options.env),
+    inheritEnv: false,
+    shell: false,
+    timeoutMs: options.timeoutMs,
+  });
+  const seconds = Math.max(0, Math.round((performance.now() - started) / 1000));
+  await options.logger.log({
+    agent: "surgeon",
+    event: "surgeon.prepared",
+    job: options.job.id,
+    detail: { command: install.command, exitCode: outcome.exitCode ?? 1, ok: outcome.exitCode === 0, seconds },
+  });
 }
 
 /** Drops everything the stalled try left behind: tracked edits and untracked files. */

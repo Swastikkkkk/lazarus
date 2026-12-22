@@ -13,7 +13,7 @@ import {
   type OpenIssue,
   type Plan,
 } from "../../src/agents/planner.js";
-import type { AuditChainEntry, PatientVitals } from "../../src/agents/triage.js";
+import type { AuditChainEntry, FailedTestGroup, PatientVitals } from "../../src/agents/triage.js";
 import { CheckpointStore } from "../../src/state/checkpoint-store.js";
 import { JsonlLogger } from "../../src/log/jsonl-logger.js";
 
@@ -71,6 +71,21 @@ function sickVitals(): PatientVitals {
     sonar: {
       status: "ok",
       metrics: { bugs: 3, vulnerabilities: 1, codeSmells: 104, securityHotspots: 2, coverage: 12.5 },
+    },
+  };
+}
+
+/** sickVitals plus two files with uncovered lines, for the coverage tests. */
+function sickVitalsWithCoverageGaps(): PatientVitals {
+  const base = sickVitals();
+  return {
+    ...base,
+    tests: {
+      ...base.tests,
+      coverageGaps: [
+        { file: "request.js", lines: [74, 101, 205], total: 310 },
+        { file: "lib/auth.js", lines: [23], total: 120 },
+      ],
     },
   };
 }
@@ -134,8 +149,8 @@ async function readEvents(logger: JsonlLogger): Promise<LoggedEvent[]> {
 // -- planJobs -----------------------------------------------------------------
 
 describe("planJobs", () => {
-  it("orders the treatment build, tests, security, deps, smells, bugs", () => {
-    const plan = planJobs(sickVitals(), ISSUES);
+  it("orders the treatment build, tests, security, deps, smells, bugs, coverage", () => {
+    const plan = planJobs(sickVitalsWithCoverageGaps(), ISSUES);
 
     expect(plan.jobs.map((job) => job.concern)).toEqual([
       "build", // install first: the dependency tree is resolved before build code changes
@@ -150,8 +165,12 @@ describe("planJobs", () => {
       "smells",
       "smells",
       "bugs",
+      // coverage last: the crew plans tests for untested lines only after
+      // every other concern is on its way.
+      "coverage",
+      "coverage",
     ]);
-    expect(plan.totalFindings).toBe(12);
+    expect(plan.totalFindings).toBe(14);
     expect(plan.droppedCount).toBe(0);
   });
 
@@ -452,7 +471,8 @@ describe("planJobs", () => {
 
     const tests = plan.jobs.find((job) => job.concern === "tests");
     expect(tests?.title).toBe("Fix the 2 failing tests");
-    expect(tests?.doneCondition).toBe("npm test exits 0 and reports 8 passing and 0 failing");
+    // possible done condition: the passing tests plus the ones the job fixes
+    expect(tests?.doneCondition).toBe("npm test exits 0 and reports 10 passing and 0 failing");
   });
 
   it("fills in defaults when triage could not record a detail", () => {
@@ -471,7 +491,7 @@ describe("planJobs", () => {
       tests: { command: "npm test", exitCode: 1, passed: null, failed: 2, parsed: true },
     };
     const tests = planJobs(vitals).jobs[0];
-    expect(tests.doneCondition).toBe("npm test exits 0 and reports 0 passing and 0 failing");
+    expect(tests.doneCondition).toBe("npm test exits 0 and reports 2 passing and 0 failing");
   });
 
   it("caps the plan at 60 jobs and records how many findings were dropped", () => {
@@ -521,6 +541,214 @@ describe("planJobs", () => {
     expect(bare.jobs).toHaveLength(1);
     expect(bare.jobs[0].title).toBe("Fix issue #9");
     expect(bare.jobs[0].tirionPrompt).not.toContain("says:");
+  });
+});
+
+// -- split tests jobs --------------------------------------------------------------
+
+describe("split tests jobs by test file", () => {
+  /** Vitals whose tests step recorded the given failed test groups. */
+  function vitalsWithFailedGroups(groups: FailedTestGroup[]): PatientVitals {
+    return {
+      ...HEALTHY,
+      tests: {
+        command: "npm test",
+        exitCode: 1,
+        passed: 100,
+        failed: groups.reduce((sum, group) => sum + group.names.length, 0),
+        parsed: true,
+        failedGroups: groups,
+      },
+    };
+  }
+
+  it("makes one job per group, smallest first and then by file name, the unknown-file group last", () => {
+    const vitals = vitalsWithFailedGroups([
+      { file: "tests/test-https.js", names: ["https a", "https b", "https c"], errors: ["self signed certificate"] },
+      { file: "tests/test-form-data.js", names: ["form a", "form b"], errors: ["400"] },
+      { file: "test/socket.test.js", names: ["socket"], errors: ["socket closed"] },
+      { file: "", names: ["orphan 1", "orphan 2", "orphan 3"], errors: ["boom"] },
+      { file: "tests/test-alpha.js", names: ["alpha a", "alpha b"], errors: ["alpha error"] },
+    ]);
+
+    const plan = planJobs(vitals);
+    const tests = plan.jobs.filter((job) => job.concern === "tests");
+
+    // smallest group first, equal sizes by file name, the "" group last
+    expect(tests.map((job) => job.title)).toEqual([
+      "Fix the 1 failing test in test/socket.test.js",
+      "Fix the 2 failing tests in tests/test-alpha.js",
+      "Fix the 2 failing tests in tests/test-form-data.js",
+      "Fix the 3 failing tests in tests/test-https.js",
+      "Fix the 3 failing tests with no known file",
+    ]);
+    expect(tests.map((job) => job.doneCondition)).toEqual([
+      "the 1 failing test in test/socket.test.js passes and no other test starts failing",
+      "the 2 failing tests in tests/test-alpha.js pass and no other test starts failing",
+      "the 2 failing tests in tests/test-form-data.js pass and no other test starts failing",
+      "the 3 failing tests in tests/test-https.js pass and no other test starts failing",
+      "the 3 failing tests in unknown pass and no other test starts failing",
+    ]);
+    expect(tests.map((job) => job.targetTests)).toEqual([
+      ["socket"],
+      ["alpha a", "alpha b"],
+      ["form a", "form b"],
+      ["https a", "https b", "https c"],
+      ["orphan 1", "orphan 2", "orphan 3"],
+    ]);
+    expect(tests.map((job) => job.testFile)).toEqual([
+      "test/socket.test.js",
+      "tests/test-alpha.js",
+      "tests/test-form-data.js",
+      "tests/test-https.js",
+      undefined,
+    ]);
+    // the split jobs are real jobs: ids and branches follow the plan order
+    expect(tests.map((job) => job.id)).toEqual(["J01", "J02", "J03", "J04", "J05"]);
+    expect(tests[0].branch).toBe("lazarus/job-J01");
+  });
+
+  it("lists up to 20 distinct test names and the errors, then the shared-cause rules", () => {
+    const names = Array.from({ length: 25 }, (_, i) => `name ${i}`);
+    const vitals = vitalsWithFailedGroups([
+      { file: "tests/test-many.js", names, errors: ["e1", "e2"] },
+    ]);
+
+    const prompt = planJobs(vitals).jobs[0].tirionPrompt;
+
+    for (let i = 0; i < 20; i++) {
+      expect(prompt).toContain(`Failing test: name ${i}`);
+    }
+    expect(prompt).not.toContain("Failing test: name 20");
+    expect(prompt).toContain("Error: e1");
+    expect(prompt).toContain("Error: e2");
+    expect(prompt).toContain(
+      "Fix the shared cause, not each test one by one. Other files may fail for the same cause; that is fine, but keep the diff under 400 changed lines.",
+    );
+    expect(prompt).toContain(
+      "If a TLS certificate fixture expired or is signed too weakly, sign a new certificate with the key that is already in the repo. Do not create new private keys.",
+    );
+    expect(prompt).toContain(
+      "npm test also runs lint, which fails for older reasons. Do not fix lint.",
+    );
+    expect(prompt).toContain("Wrap every command that can hang in timeout 60.");
+    // the title and done condition still describe the whole group
+    expect(planJobs(vitals).jobs[0].title).toBe("Fix the 25 failing tests in tests/test-many.js");
+  });
+
+  it("lists each distinct test name once when the group has duplicates", () => {
+    const vitals = vitalsWithFailedGroups([
+      { file: "tests/test-dupes.js", names: ["twice", "once", "twice"], errors: [] },
+    ]);
+
+    const prompt = planJobs(vitals).jobs[0].tirionPrompt;
+    expect(prompt.split("Failing test: twice").length - 1).toBe(1);
+    expect(prompt.split("Failing test: once").length - 1).toBe(1);
+  });
+
+  it("keeps the single job when triage recorded no failedGroups", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: { command: "npm test", exitCode: 1, passed: 8, failed: 2, parsed: true },
+    };
+    const tests = planJobs(vitals).jobs.filter((job) => job.concern === "tests");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].title).toBe("Fix the 2 failing tests");
+    expect(tests[0].doneCondition).toBe("npm test exits 0 and reports 10 passing and 0 failing");
+    expect(tests[0].targetTests).toBeUndefined();
+    expect(tests[0].testFile).toBeUndefined();
+  });
+
+  it("keeps the single job when every group has no known file", () => {
+    const vitals = vitalsWithFailedGroups([{ file: "", names: ["orphan 1", "orphan 2"], errors: ["boom"] }]);
+    const tests = planJobs(vitals).jobs.filter((job) => job.concern === "tests");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].title).toBe("Fix the 2 failing tests");
+    expect(tests[0].doneCondition).toBe("npm test exits 0 and reports 102 passing and 0 failing");
+  });
+});
+
+// -- fast suite guidance -----------------------------------------------------------
+
+describe("fast suite guidance", () => {
+  const FAST_LINE =
+    "The whole suite takes about 5 seconds: run it with LAZARUS_PATIENT_TEST_COMMAND to reproduce the failure first, and once more at the end to check that nothing else broke. Send its output to a file and read only the lines with 'not ok'.";
+  const SLOW_LINE =
+    "Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.";
+  const SHARED_STATE_LINE =
+    "If the file passes when it runs alone, an earlier test file in the same process leaves shared state behind (a pool, a global agent, a changed default). Find it by running that file together with the earlier ones, then fix the leak: in the library when the library shares state wrongly, else in the test file that leaves it behind.";
+  const MINIMAL_EDIT_LINE =
+    "Read at most a few files before the first edit. Make the smallest edit that could work early, run the check, then refine.";
+  const LINT_LINE = "npm test also runs lint, which fails for older reasons. Do not fix lint.";
+
+  /**
+   * Vitals with a known-file group, an unknown-file group, one coverage gap
+   * and the given suite duration: every job kind a fast suite can touch.
+   */
+  function vitalsWithDuration(durationSeconds: number | undefined): PatientVitals {
+    return {
+      ...HEALTHY,
+      tests: {
+        command: "npm test",
+        exitCode: 1,
+        passed: 100,
+        failed: 3,
+        parsed: true,
+        failedGroups: [
+          { file: "tests/test-https.js", names: ["https a", "https b"], errors: ["self signed certificate"] },
+          { file: "", names: ["orphan"], errors: ["boom"] },
+        ],
+        coverageGaps: [{ file: "request.js", lines: [74], total: 310 }],
+        ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+      },
+    };
+  }
+
+  it("gives a suite measured at 60 seconds or less the whole-suite line in the known-file tests and coverage jobs", () => {
+    for (const durationSeconds of [5, 60]) {
+      const plan = planJobs(vitalsWithDuration(durationSeconds));
+      const known = plan.jobs.find((job) => job.testFile === "tests/test-https.js");
+      const unknown = plan.jobs.find((job) => job.concern === "tests" && job.testFile === undefined);
+      const coverage = plan.jobs.find((job) => job.concern === "coverage");
+      expect(known?.tirionPrompt).toContain(FAST_LINE);
+      expect(known?.tirionPrompt).not.toContain(SLOW_LINE);
+      expect(coverage?.tirionPrompt).toContain(FAST_LINE);
+      expect(coverage?.tirionPrompt).not.toContain(SLOW_LINE);
+      // The replacement names only the jobs with a known file: the unknown-file
+      // tests job keeps the old line.
+      expect(unknown?.tirionPrompt).toContain(SLOW_LINE);
+      expect(unknown?.tirionPrompt).not.toContain(FAST_LINE);
+    }
+  });
+
+  it("carries the shared-state and minimal-edit rules and the short lint line in the known-file tests job", () => {
+    const plan = planJobs(vitalsWithDuration(5));
+    const known = plan.jobs.find((job) => job.testFile === "tests/test-https.js");
+    expect(known?.tirionPrompt).toContain(SHARED_STATE_LINE);
+    expect(known?.tirionPrompt).toContain(MINIMAL_EDIT_LINE);
+    expect(known?.tirionPrompt).toContain(LINT_LINE);
+    expect(known?.tirionPrompt).not.toContain("run only the test file named above");
+
+    // The two rules stay with the known-file jobs: the unknown-file group gets
+    // the short lint line but not them, and the coverage job gets neither.
+    const unknown = plan.jobs.find((job) => job.concern === "tests" && job.testFile === undefined);
+    expect(unknown?.tirionPrompt).toContain(LINT_LINE);
+    expect(unknown?.tirionPrompt).not.toContain(SHARED_STATE_LINE);
+    expect(unknown?.tirionPrompt).not.toContain(MINIMAL_EDIT_LINE);
+    const coverage = plan.jobs.find((job) => job.concern === "coverage");
+    expect(coverage?.tirionPrompt).not.toContain(SHARED_STATE_LINE);
+    expect(coverage?.tirionPrompt).not.toContain(MINIMAL_EDIT_LINE);
+  });
+
+  it("keeps the old whole-suite line for a long suite and for an unknown duration", () => {
+    for (const durationSeconds of [61, 600, undefined]) {
+      const plan = planJobs(vitalsWithDuration(durationSeconds));
+      expect(plan.jobs.length).toBeGreaterThan(0);
+      for (const job of plan.jobs) {
+        expect(job.tirionPrompt).toContain(SLOW_LINE);
+        expect(job.tirionPrompt).not.toContain(FAST_LINE);
+      }
+    }
   });
 });
 
@@ -1231,6 +1459,109 @@ describe("security planning edge cases", () => {
   });
 });
 
+// -- coverage jobs --------------------------------------------------------------
+
+describe("coverage jobs", () => {
+  it("plans one job per chunk of at most 12 uncovered lines, chunks in line order", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: {
+        ...HEALTHY.tests,
+        coverageGaps: [{ file: "big.js", lines: Array.from({ length: 25 }, (_, index) => index + 1), total: 100 }],
+      },
+    };
+    const plan = planJobs(vitals);
+
+    expect(plan.jobs.map((job) => job.title)).toEqual([
+      "Add tests for 12 untested lines in big.js (lines 1 to 12)",
+      "Add tests for 12 untested lines in big.js (lines 13 to 24)",
+      "Add a test for 1 untested line in big.js (line 25)",
+    ]);
+    expect(plan.jobs.map((job) => job.coverageTarget)).toEqual([
+      { file: "big.js", lines: Array.from({ length: 12 }, (_, index) => index + 1) },
+      { file: "big.js", lines: Array.from({ length: 12 }, (_, index) => index + 13) },
+      { file: "big.js", lines: [25] },
+    ]);
+  });
+
+  it("names the exact title and done condition of a 12-line and a 1-line chunk", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: {
+        ...HEALTHY.tests,
+        coverageGaps: [
+          { file: "request.js", lines: [74, 90, 106, 122, 138, 154, 170, 186, 202, 218, 234, 308], total: 308 },
+          { file: "lib/auth.js", lines: [23], total: 40 },
+        ],
+      },
+    };
+    const plan = planJobs(vitals);
+
+    // Files with the fewest uncovered lines first: lib/auth.js (1), then request.js (12).
+    expect(plan.jobs.map((job) => job.title)).toEqual([
+      "Add a test for 1 untested line in lib/auth.js (line 23)",
+      "Add tests for 12 untested lines in request.js (lines 74 to 308)",
+    ]);
+    expect(plan.jobs[0].doneCondition).toBe(
+      "new tests run at least 1 of the 1 untested line in lib/auth.js from 23 to 23 and no other test starts failing",
+    );
+    expect(plan.jobs[1].doneCondition).toBe(
+      "new tests run at least 1 of the 12 untested lines in request.js from 74 to 308 and no other test starts failing",
+    );
+  });
+
+  it("orders files with the fewest uncovered lines first, ties by file name", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: {
+        ...HEALTHY.tests,
+        coverageGaps: [
+          { file: "zulu.js", lines: [5, 6], total: 10 },
+          { file: "alpha.js", lines: [1, 2], total: 10 },
+          { file: "mid.js", lines: [3], total: 10 },
+        ],
+      },
+    };
+    const plan = planJobs(vitals);
+    expect(plan.jobs.map((job) => job.coverageTarget?.file)).toEqual(["mid.js", "alpha.js", "zulu.js"]);
+  });
+
+  it("carries the line numbers and the rules in the Surgeon's prompt", () => {
+    const vitals: PatientVitals = {
+      ...HEALTHY,
+      tests: {
+        ...HEALTHY.tests,
+        coverageGaps: [{ file: "request.js", lines: [74, 308], total: 400 }],
+      },
+    };
+    const plan = planJobs(vitals);
+    const prompt = plan.jobs[0].tirionPrompt;
+
+    expect(prompt).toContain("Untested lines in request.js: 74, 308");
+    expect(prompt).toContain(
+      "Read those lines and the code around them, then add tests that make the library take these paths and assert what it returns, sends or emits. A test that only calls code without checking a result is not accepted.",
+    );
+    expect(prompt).toContain(
+      "Put them in the existing test file for this area, or in a new tests/test-<topic>.js, in the style of the tests there. They run with tape on local servers only: no network.",
+    );
+    expect(prompt).toContain(
+      "Do not change library code or existing tests. If a line cannot be reached, leave it and say so.",
+    );
+    expect(prompt).toContain(
+      "If a new test shows a real bug in the library, do not change the library; describe the bug in your final answer.",
+    );
+    expect(prompt).toContain("Wrap every command that can hang in timeout 60.");
+    expect(prompt).toContain(
+      "Write new tests for the listed untested lines; never change library code or existing tests. Run only the tests you wrote, wrapped in timeout 60.",
+    );
+  });
+
+  it("plans no coverage job when the vitals carry no gaps", () => {
+    const plan = planJobs(sickVitals());
+    expect(plan.jobs.filter((job) => job.concern === "coverage")).toHaveLength(0);
+  });
+});
+
 // -- LAZARUS_PLAN_CONCERNS ------------------------------------------------------
 
 describe("LAZARUS_PLAN_CONCERNS", () => {
@@ -1277,13 +1608,21 @@ describe("LAZARUS_PLAN_CONCERNS", () => {
     expect(full.jobs).toHaveLength(12);
   });
 
+  it("allows the coverage concern on its own", () => {
+    vi.stubEnv("LAZARUS_PLAN_CONCERNS", "coverage");
+    const plan = planJobs(sickVitalsWithCoverageGaps(), ISSUES);
+    expect(plan.jobs.map((job) => job.concern)).toEqual(["coverage", "coverage"]);
+    expect(plan.jobs.map((job) => job.id)).toEqual(["J01", "J02"]);
+  });
+
   it("leaves the plan unchanged when unset", () => {
     delete process.env.LAZARUS_PLAN_CONCERNS;
-    const plan = planJobs(sickVitals(), ISSUES);
+    const plan = planJobs(sickVitalsWithCoverageGaps(), ISSUES);
 
-    expect(plan.jobs).toHaveLength(12);
+    expect(plan.jobs).toHaveLength(14);
     expect(plan.jobs.map((job) => job.concern)).toEqual([
       "build", "build", "tests", "security", "security", "deps", "deps", "smells", "smells", "smells", "smells", "bugs",
+      "coverage", "coverage",
     ]);
   });
 });

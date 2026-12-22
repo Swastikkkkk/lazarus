@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { createJiraSync, parseAgentAccounts } from "../../src/jira/sync.js";
 import type { JiraClient, JiraIssueSummary } from "../../src/jira/client.js";
 import type { IssueTracker, TrackedIssue } from "../../src/jira/issues.js";
+import { createJiraNotifier } from "../../src/jira/notify.js";
 import type { JiraNotifier } from "../../src/jira/notify.js";
 import type { LogEvent } from "../../src/log/jsonl-logger.js";
 
 const NIGHT = "night-50683476196";
+const DISCORD_URL = "https://discord.example/webhooks/discord-secret-token";
+const SLACK_URL = "https://slack.example/webhooks/slack-secret-token";
 const LABEL_J01 = `lz-${NIGHT}-j01`;
 const LABEL_J02 = `lz-${NIGHT}-j02`;
 const LABEL_J03 = `lz-${NIGHT}-j03`;
@@ -108,14 +111,12 @@ describe("createJiraSync", () => {
       `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
       `transition LAZ-1 Gate`,
       `labels LAZ-1 lazarus,agent-sonarqube,${LABEL_J01}`,
-      `transition LAZ-1 Gate`,
       `transition LAZ-1 Done`,
       `labels LAZ-1 lazarus,agent-omega,${LABEL_J01}`,
       `comment LAZ-1 "Merged: abc1234"`,
       `transition LAZ-2 In Progress`,
       `labels LAZ-2 lazarus,agent-tirion,${LABEL_J02}`,
       `comment LAZ-2 "Attempt rejected at tests: npm test exited 1 for src/night.ts"`,
-      `transition LAZ-2 In Progress`,
       `transition LAZ-2 Needs a person`,
       `labels LAZ-2 lazarus,agent-human,${LABEL_J02}`,
       `comment LAZ-2 "gate failed twice"`,
@@ -139,14 +140,12 @@ describe("createJiraSync", () => {
       `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
       `transition LAZ-1 Gate`,
       `labels LAZ-1 lazarus,agent-sonarqube,${LABEL_J01}`,
-      `transition LAZ-1 Gate`,
       `transition LAZ-1 Done`,
       `labels LAZ-1 lazarus,agent-omega,${LABEL_J01}`,
       `comment LAZ-1 "Merged: abc1234"`,
       `transition LAZ-9 In Progress`,
       `labels LAZ-9 lazarus,agent-tirion,${LABEL_J02}`,
       `comment LAZ-9 "Attempt rejected at tests: npm test exited 1 for src/night.ts"`,
-      `transition LAZ-9 In Progress`,
       `transition LAZ-9 Needs a person`,
       `labels LAZ-9 lazarus,agent-human,${LABEL_J02}`,
       `comment LAZ-9 "gate failed twice"`,
@@ -274,6 +273,21 @@ describe("createJiraSync", () => {
     expect(calls).toEqual([`find ${LABEL_J01}`, `create Make the build pass again (J01)`, `transition LAZ-1 In Progress`]);
   });
 
+  it("takes the night id from night.resumed and keeps moving tickets after a restart", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync } = makeSync(client);
+    // A restarted leg opens its stream with night.resumed, not night.started.
+    await sync.onEvent({ agent: "night", event: "night.resumed", detail: { runId: NIGHT, sinceLastEventSeconds: 63 } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `create Make the build pass again (J01)`,
+      `transition LAZ-1 In Progress`,
+      `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
+    ]);
+  });
+
   const ACCOUNTS = {
     omega: "acct-omega",
     tirion: "acct-tirion",
@@ -327,9 +341,7 @@ describe("createJiraSync", () => {
     expect(calls.filter((call) => call.startsWith("transition"))).toEqual([
       "transition LAZ-1 In Progress",
       "transition LAZ-1 Gate",
-      "transition LAZ-1 Gate",
       "transition LAZ-1 Done",
-      "transition LAZ-2 In Progress",
       "transition LAZ-2 In Progress",
       "transition LAZ-2 Needs a person",
     ]);
@@ -342,6 +354,54 @@ describe("createJiraSync", () => {
     ]);
     // Every label change still tried to assign, including the failed ones.
     expect(calls.filter((call) => call.startsWith("assign"))).toHaveLength(7);
+  });
+
+  it("a repeat of the same status skips the transition but relabels, reassigns and comments", async () => {
+    const { client, calls } = fakeClient({
+      found: {
+        [LABEL_J01]: { key: "LAZ-1", status: "Done", labels: ["lazarus", "agent-tirion", LABEL_J01] },
+      },
+    });
+    const { sync } = makeSync(client, ACCOUNTS);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "merge", event: "job.merged", job: "J01", detail: { commitSha: "abc1234def5678" } });
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `labels LAZ-1 lazarus,agent-omega,${LABEL_J01}`,
+      "assign LAZ-1 acct-omega",
+      `comment LAZ-1 "Merged: abc1234"`,
+    ]);
+  });
+
+  it("counts a different-case status as the same and skips the transition", async () => {
+    const { client, calls } = fakeClient({
+      found: {
+        [LABEL_J01]: { key: "LAZ-1", status: "IN PROGRESS", labels: ["lazarus", "agent-omega", LABEL_J01] },
+      },
+    });
+    const { sync } = makeSync(client, ACCOUNTS);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `labels LAZ-1 lazarus,agent-tirion,${LABEL_J01}`,
+      "assign LAZ-1 acct-tirion",
+    ]);
+  });
+
+  it("moves a ticket back to an earlier status as a real move", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync } = makeSync(client);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    await sync.onEvent({ agent: "verifier", event: "tests.result", job: "J01", detail: {} });
+    // A second attempt starts again: Gate back to In Progress is a real move.
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    expect(calls.filter((call) => call.startsWith("transition"))).toEqual([
+      "transition LAZ-1 In Progress",
+      "transition LAZ-1 Gate",
+      "transition LAZ-1 In Progress",
+    ]);
   });
 
   it("creates at most maxTickets tickets; events for the other jobs make no calls", async () => {
@@ -419,15 +479,16 @@ describe("createJiraSync", () => {
 describe("createJiraSync with chat and GitHub issue wiring", () => {
   const JIRA_BASE = "https://jira.example.com";
 
-  /** A chat notifier fake that records every posted line, or throws. */
-  function fakeNotifier(settings: { fail?: boolean } = {}) {
+  /** A chat notifier fake that records every posted line, or throws or fails. */
+  function fakeNotifier(settings: { fail?: boolean; failTexts?: string[] } = {}) {
     const lines: string[] = [];
     const notifier: JiraNotifier = {
       notify: vi.fn(async (line: string) => {
         if (settings.fail) throw new Error("webhook down");
         lines.push(line);
-        return true;
+        return settings.failTexts === undefined;
       }),
+      lastFailures: vi.fn(() => settings.failTexts ?? []),
     };
     return { notifier, lines };
   }
@@ -626,6 +687,69 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     expect(warns.every((message) => !message.includes("https://"))).toBe(true);
   });
 
+  it("warns once per distinct notify failure text and the night moves on", async () => {
+    const { client, calls } = fakeClient({});
+    const chat = fakeNotifier({
+      failTexts: ["Discord post failed with status 500 after 3 tries"],
+    });
+    const { sync, warns } = makeWiredSync(client, { notifier: chat.notifier });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    await sync.onEvent({ agent: "verifier", event: "tests.result", job: "J01", detail: {} });
+    // Every notify resolved false with the same text; the text warns once.
+    expect(warns).toEqual(["Discord post failed with status 500 after 3 tries"]);
+    // The failed chat lines never stopped the ticket's own work.
+    expect(calls).toContain("transition LAZ-1 In Progress");
+    expect(calls).toContain("transition LAZ-1 Gate");
+  });
+
+  it("stays quiet when a false notify hands out no failure text", async () => {
+    const { client } = fakeClient({});
+    const chat = fakeNotifier({ failTexts: [] });
+    const { sync, warns } = makeWiredSync(client, { notifier: chat.notifier });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    expect(warns).toEqual([]);
+  });
+
+  it("warns once for the down webhook while the healthy one keeps its line", async () => {
+    const discordLines: string[] = [];
+    const fetchImpl = vi.fn(async (url: unknown, init: RequestInit | undefined) => {
+      if (String(url) === DISCORD_URL) {
+        discordLines.push(String(JSON.parse(init?.body ?? "{}").content));
+        return new Response("{}", { status: 200 });
+      }
+      return new Response("{}", { status: 500 });
+    });
+    const notifier = createJiraNotifier({
+      env: {
+        JIRA_CHAT_UPDATES: "1",
+        DISCORD_WEBHOOK_URL: DISCORD_URL,
+        SLACK_WEBHOOK_URL: SLACK_URL,
+      },
+      fetch: fetchImpl as unknown as typeof fetch,
+      sleep: async () => {},
+    });
+    const { client, calls } = fakeClient({});
+    const { sync, warns } = makeWiredSync(client, { notifier });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
+    // Discord got both lines even though Slack never answers.
+    expect(discordLines).toEqual([
+      "🆕 LAZ-1 Make the build pass again (J01) · planned by Omega",
+      "🎫 LAZ-1 Make the build pass again (J01) → In Progress · Tirion",
+    ]);
+    // Slack's 500 fails three tries per line and warns once; no URL rides along.
+    expect(warns).toEqual(["Slack post failed with status 500 after 3 tries"]);
+    expect(
+      warns.every((message) => !message.includes("https://") && !message.includes("token")),
+    ).toBe(true);
+    // The ticket's own work went on.
+    expect(calls).toContain("transition LAZ-1 In Progress");
+  });
+
   it("retries the failed issue link on the next event, giving one issue, one link and one comment", async () => {
     const { client, calls } = fakeClient({});
     const tracker = fakeTracker({ failOpenOnce: true });
@@ -717,6 +841,160 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     expect(opened).toHaveLength(2);
     expect(opened).toContain("Make the build pass again (J01)");
     expect(opened).toContain("Upgrade an outdated package (J02)");
+  });
+
+  it("never overlaps GitHub issue writes when two jobs move at once", async () => {
+    const { client } = fakeClient({});
+    let inFlight = 0;
+    let maxInFlight = 0;
+    async function tracked(): Promise<void> {
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+    }
+    let number = 0;
+    const tracker: IssueTracker = {
+      findIssueByMarker: vi.fn(async () => null),
+      openIssue: vi.fn(async (input: { title: string; body: string; labels: string[] }) => {
+        await tracked();
+        number += 1;
+        return { number, url: `https://github.com/lazarus/repo/issues/${number}` };
+      }),
+      comment: vi.fn(async () => {
+        await tracked();
+      }),
+      close: vi.fn(async () => {
+        await tracked();
+      }),
+      label: vi.fn(async () => {
+        await tracked();
+      }),
+    };
+    const { sync } = makeWiredSync(client, { issues: tracker });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01, J02]));
+    // Both jobs move at the same moment; their issue mirrors never overlap.
+    await Promise.all([
+      sync.onEvent({ agent: "verifier", event: "tests.result", job: "J01", detail: {} }),
+      sync.onEvent({ agent: "verifier", event: "tests.result", job: "J02", detail: {} }),
+    ]);
+    expect(maxInFlight).toBe(1);
+  });
+
+  it("comments a partly fixed job on the ticket and its issue without moving, relabelling or posting to chat", async () => {
+    const { client, calls } = fakeClient({});
+    const chat = fakeNotifier();
+    const tracker = fakeTracker();
+    const { sync, warns } = makeWiredSync(client, {
+      notifier: chat.notifier,
+      issues: tracker.tracker,
+      jiraBaseUrl: JIRA_BASE,
+    });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } });
+    expect(warns).toEqual([]);
+    // The ticket only got its create, its issue link and the partial note:
+    // no transition, no label change and no assign for the partial event.
+    expect(calls).toEqual([
+      `find ${LABEL_J01}`,
+      `create Make the build pass again (J01)`,
+      `remotelink LAZ-1 https://github.com/lazarus/repo/issues/1 GitHub issue #1`,
+      `comment LAZ-1 "GitHub issue: https://github.com/lazarus/repo/issues/1"`,
+      `comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`,
+    ]);
+    expect(chat.lines).toEqual(["🆕 LAZ-1 Make the build pass again (J01) · planned by Omega"]);
+    expect(tracker.calls).toEqual([
+      `findmarker ${LABEL_J01}`,
+      "open Make the build pass again (J01)",
+      `ghcomment #1 ${JSON.stringify("Partly fixed: fixed 8 of 10 target tests; 2 still fail")}`,
+    ]);
+  });
+
+  it("cuts a long partial note to 140 characters on the ticket and on the issue", async () => {
+    const { client, calls } = fakeClient({});
+    const tracker = fakeTracker();
+    const { sync } = makeWiredSync(client, { issues: tracker.tracker });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    const note = `fixed 8 of 10 target tests; 2 still fail: ${"x".repeat(300)}`;
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note } });
+    const expected = `Partly fixed: ${note}`.slice(0, 140);
+    expect(expected).toHaveLength(140);
+    const comment = calls.find((call) => call.startsWith(`comment LAZ-1 "Partly`)) ?? "";
+    expect(JSON.parse(comment.slice(comment.indexOf("\"")))).toBe(expected);
+    expect(tracker.calls).toContain(`ghcomment #1 ${JSON.stringify(expected)}`);
+  });
+
+  it("comments on the closed GitHub issue of a merged ticket when the job.partial arrives", async () => {
+    const { client, calls } = fakeClient({});
+    const chat = fakeNotifier();
+    const tracker = fakeTracker();
+    const { sync } = makeWiredSync(client, {
+      notifier: chat.notifier,
+      issues: tracker.tracker,
+      jiraBaseUrl: JIRA_BASE,
+    });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "merge", event: "job.merged", job: "J01", detail: { commitSha: "abc1234def5678" } });
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } });
+    // The merge closed the issue; the partial note still comments on it.
+    expect(tracker.calls).toEqual([
+      `findmarker ${LABEL_J01}`,
+      "open Make the build pass again (J01)",
+      `ghclose #1 ${JSON.stringify("Done · Omega\nMerged: abc1234")}`,
+      `ghcomment #1 ${JSON.stringify("Partly fixed: fixed 8 of 10 target tests; 2 still fail")}`,
+    ]);
+    // The partial event posted nothing new to chat and moved nothing.
+    expect(chat.lines).toEqual([
+      "🆕 LAZ-1 Make the build pass again (J01) · planned by Omega",
+      "🎫 LAZ-1 Make the build pass again (J01) → Done · Omega",
+    ]);
+    expect(calls).toContain(`comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`);
+  });
+
+  it("comments a partly fixed job on the ticket alone when no issue tracker is wired", async () => {
+    const { client, calls } = fakeClient({});
+    const { sync, warns } = makeSync(client);
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } });
+    expect(warns).toEqual([]);
+    expect(calls.filter((call) => call.startsWith("comment"))).toEqual([
+      `comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`,
+    ]);
+  });
+
+  it("comments on the ticket alone when the partial event's issue link could not open", async () => {
+    const { client, calls } = fakeClient({});
+    const tracker = fakeTracker({ failOnOpen: true });
+    const { sync, warns } = makeWiredSync(client, { issues: tracker.tracker });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } });
+    // The link failed once and warned; the partial note went to the ticket only.
+    expect(warns).toEqual(["GitHub API POST /repos/lazarus/repo/issues failed with status 500"]);
+    expect(tracker.calls.filter((call) => call.startsWith("ghcomment"))).toEqual([]);
+    expect(calls).toContain(`comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`);
+  });
+
+  it("warns when the partial note's issue comment fails and the night moves on", async () => {
+    const { client, calls } = fakeClient({});
+    const tracker: IssueTracker = {
+      findIssueByMarker: vi.fn(async () => ({ number: 7, url: "https://github.com/lazarus/repo/issues/7" })),
+      openIssue: vi.fn(async () => ({ number: 7, url: "https://github.com/lazarus/repo/issues/7" })),
+      comment: vi.fn(async () => {
+        throw new Error("GitHub API POST /repos/lazarus/repo/issues/7/comments failed with status 500");
+      }),
+      close: vi.fn(async () => {}),
+      label: vi.fn(async () => {}),
+    };
+    const { sync, warns } = makeWiredSync(client, { issues: tracker });
+    await sync.onEvent({ agent: "night", event: "night.started", detail: { runId: NIGHT } });
+    await sync.onEvent(planEvent([J01]));
+    await sync.onEvent({ agent: "night", event: "job.partial", job: "J01", detail: { jobId: "J01", note: "fixed 8 of 10 target tests; 2 still fail" } });
+    // The Jira comment landed; the failed issue comment only warned.
+    expect(calls).toContain(`comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`);
+    expect(warns).toEqual(["GitHub API POST /repos/lazarus/repo/issues/7/comments failed with status 500"]);
   });
 });
 

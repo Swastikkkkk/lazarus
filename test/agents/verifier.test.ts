@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   VERIFIER_AGENT,
   checkDoneCondition,
+  isPartialFixNote,
   parseLcovCoverage,
   splitPackageNames,
   verifyJob,
@@ -1497,7 +1498,17 @@ describe("verifyJob baseline and patient test command", () => {
   };
 
   it("passes when the run fails fewer tests than the baseline", async () => {
-    const result = await verifyWithBaseline(FAIL_TWO, 5);
+    // The run keeps the baseline's assertion total (3 + 5 = 8): only the
+    // failures drop. A run with fewer assertions than the baseline would be
+    // rejected as a crashed process, so the fixture must not look like one.
+    const result = await verifyWithBaseline(
+      {
+        "npm install": { exitCode: 0, stdout: "", stderr: "" },
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm test -- --coverage": { exitCode: 1, stdout: "Tests  2 failed | 6 passed (8)\n", stderr: "" },
+      },
+      5,
+    );
     expect(result.status).toBe("passed");
     expect(result.baselineFailed).toBe(5);
   });
@@ -2155,6 +2166,63 @@ describe("verifyJob name-based baseline comparison", () => {
     expect(result.retried).toBe(true);
     expect(result.newFailures).toBeNull();
     expect(calls.filter(c => c === "npm test -- --coverage").length).toBe(2);
+  });
+
+  it("the real tape case: 34 renamed baseline failures plus 1 new failure report exactly 1 new failure", async () => {
+    // The night of Dec 22: the tape upgrade renamed 34 baseline assertion
+    // messages, so the raw names read as 35 new failures. Compared by
+    // canonical name, only the one real new failure remains.
+    const baseline: string[] = [];
+    const lines: string[] = [];
+    for (let i = 1; i <= 34; i++) {
+      baseline.push(`test file ${i} > should be strictly equal`);
+      lines.push(`not ok ${i} test file ${i} > should be equal`);
+    }
+    lines.push("not ok 35 brand new test > should work");
+    const responses: Record<string, CommandOutcome> = {
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" },
+    };
+    const { result } = await verifyWithBaselineNames(responses, baseline, responses);
+    expect(result.status).toBe("failed");
+    expect(result.retried).toBe(true);
+    expect(result.newFailures).toEqual(["brand new test > should work"]);
+    expect(result.reasons.some((r) => r.includes("has 1 new failing test(s) not in baseline: brand new test > should work"))).toBe(true);
+  });
+
+  it("reports a truly new failure with a renamed message by its real name", async () => {
+    const responses: Record<string, CommandOutcome> = {
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": {
+        exitCode: 1,
+        stdout: "not ok 1 suite a > should work\nnot ok 2 suite b > should be strictly equal\n",
+        stderr: "",
+      },
+    };
+    const { result } = await verifyWithBaselineNames(responses, ["suite a > should work"], responses);
+    expect(result.status).toBe("failed");
+    expect(result.newFailures).toEqual(["suite b > should be strictly equal"]);
+    expect(result.reasons.some((r) => r.includes("suite b > should be strictly equal"))).toBe(true);
+  });
+
+  it("lists up to 10 new failures in the rejection reason", async () => {
+    const lines: string[] = [];
+    for (let i = 1; i <= 12; i++) lines.push(`not ok ${i} new failure ${i}`);
+    const responses: Record<string, CommandOutcome> = {
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+      "npm test -- --coverage": { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" },
+    };
+    const { result } = await verifyWithBaselineNames(responses, [], responses);
+    expect(result.newFailures).toHaveLength(12);
+    const reason = result.reasons.find((r) => r.includes("new failing test(s) not in baseline"));
+    // The names are listed in sorted order: 1, 10, 11, 12, 2, ... so the tenth
+    // listed is "new failure 7" and "new failure 8" is already cut.
+    expect(reason).toContain("new failure 7");
+    expect(reason).not.toContain("new failure 8");
+    expect(reason).toContain(" ...");
   });
 
   it("TAP headers: same assertion under different headers are distinct names", async () => {
@@ -2824,6 +2892,126 @@ describe("verifyJob with undefined checkpoints", () => {
   });
 });
 
+// -- target-test done conditions --------------------------------------------------
+
+describe("target-test done condition", () => {
+  function targetContext(overrides: Partial<DoneConditionContext> = {}): DoneConditionContext {
+    return {
+      build: { command: "npm run build", exitCode: 0, ok: true },
+      tests: { command: "npm test -- --coverage", exitCode: 1, passed: 5, failed: 3, coverage: 80 },
+      worktreePath: "/fake/worktree",
+      runner: fakeRunner({}),
+      env: NIGHT_ENV,
+      ...overrides,
+    };
+  }
+
+  const TARGET_JOB: Job = {
+    ...SAMPLE_JOB,
+    concern: "tests",
+    title: "Fix the 3 failing tests in test/x.test.js",
+    doneCondition: "the 3 failing tests in test/x.test.js pass and no other test starts failing",
+    targetTests: ["fix one > works", "fix two > works", "fix three > works"],
+  };
+
+  it("passes without a note when no target test fails any more", async () => {
+    const result = await checkDoneCondition(TARGET_JOB, targetContext({ failedNames: ["other test fails"], newFailures: [] }));
+    expect(result.passed).toBe(true);
+    expect(result.reasons).toEqual([]);
+    expect(result.notes).toBeUndefined();
+  });
+
+  it("passes with a note when some target tests are fixed and no new failures appeared", async () => {
+    const result = await checkDoneCondition(TARGET_JOB, targetContext({ failedNames: ["fix two > works", "other test fails"], newFailures: [] }));
+    expect(result.passed).toBe(true);
+    expect(result.notes).toEqual(["fixed 2 of 3 target tests; 1 still fail: fix two > works"]);
+  });
+
+  it("fails when none of the target tests were fixed", async () => {
+    const result = await checkDoneCondition(
+      TARGET_JOB,
+      targetContext({ failedNames: ["fix one > works", "fix two > works", "fix three > works"], newFailures: [] }),
+    );
+    expect(result.passed).toBe(false);
+    expect(result.reasons).toEqual(["none of the 3 target tests were fixed"]);
+  });
+
+  it("fails when new failures appeared, even if targets were fixed", async () => {
+    const result = await checkDoneCondition(TARGET_JOB, targetContext({ failedNames: ["fix one > works"], newFailures: ["broke > now"] }));
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("1 new failing test(s): broke > now");
+  });
+
+  it("fails with a clear reason when the job carries no target tests", async () => {
+    const job = { ...TARGET_JOB, targetTests: undefined };
+    const result = await checkDoneCondition(job, targetContext({ failedNames: [], newFailures: [] }));
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("no target tests");
+  });
+
+  it("fails with a clear reason when the run reported no failing names", async () => {
+    const result = await checkDoneCondition(TARGET_JOB, targetContext({ newFailures: [] }));
+    expect(result.passed).toBe(false);
+    expect(result.reasons[0]).toContain("no failing test names");
+  });
+
+  it("compares targets and failures by canonical name in both directions", async () => {
+    const singular = { ...TARGET_JOB, doneCondition: "the 1 failing test in test/x.test.js passes and no other test starts failing" };
+    const oldTarget = { ...singular, targetTests: ["tape suite > should be strictly equal"] };
+    const newTarget = { ...singular, targetTests: ["tape suite > should be equal"] };
+    const context = targetContext({ failedNames: ["tape suite > should be equal"], newFailures: [] });
+    const oldFails = await checkDoneCondition(oldTarget, context);
+    expect(oldFails.passed).toBe(false);
+    expect(oldFails.reasons).toEqual(["none of the 1 target tests were fixed"]);
+    const contextOld = targetContext({ failedNames: ["tape suite > should be strictly equal"], newFailures: [] });
+    const newFails = await checkDoneCondition(newTarget, contextOld);
+    expect(newFails.passed).toBe(false);
+    expect(newFails.reasons).toEqual(["none of the 1 target tests were fixed"]);
+  });
+
+  it("keeps a singular condition and counts a duplicate failure once", async () => {
+    const singular = { ...TARGET_JOB, doneCondition: "the 1 failing test in test/x.test.js passes and no other test starts failing", targetTests: ["fix one > works"] };
+    const result = await checkDoneCondition(singular, targetContext({ failedNames: ["fix one > works", "fix one > works"], newFailures: [] }));
+    expect(result.passed).toBe(false);
+    expect(result.reasons).toEqual(["none of the 1 target tests were fixed"]);
+  });
+
+  it("counts a target name that appears twice and fails once as one fixed and one left", async () => {
+    const job: Job = {
+      ...SAMPLE_JOB,
+      concern: "tests",
+      doneCondition: "the 2 failing tests in test/x.test.js pass and no other test starts failing",
+      targetTests: ["fix one > works", "fix one > works"],
+    };
+    const result = await checkDoneCondition(job, targetContext({ failedNames: ["fix one > works"], newFailures: [] }));
+    expect(result.passed).toBe(true);
+    expect(result.notes).toEqual(["fixed 1 of 2 target tests; 1 still fail: fix one > works"]);
+  });
+
+  it("fails when a target name that appears twice fails twice", async () => {
+    const job: Job = {
+      ...SAMPLE_JOB,
+      concern: "tests",
+      doneCondition: "the 2 failing tests in test/x.test.js pass and no other test starts failing",
+      targetTests: ["fix one > works", "fix one > works"],
+    };
+    const result = await checkDoneCondition(
+      job,
+      targetContext({ failedNames: ["fix one > works", "fix one > works"], newFailures: [] }),
+    );
+    expect(result.passed).toBe(false);
+    expect(result.reasons).toEqual(["none of the 2 target tests were fixed"]);
+  });
+});
+
+describe("isPartialFixNote", () => {
+  it("matches the fixed-N-of-M note and nothing else", () => {
+    expect(isPartialFixNote("fixed 8 of 10 target tests; 2 still fail: a, b")).toBe(true);
+    expect(isPartialFixNote("file changed; final SonarQube check deferred to gate")).toBe(false);
+    expect(isPartialFixNote("fixed 8 of 10")).toBe(false);
+  });
+});
+
 // -- Flaky test handling --------------------------------------------------------
 
 describe("verifyJob flaky test handling", () => {
@@ -3341,5 +3529,519 @@ describe("verifyJob silent-pass guard for empty baseline with unreadable failure
     expect(result.tests.failed).toBe(0);
   });
 });
+
+// -- the assertion-total guard: a crashed run is never a fix --------------------
+
+describe("verifyJob assertion total against the baseline", () => {
+  const BASE_20 = { passed: 10, failed: 10 };
+
+  async function verifyWithTotal(baseline: { passed: number | null; failed: number | null }, runner: CommandRunner) {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: baseline.passed,
+      failed: baseline.failed,
+      parsed: true,
+    });
+    return verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner,
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+  }
+
+  /** A runner answering the test command from a table keyed by test-run number. */
+  function runnerWithTestRuns(testRuns: CommandOutcome[]): CommandRunner {
+    const base = fakeRunner({
+      "npm install": { exitCode: 0, stdout: "", stderr: "" },
+      "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+    });
+    let runs = 0;
+    return async (file, args) => {
+      const key = [file, ...args].join(" ");
+      if (key === "npm test -- --coverage") {
+        const outcome = testRuns[Math.min(runs, testRuns.length - 1)];
+        runs += 1;
+        return outcome;
+      }
+      return base(file, args);
+    };
+  }
+
+  it("rejects when fewer assertions than the baseline ran and the retry confirms it", async () => {
+    const calls: string[] = [];
+    const result = await verifyWithTotal(
+      BASE_20,
+      fakeRunner(
+        {
+          "npm install": { exitCode: 0, stdout: "", stderr: "" },
+          "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+          "npm test -- --coverage": { exitCode: 1, stdout: "Tests  5 failed | 10 passed (15)\n", stderr: "" },
+        },
+        calls,
+      ),
+    );
+    expect(result.status).toBe("failed");
+    expect(result.reasons).toEqual(["only 15 of 20 baseline assertions ran, so the result cannot be trusted"]);
+    expect(result.retried).toBe(true);
+    expect(calls.filter((c) => c === "npm test -- --coverage")).toHaveLength(2);
+  });
+
+  it("accepts when the retry runs enough assertions and takes the larger total", async () => {
+    const result = await verifyWithTotal(
+      BASE_20,
+      runnerWithTestRuns([
+        { exitCode: 1, stdout: "Tests  5 failed | 10 passed (15)\n", stderr: "" },
+        { exitCode: 0, stdout: "Tests  0 failed | 20 passed (20)\n", stderr: "" },
+      ]),
+    );
+    expect(result.status).toBe("passed");
+    expect(result.retried).toBe(true);
+    expect(result.tests).toMatchObject({ passed: 20, failed: 0 });
+    expect(result.reasons).toEqual([]);
+  });
+
+  it("rejects when the retry runs even fewer assertions than the first run", async () => {
+    const result = await verifyWithTotal(
+      { passed: 6, failed: 6 },
+      runnerWithTestRuns([
+        { exitCode: 1, stdout: "Tests  5 failed | 5 passed (10)\n", stderr: "" },
+        { exitCode: 1, stdout: "Tests  2 failed | 6 passed (8)\n", stderr: "" },
+      ]),
+    );
+    // The larger total is the first run's 10, still under the baseline of 12.
+    expect(result.status).toBe("failed");
+    expect(result.reasons).toEqual(["only 10 of 12 baseline assertions ran, so the result cannot be trusted"]);
+  });
+
+  it("rejects when the retry for too few assertions times out", async () => {
+    const result = await verifyWithTotal(
+      { passed: 6, failed: 6 },
+      runnerWithTestRuns([
+        { exitCode: 1, stdout: "Tests  5 failed | 5 passed (10)\n", stderr: "" },
+        { exitCode: null, stdout: "", stderr: "timed out after 15 minutes\n", timedOut: true },
+      ]),
+    );
+    expect(result.status).toBe("failed");
+    expect(result.reasons).toEqual(["npm test -- --coverage did not finish in 15 minutes"]);
+    expect(result.retried).toBe(true);
+  });
+
+  it("retries inside the name comparison when too few assertions ran without new failures", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 1,
+      passed: 10,
+      failed: 10,
+      parsed: true,
+      failedNames: ["should work"],
+    });
+    const calls: string[] = [];
+    const result = await verifyJob({
+      job: SAMPLE_JOB,
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(
+        {
+          "npm install": { exitCode: 0, stdout: "", stderr: "" },
+          "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+          "npm test -- --coverage": {
+            exitCode: 1,
+            stdout: "Tests  1 failed | 4 passed (5)\nFAIL test/x.test.js > should work\n",
+            stderr: "",
+          },
+        },
+        calls,
+      ),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    expect(result.retried).toBe(true);
+    expect(calls.filter((c) => c === "npm test -- --coverage")).toHaveLength(2);
+    expect(result.reasons).toEqual(["only 5 of 20 baseline assertions ran, so the result cannot be trusted"]);
+  });
+
+  it("fails a target-test job whose run reported no test counts", async () => {
+    const calls: string[] = [];
+    const worktreePath = await writeWorktree(true, true);
+    const result = await verifyJob({
+      job: {
+        ...SAMPLE_JOB,
+        concern: "tests",
+        doneCondition: "the 1 failing test in test/x.test.js passes and no other test starts failing",
+        targetTests: ["fix one > works"],
+      },
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner(
+        {
+          "npm install": { exitCode: 0, stdout: "", stderr: "" },
+          "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+          "npm test -- --coverage": { exitCode: 1, stdout: "some error output\n", stderr: "" },
+        },
+        calls,
+      ),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints: await openCheckpoints(),
+      env: NIGHT_ENV,
+    });
+    expect(result.status).toBe("failed");
+    expect(result.reasons).toContain("the target tests cannot be compared: the test run reported no test counts");
+    // No retry for a run without counts: the same output would answer again.
+    expect(calls.filter((c) => c === "npm test -- --coverage")).toHaveLength(1);
+  });
+
+  it("passes a target-test job whose run parsed enough counts", async () => {
+    const worktreePath = await writeWorktree(true, true);
+    const checkpoints = await openCheckpoints();
+    await checkpoints.markStep("triage", "tests", "done", undefined, {
+      command: "npm test -- --coverage",
+      exitCode: 0,
+      passed: 20,
+      failed: 0,
+      parsed: true,
+      failedNames: [],
+    });
+    const result = await verifyJob({
+      job: {
+        ...SAMPLE_JOB,
+        concern: "tests",
+        doneCondition: "the 1 failing test in test/x.test.js passes and no other test starts failing",
+        targetTests: ["fix one > works"],
+      },
+      commitSha: "abc123",
+      worktreePath,
+      runner: fakeRunner({
+        "npm install": { exitCode: 0, stdout: "", stderr: "" },
+        "npm run build": { exitCode: 0, stdout: "built\n", stderr: "" },
+        "npm test -- --coverage": { exitCode: 0, stdout: "Tests  0 failed | 20 passed (20)\n", stderr: "" },
+      }),
+      gitRunner: fakeGitRunner(),
+      logger: openLogger(),
+      checkpoints,
+      env: NIGHT_ENV,
+    });
+    expect(result.status).toBe("passed");
+    expect(result.doneCondition.passed).toBe(true);
+  });
+});
+
+	// -- Coverage done condition ------------------------------------------------
+
+	describe("coverage done condition", () => {
+	  const TARGET_LINES = [74, 80, 95, 101, 118, 133, 150, 176, 201, 240, 288, 308];
+	  const COVERAGE_JOB: Job = {
+	    ...SAMPLE_JOB,
+	    concern: "coverage",
+	    title: "Add tests for 12 untested lines in request.js (lines 74 to 308)",
+	    doneCondition:
+	      "new tests run at least 1 of the 12 untested lines in request.js from 74 to 308 and no other test starts failing",
+	    coverageTarget: { file: "request.js", lines: TARGET_LINES },
+	  };
+
+	  /** An lcov report: the target file with the given per-line hit counts. */
+	  function lcovFor(hits: Record<number, number>, extra = "", totals?: { lf: number; lh: number }, base = worktree): string {
+	    const das = Object.entries(hits)
+	      .map(([line, count]) => `DA:${line},${count}`)
+	      .join("\n\t");
+	    const lf = totals?.lf ?? Object.keys(hits).length;
+	    const lh = totals?.lh ?? Object.values(hits).filter((count) => count > 0).length;
+	    return `TN:\nSF:${base}/request.js\n\t${das}\nLF:${lf}\nLH:${lh}\nend_of_record\n${extra}`;
+	  }
+
+	  /** A git runner answering the coverage diff check: every listed file is a test file. */
+	  function testFileGitRunner(files: string[]): GitRunner {
+	    return async (args: readonly string[]) => {
+	      if (args[0] === "merge-base") {
+	        return { exitCode: 0, stdout: "base-sha\n", stderr: "" };
+	      }
+	      if (args[0] === "diff") {
+	        return { exitCode: 0, stdout: files.length === 0 ? "" : `${files.join("\n")}\n`, stderr: "" };
+	      }
+	      return { exitCode: 0, stdout: "", stderr: "" };
+	    };
+	  }
+
+		/**
+		 * A git runner for the verifyJob coverage tests: it answers the diff check of
+		 * the coverage condition and the codegen policy check with one changed test
+		 * file, so both see the same clean, test-only change.
+		 */
+		function coverageJobGitRunner(): GitRunner {
+		  return async (args: readonly string[]) => {
+		    if (args[0] === "merge-base") {
+		      return { exitCode: 0, stdout: "base-sha\n", stderr: "" };
+		    }
+		    if (args[0] === "diff" && args[1] === "--name-only") {
+		      return { exitCode: 0, stdout: "tests/test-coverage.js\n", stderr: "" };
+		    }
+		    if (args[0] === "diff" && args[1] === "--name-status") {
+		      return { exitCode: 0, stdout: "A\ttests/test-coverage.js\n", stderr: "" };
+		    }
+		    if (args[0] === "diff") {
+		      return { exitCode: 0, stdout: "", stderr: "" };
+		    }
+		    if (args[0] === "ls-tree") {
+		      return { exitCode: 0, stdout: "package.json\ntsconfig.json\nvitest.config.ts\ntests/test-coverage.js\n", stderr: "" };
+		    }
+		    if (args[0] === "log") {
+		      return { exitCode: 0, stdout: "test: add coverage tests\n", stderr: "" };
+		    }
+		    return { exitCode: 0, stdout: "", stderr: "" };
+		  };
+		}
+
+	  function coverageContext(overrides: Partial<DoneConditionContext> = {}): DoneConditionContext & { worktreePath: string } {
+	    return {
+	      build: { command: "npm run build", exitCode: 0, ok: true },
+	      tests: { command: "npm test -- --coverage", exitCode: 0, passed: 105, failed: 0, coverage: 93.4 },
+	      worktreePath: "",
+	      runner: fakeRunner({}),
+	      env: NIGHT_ENV,
+	      newFailures: [],
+	      baselinePassed: 100,
+	      baselineCoverage: 92.97,
+	      gitRunner: testFileGitRunner(["tests/test-coverage.js"]),
+	      ...overrides,
+	    } as DoneConditionContext & { worktreePath: string };
+	  }
+
+	  let worktree: string;
+	  beforeEach(async () => {
+	    worktree = path.join(tmpDir, "cov-worktree");
+	    await fs.mkdir(path.join(worktree, "coverage"), { recursive: true });
+	  });
+
+	  it("passes with the covered-count and coverage-range note when the run covered target lines", async () => {
+	    const hits: Record<number, number> = {};
+	    for (const line of TARGET_LINES) hits[line] = line === 80 || line === 101 || line === 118 ? 0 : 3;
+	    await fs.writeFile(path.join(worktree, "coverage", "lcov.info"), lcovFor(hits, "", { lf: 1000, lh: 934 }), "utf8");
+	    const result = await checkDoneCondition(COVERAGE_JOB, coverageContext({ worktreePath: worktree }));
+	    expect(result.passed).toBe(true);
+	    expect(result.reasons).toEqual([]);
+	    expect(result.notes).toEqual(["covered 9 of 12 target lines; coverage 92.97% to 93.4%"]);
+	  });
+
+	  it("omits the coverage range from the note when the baseline recorded no coverage percentage", async () => {
+	    const hits: Record<number, number> = {};
+	    for (const line of TARGET_LINES) hits[line] = 2;
+	    await fs.writeFile(path.join(worktree, "coverage", "lcov.info"), lcovFor(hits), "utf8");
+	    const result = await checkDoneCondition(COVERAGE_JOB, coverageContext({ worktreePath: worktree, baselineCoverage: null }));
+	    expect(result.passed).toBe(true);
+	    expect(result.notes).toEqual(["covered 12 of 12 target lines"]);
+	  });
+
+	  it("passes a singular one-line condition", async () => {
+	    const job: Job = {
+	      ...COVERAGE_JOB,
+	      title: "Add a test for 1 untested line in lib/auth.js (line 23)",
+	      doneCondition: "new tests run at least 1 of the 1 untested line in lib/auth.js from 23 to 23 and no other test starts failing",
+	      coverageTarget: { file: "lib/auth.js", lines: [23] },
+	    };
+	    await fs.writeFile(
+	      path.join(worktree, "coverage", "lcov.info"),
+	      `TN:\nSF:${worktree}/lib/auth.js\nDA:23,4\nLF:10\nLH:9\nend_of_record\n`,
+	      "utf8",
+	    );
+	    const result = await checkDoneCondition(job, coverageContext({ worktreePath: worktree }));
+	    expect(result.passed).toBe(true);
+	    expect(result.notes).toEqual(["covered 1 of 1 target lines; coverage 92.97% to 90%"]);
+	  });
+
+	  it("fails when the job carries no coverage target", async () => {
+	    const job = { ...COVERAGE_JOB, coverageTarget: undefined };
+	    const result = await checkDoneCondition(job, coverageContext({ worktreePath: worktree }));
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons).toEqual(["the job carries no coverage target for its done condition"]);
+	  });
+
+	  it("fails when the run has new failing tests", async () => {
+	    const result = await checkDoneCondition(
+	      COVERAGE_JOB,
+	      coverageContext({ worktreePath: worktree, newFailures: ["broke > now"] }),
+	    );
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons[0]).toContain("1 new failing test(s): broke > now");
+	  });
+
+	  it("fails and names the file when a changed file is library code", async () => {
+	    const result = await checkDoneCondition(
+	      COVERAGE_JOB,
+	      coverageContext({ worktreePath: worktree, gitRunner: testFileGitRunner(["tests/test-a.js", "request.js"]) }),
+	    );
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons).toEqual(["a coverage job changed library code: request.js"]);
+	  });
+
+	  it("fails when the base commit cannot be determined", async () => {
+	    const gitRunner: GitRunner = async () => ({ exitCode: 1, stdout: "", stderr: "no merge base\n" });
+	    const result = await checkDoneCondition(COVERAGE_JOB, coverageContext({ worktreePath: worktree, gitRunner }));
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons).toEqual(["could not determine base commit for origin/main"]);
+	  });
+
+	  it("fails when the diff fails", async () => {
+	    const gitRunner: GitRunner = async (args) =>
+	      args[0] === "merge-base"
+	        ? { exitCode: 0, stdout: "base-sha\n", stderr: "" }
+	        : { exitCode: 128, stdout: "", stderr: "bad revision\n" };
+	    const result = await checkDoneCondition(COVERAGE_JOB, coverageContext({ worktreePath: worktree, gitRunner }));
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons).toEqual(["git diff failed: bad revision"]);
+	  });
+
+	  it("fails when the worktree has no coverage report", async () => {
+	    const result = await checkDoneCondition(COVERAGE_JOB, coverageContext({ worktreePath: worktree }));
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons).toEqual(["the verification run reported no coverage report to count the target lines"]);
+	  });
+
+	  it("fails when no target line is covered", async () => {
+	    const hits: Record<number, number> = {};
+	    for (const line of TARGET_LINES) hits[line] = 0;
+	    await fs.writeFile(path.join(worktree, "coverage", "lcov.info"), lcovFor(hits), "utf8");
+	    const result = await checkDoneCondition(COVERAGE_JOB, coverageContext({ worktreePath: worktree }));
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons).toEqual(["none of the 12 target lines are covered by the new tests"]);
+	  });
+
+	  it("counts a target line covered by a second report record for the same file", async () => {
+	    const report = `TN:\nSF:${worktree}/request.js\nDA:74,0\nDA:80,0\nLF:2\nLH:0\nend_of_record\nTN:\nSF:${worktree}/request.js\nDA:74,6\nLF:2\nLH:1\nend_of_record\n`;
+	    await fs.writeFile(path.join(worktree, "coverage", "lcov.info"), report, "utf8");
+	    const job: Job = {
+	      ...COVERAGE_JOB,
+	      doneCondition: "new tests run at least 1 of the 2 untested lines in request.js from 74 to 80 and no other test starts failing",
+	      coverageTarget: { file: "request.js", lines: [74, 80] },
+	    };
+	    const result = await checkDoneCondition(job, coverageContext({ worktreePath: worktree }));
+	    expect(result.passed).toBe(true);
+	    expect(result.notes).toEqual(["covered 1 of 2 target lines; coverage 92.97% to 25%"]);
+	  });
+
+	  it("ignores DA lines of another file with the same tail", async () => {
+	    const report = `TN:\nSF:${worktree}/tests/request.js\nDA:74,9\nLF:1\nLH:1\nend_of_record\n`;
+	    await fs.writeFile(path.join(worktree, "coverage", "lcov.info"), report, "utf8");
+	    const result = await checkDoneCondition(COVERAGE_JOB, coverageContext({ worktreePath: worktree }));
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons).toEqual(["none of the 12 target lines are covered by the new tests"]);
+	  });
+
+	  it("fails when the baseline recorded no passing count", async () => {
+	    const hits: Record<number, number> = {};
+	    for (const line of TARGET_LINES) hits[line] = 1;
+	    await fs.writeFile(path.join(worktree, "coverage", "lcov.info"), lcovFor(hits), "utf8");
+	    const result = await checkDoneCondition(COVERAGE_JOB, coverageContext({ worktreePath: worktree, baselinePassed: null }));
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons).toEqual(["the baseline recorded no passing count to compare with the new tests"]);
+	  });
+
+	  it("fails when the run reported no passing count", async () => {
+	    const hits: Record<number, number> = {};
+	    for (const line of TARGET_LINES) hits[line] = 1;
+	    await fs.writeFile(path.join(worktree, "coverage", "lcov.info"), lcovFor(hits), "utf8");
+	    const result = await checkDoneCondition(
+	      COVERAGE_JOB,
+	      coverageContext({
+	        worktreePath: worktree,
+	        tests: { command: "npm test -- --coverage", exitCode: null, passed: null, failed: null, coverage: null },
+	      }),
+	    );
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons).toEqual(["the verification run reported no passing count to compare with the baseline"]);
+	  });
+
+	  it("fails when the run reports no more passing assertions than the baseline", async () => {
+	    const hits: Record<number, number> = {};
+	    for (const line of TARGET_LINES) hits[line] = 1;
+	    await fs.writeFile(path.join(worktree, "coverage", "lcov.info"), lcovFor(hits), "utf8");
+	    const result = await checkDoneCondition(
+	      COVERAGE_JOB,
+	      coverageContext({
+	        worktreePath: worktree,
+	        tests: { command: "npm test -- --coverage", exitCode: 0, passed: 100, failed: 0, coverage: 93.4 },
+	      }),
+	    );
+	    expect(result.passed).toBe(false);
+	    expect(result.reasons).toEqual(["the run reports 100 passing, which is not more than the baseline's 100 passing"]);
+	  });
+
+	  it("verifyJob deletes a stale lcov report before the coverage job's test run and checks the fresh one", async () => {
+	    const worktreePath = await writeWorktree(true, true);
+	    // A stale report from a previous run would show every target line uncovered.
+	    const staleHits: Record<number, number> = {};
+	    for (const line of TARGET_LINES) staleHits[line] = 0;
+	    await fs.writeFile(path.join(worktreePath, "coverage", "lcov.info"), lcovFor(staleHits), "utf8");
+	    const checkpoints = await openCheckpoints();
+	    await checkpoints.markStep("triage", "tests", "done", undefined, { passed: 100, failed: 0, failedNames: [] });
+	    let lcovGoneAtTestRun = false;
+	    const runner: CommandRunner = async (file, args, cwd) => {
+	      const key = [file, ...args].join(" ");
+	      if (key === "npm test -- --coverage") {
+	        lcovGoneAtTestRun = !(await fs.stat(path.join(cwd, "coverage", "lcov.info")).then(() => true, () => false));
+	        const freshHits: Record<number, number> = {};
+	        for (const line of TARGET_LINES) freshHits[line] = line === 308 ? 0 : 2;
+	        await fs.writeFile(path.join(cwd, "coverage", "lcov.info"), lcovFor(freshHits, "", undefined, cwd), "utf8");
+	        return { exitCode: 0, stdout: "Tests  105 passed (105)\n", stderr: "" };
+	      }
+	      return fakeRunner(PASSING_RESPONSES)(file, args, cwd);
+	    };
+	    const result = await verifyJob({
+	      job: COVERAGE_JOB,
+	      commitSha: "abc123",
+	      worktreePath,
+	      runner,
+	      gitRunner: coverageJobGitRunner(),
+	      logger: openLogger(),
+	      checkpoints,
+	      env: NIGHT_ENV,
+	      targetBranch: "main",
+	    });
+	    expect(lcovGoneAtTestRun).toBe(true);
+	    expect(result.status).toBe("passed");
+	    expect(result.doneCondition.notes).toEqual(["covered 11 of 12 target lines"]);
+	  });
+
+	  it("verifyJob compares with the tests-latest baseline when the night recorded one", async () => {
+	    const worktreePath = await writeWorktree(true, true);
+	    const checkpoints = await openCheckpoints();
+	    await checkpoints.markStep("triage", "tests", "done", undefined, { passed: 10, failed: 0, failedNames: [] });
+	    await checkpoints.markStep("triage", "tests-latest", "done", undefined, { passed: 20, failed: 0, failedNames: [], coverage: 91.2 });
+	    const hits: Record<number, number> = {};
+	    for (const line of TARGET_LINES) hits[line] = 1;
+	    const runner: CommandRunner = async (file, args, cwd) => {
+	      const key = [file, ...args].join(" ");
+	      if (key === "npm test -- --coverage") {
+	        await fs.writeFile(path.join(cwd, "coverage", "lcov.info"), lcovFor(hits, "", undefined, cwd), "utf8");
+	        return { exitCode: 0, stdout: "Tests  15 passed (15)\n", stderr: "" };
+	      }
+	      return fakeRunner(PASSING_RESPONSES)(file, args, cwd);
+	    };
+	    const result = await verifyJob({
+	      job: COVERAGE_JOB,
+	      commitSha: "abc123",
+	      worktreePath,
+	      runner,
+	      gitRunner: coverageJobGitRunner(),
+	      logger: openLogger(),
+	      checkpoints,
+	      env: NIGHT_ENV,
+	      targetBranch: "main",
+	    });
+	    expect(result.status).toBe("failed");
+	    expect(result.reasons.join(" ")).toContain("not more than the baseline's 20 passing");
+	  });
+	});
 
 

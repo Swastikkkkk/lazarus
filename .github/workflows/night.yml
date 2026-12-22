@@ -44,7 +44,7 @@ on:
         default: ""
       install_command:
         description: "Patient install command (empty keeps npm ci or npm install)"
-        default: "npm install --legacy-peer-deps --no-audit --no-fund"
+        default: "npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund"
       sonar_sources:
         description: "Comma list of patient source paths for Sonar (empty keeps the scanner default)"
         default: ""
@@ -100,6 +100,8 @@ jobs:
       TIRION_PROVIDER_PROFILE: nvidia
       TIRION_BASE_MODEL: nvidia/nemotron-3-ultra-550b-a55b
       LAZARUS_WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # What the crew learned, committed with the logs, so the next night's runner still knows it.
+      LAZARUS_STATE_DIR: runs/memory
       # One id per night: a rerun or a later leg (night_id) resumes the same night, a new run starts a new one.
       LAZARUS_RUN_ID: night-${{ inputs.night_id || github.run_id }}
       # The Omega Planner tries this model once when its first model stalls or fails.
@@ -152,6 +154,11 @@ jobs:
           echo "::add-mask::$k"
           echo "OMEGA_STORE_KEY=$k" >> "$GITHUB_ENV"
           echo "state key ready for $LAZARUS_RUN_ID"
+          # The lessons outlive one night, so their key is the same every night. It is never committed (.gitignore).
+          mkdir -p "$LAZARUS_STATE_DIR"
+          m=$(printf '%s' "lazarus-omega-memory" | openssl dgst -sha256 -hmac "$t" -binary | base64)
+          echo "::add-mask::$m"
+          (umask 077; printf '%s\n' "$m" > "$LAZARUS_STATE_DIR/lessons.json.key")
 
       - name: Restore the previous leg
         if: inputs.prev_run != ''
@@ -187,7 +194,7 @@ jobs:
           GROQ_MODELS: "openai/gpt-oss-120b moonshotai/kimi-k2-instruct-0905 qwen/qwen3-32b"
           PREFER: ${{ inputs.nvidia_key || '1' }}
           SURGEON_FIRST: ${{ inputs.surgeon_first || 'nvidia' }}
-          CANDIDATES: "qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro"
+          CANDIDATES: "qwen/qwen4-35b-a3b minimaxai/minimax-m3.1-flash nvidia/nemotron-3-ultra-550b-a55b z-ai/glm-5.3-flash moonshotai/kimi-k3.1-pro stepfun-ai/step-5-preview nvidia/nemotron-3.5-lightning-30b-a3b"
         run: |
           # Use the preferred NVIDIA key; if no model answers on it (throttled), use the other key.
           if [ "$PREFER" = "2" ]; then keys="2 1"; else keys="1 2"; fi
@@ -200,14 +207,18 @@ jobs:
           # is the one that goes silent on the Surgeon later.
           filler=$(printf 'Line %s of a package.json review. ' $(seq 1 120))
           : > /tmp/ttfb.txt
+          # All candidates at once, so silent models cost 45 seconds together and not 45 each.
           for m in $CANDIDATES; do
+            (
             body=$(jq -nc --arg m "$m" --arg f "$filler" '{model:$m, max_tokens:32, messages:[{role:"user", content:($f + " Reply with the word ok.")}]}')
             out=$(curl -s --max-time 45 -o /dev/null -w '%{http_code} %{time_total}' https://integrate.api.nvidia.com/v1/chat/completions \
               -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" -d "$body") || out="000 99"
             echo "$m $out"
             set -- $out
-            [ "$1" = "200" ] && echo "$2 $m" >> /tmp/ttfb.txt
+            if [ "$1" = "200" ]; then echo "$2 $m" >> /tmp/ttfb.txt; fi
+            ) &
           done
+          wait
           [ -s /tmp/ttfb.txt ] && break
           echo "no model answered on NVIDIA key $idx"
           done
@@ -220,9 +231,13 @@ jobs:
           # then the same models on the other NVIDIA key, then Groq models that answer.
           [ "${used:-1}" = "2" ] && { p1=nvidia2; p2=nvidia; k2=$(printf '%s' "$KEY_1" | tr -d '[:space:]'); } \
             || { p1=nvidia; p2=nvidia2; k2=$(printf '%s' "$KEY_2" | tr -d '[:space:]'); }
-          nv=""
-          for m in $ordered; do nv="$nv $p1|$m"; done
-          [ -n "$k2" ] && for m in $ordered; do nv="$nv $p2|$m"; done
+          # The Surgeon tries Qwen first on both keys, even when it was throttled a moment ago: a night is
+          # long, a throttle is short, and it is the free model that finishes Tirion runs. The Surgeon
+          # itself skips a model that stays silent or keeps failing.
+          q=qwen/qwen4-35b-a3b
+          nv=" $p1|$q"; [ -n "$k2" ] && nv="$nv $p2|$q"
+          for m in $ordered; do [ "$m" = "$q" ] || nv="$nv $p1|$m"; done
+          [ -n "$k2" ] && for m in $ordered; do [ "$m" = "$q" ] || nv="$nv $p2|$m"; done
           gq=""
           gk=$(printf '%s' "$GROQ_KEY" | tr -d '[:space:]')
           if [ -n "$gk" ]; then
@@ -305,7 +320,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ (steps.night.outcome == 'success' || ((inputs.legs_left == '0' || inputs.legs_left == '') && (steps.night.outcome == 'failure' || steps.night.outcome == 'cancelled'))) && secrets.DISCORD_WEBHOOK_URL || '' }}
           DISCORD_BOT_TOKEN: ${{ (steps.night.outcome == 'success' || ((inputs.legs_left == '0' || inputs.legs_left == '') && (steps.night.outcome == 'failure' || steps.night.outcome == 'cancelled'))) && secrets.DISCORD_BOT_TOKEN || '' }}
           DISCORD_CHANNEL_ID: ${{ (steps.night.outcome == 'success' || ((inputs.legs_left == '0' || inputs.legs_left == '') && (steps.night.outcome == 'failure' || steps.night.outcome == 'cancelled'))) && secrets.DISCORD_CHANNEL_ID || '' }}
-          LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/main/reports/${{ github.run_id }}
+          LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.ref_name }}/reports/${{ github.run_id }}
           FI_API_KEY: ${{ secrets.FI_API_KEY }}
           FI_SECRET_KEY: ${{ secrets.FI_SECRET_KEY }}
         run: |
@@ -387,7 +402,13 @@ jobs:
           done
           git -c user.name="Lazarus night crew (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "night: logs from run ${{ github.run_id }}" || { echo "no new logs"; exit 0; }
-          git pull -q --rebase --autostash origin main && git push -q origin HEAD:main
+          # Commit back to the branch this night ran on, so a test night on a branch never reaches main.
+          REF="${{ github.ref_name }}"
+          for try in 1 2 3 4 5; do
+            git pull -q --rebase --autostash origin "$REF" && git push -q origin "HEAD:$REF" && exit 0
+            sleep $((try * 5))
+          done
+          echo "::error::could not push the night's logs to $REF"; exit 1
 
       - name: Check the night's files for secrets
         id: scan
@@ -408,6 +429,10 @@ jobs:
           echo "clean=true" >> "$GITHUB_OUTPUT"
 
       # A copy of the log, the checkpoint and the report, even if the commit fails.
+      - name: Keep store keys out of the artifacts
+        if: always()
+        run: find runs -name '*.key' -not -path 'runs/state/*' -delete
+
       - name: Upload the night's files
         if: always() && steps.scan.outputs.clean == 'true'
         uses: actions/upload-artifact@v4
@@ -424,7 +449,10 @@ jobs:
         if: always() && steps.scan.outputs.clean == 'true'
         run: |
           mkdir -p carry-out runs/state
-          tar --exclude='node_modules' --exclude='.scannerwork' -czf carry-out/carry.tgz runs/state $( [ -d workspace ] && echo workspace )
+          # The night's own log goes along, so the next leg writes on in the same file.
+          stamp=$(ls -t runs/*.jsonl 2>/dev/null | head -n 1); stamp=${stamp%.jsonl}
+          tar --exclude='node_modules' --exclude='.scannerwork' -czf carry-out/carry.tgz runs/state \
+            $( [ -n "$stamp" ] && ls -d "$stamp" "$stamp.jsonl" "$stamp.log" 2>/dev/null ) $( [ -d workspace ] && echo workspace )
           ls -la carry-out
 
       - name: Upload the state for the next leg
@@ -441,7 +469,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           left=$(( ${{ inputs.legs_left }} - 1 ))
-          gh workflow run night.yml --repo "${{ github.repository }}" --ref main \
+          gh workflow run night.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}" \
             -f target_repo_url="${{ inputs.target_repo_url }}" -f target_branch="${{ inputs.target_branch }}" \
             -f sonar_project_key="${{ inputs.sonar_project_key }}" -f push_patient="${{ inputs.push_patient }}" \
             -f runner="${{ inputs.runner }}" -f minutes="${{ inputs.minutes }}" -f max_jobs="${{ inputs.max_jobs }}" \

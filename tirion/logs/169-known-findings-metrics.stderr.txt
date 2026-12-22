@@ -1,0 +1,4 @@
+warning: Custom provider profile "nvidia" bypasses the URL allow-list; verify base_url=https://integrate.api.nvidia.com is trusted before credentials are sent to it. (provider_profiles.nvidia)
+tirion: session sess_a1ad2d423a328cca
+
+warning: --timeout elapsed; cancelling the run and finalizing the session

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMorningModel, collectComplications, plainFailures } from "../../src/nurse/chart.js";
+import { buildMorningModel, collectComplications, formatDurationSeconds, plainFailures } from "../../src/nurse/chart.js";
 import { jobNoSafeFixEntries, parseNightEvents, type NightEvent } from "../../src/nurse/events.js";
 import { line, NIGHT_START } from "./fixtures.js";
 
@@ -217,5 +217,114 @@ describe("buildMorningModel over a night's several log files", () => {
     expect(model.logProofPaths).toEqual([FIRST]);
     expect(model.dischargedAt).toBeNull();
     expect(model.hoursOnShift).toBeNull();
+  });
+});
+
+describe("formatDurationSeconds", () => {
+  it("renders a span the way the reports show it", () => {
+    expect(formatDurationSeconds(0)).toBe("0s");
+    expect(formatDurationSeconds(-5)).toBe("0s");
+    expect(formatDurationSeconds(Number.NaN)).toBe("0s");
+    expect(formatDurationSeconds(Number.POSITIVE_INFINITY)).toBe("0s");
+    expect(formatDurationSeconds(0.5)).toBe("0s");
+    expect(formatDurationSeconds(45)).toBe("45s");
+    expect(formatDurationSeconds(60)).toBe("1m");
+    expect(formatDurationSeconds(90)).toBe("1m 30s");
+    expect(formatDurationSeconds(3600)).toBe("1h");
+    expect(formatDurationSeconds(7200)).toBe("2h");
+    expect(formatDurationSeconds(3660)).toBe("1h 1m");
+    expect(formatDurationSeconds(3725)).toBe("1h 2m 5s");
+    expect(formatDurationSeconds(60_000)).toBe("16h 40m");
+  });
+});
+
+describe("the restarts' stated gap in the model", () => {
+  const LOG = "runs/2026-12-22T21-00-00Z.jsonl";
+
+  it("carries the summed gap seconds of a one-file night's restarts, hours from the first to the last event", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(
+        [
+          line("2026-12-22T21:00:00.000Z", "night", "night.started", { detail: { runId: "night-1" } }),
+          line("2026-12-22T21:15:00.000Z", "night", "night.resumed", { detail: { sinceLastEventSeconds: 900 } }),
+          line("2026-12-22T21:20:00.000Z", "night", "night.resumed", { detail: { sinceLastEventSeconds: 300 } }),
+          line("2026-12-22T21:25:00.000Z", "night", "night.finished", { detail: { reason: "plan_complete" } }),
+        ].join("\n"),
+      ),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: LOG,
+      runStamp: null,
+    });
+    expect(model.admittedAt).toBe("2026-12-22T21:00:00.000Z");
+    expect(model.dischargedAt).toBe("2026-12-22T21:25:00.000Z");
+    expect(model.hoursOnShift).toBe(0.4);
+    expect(model.restarts).toBe(2);
+    expect(model.restartsDownSeconds).toBe(1200);
+  });
+
+  it("carries null when the restarts stated no gap seconds", () => {
+    const model = buildMorningModel({
+      events: parseNightEvents(
+        [
+          line("2026-12-22T21:00:00.000Z", "night", "night.started", { detail: { runId: "night-1" } }),
+          line("2026-12-22T21:15:00.000Z", "night", "night.resumed", { detail: { message: "resumed" } }),
+          line("2026-12-22T21:25:00.000Z", "night", "night.finished", { detail: { reason: "plan_complete" } }),
+        ].join("\n"),
+      ),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: LOG,
+      runStamp: null,
+    });
+    expect(model.restarts).toBe(1);
+    expect(model.restartsDownSeconds).toBeNull();
+  });
+});
+
+describe("the partial text of merged jobs", () => {
+  function modelWith(...lines: string[]) {
+    return buildMorningModel({
+      events: parseNightEvents(lines.join("\n")),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: null,
+      runStamp: null,
+    });
+  }
+
+  it("carries one fully fixed and one partly fixed job, and the last job.partial counts", () => {
+    const model = modelWith(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      line(t(1), "night", "job.started", { job: "J01", detail: { title: "Fix the 10 failing tests" } }),
+      line(t(2), "merge", "job.merged", { job: "J01", detail: { commitSha: "a".repeat(40) } }),
+      line(t(3), "night", "job.started", { job: "J02", detail: { title: "Fix the remaining tests" } }),
+      line(t(4), "merge", "job.merged", { job: "J02", detail: { commitSha: "b".repeat(40) } }),
+      line(t(5), "night", "job.partial", { job: "J02", detail: { jobId: "J02", note: "fixed 5 of 10 target tests; 5 still fail: tests/a.test.js" } }),
+      line(t(6), "night", "job.partial", { job: "J02", detail: { jobId: "J02", note: "fixed 8 of 10 target tests; 2 still fail: tests/a.test.js, tests/b.test.js" } }),
+    );
+    expect(model.treatments.map((entry) => [entry.jobId, entry.partial])).toEqual([
+      ["J01", undefined],
+      ["J02", "fixed 8 of 10 target tests; 2 still fail"],
+    ]);
+  });
+
+  it("keeps a note without a list of names whole and skips a job.partial without a note", () => {
+    const model = modelWith(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      line(t(1), "night", "job.started", { job: "J03", detail: { title: "Fix J03" } }),
+      line(t(2), "merge", "job.merged", { job: "J03", detail: { commitSha: "c".repeat(40) } }),
+      line(t(3), "night", "job.partial", { job: "J03", detail: { jobId: "J03", note: "fixed 1 of 2 target tests; 1 still fail" } }),
+      line(t(4), "night", "job.started", { job: "J04", detail: { title: "Fix J04" } }),
+      line(t(5), "merge", "job.merged", { job: "J04", detail: { commitSha: "d".repeat(40) } }),
+      line(t(6), "night", "job.partial", { job: "J04", detail: { jobId: "J04" } }),
+    );
+    expect(model.treatments.map((entry) => [entry.jobId, entry.partial])).toEqual([
+      ["J03", "fixed 1 of 2 target tests; 1 still fail"],
+      ["J04", undefined],
+    ]);
   });
 });

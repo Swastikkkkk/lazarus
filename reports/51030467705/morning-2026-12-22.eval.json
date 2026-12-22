@@ -1,0 +1,17 @@
+{
+  "local": [
+    {
+      "name": "handover",
+      "metric": "length_less_than",
+      "score": 1,
+      "passed": true
+    }
+  ],
+  "cloud": [],
+  "summary": {
+    "scored": 0,
+    "passed": 1,
+    "lowest": null,
+    "text": "Future AGI: 1 of 1 offline checks passed, cloud scores off (no Future AGI keys)"
+  }
+}

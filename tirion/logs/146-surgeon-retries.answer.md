@@ -1,0 +1,12 @@
+All checks pass. Done — summary:
+
+**What changed** (only `src/agents/surgeon.ts`, `src/agents/planner-agent.ts` and their tests):
+
+1. **Env allowlist** — `buildTirionEnv` now passes `LAZARUS_PATIENT_TEST_COMMAND` and `LAZARUS_PATIENT_INSTALL_COMMAND`; `SONAR_TOKEN`, `JIRA_API_TOKEN` and everything else still do not.
+2. **Retry rotation** — a new `runs/state/surgeon-last-model.json` (same style as the stalled-models file, scoped by run id, keyed per job) remembers the model each try ended on; when `attempt >= 2` the step starts after that entry, wrapping around and skipping stalled models. With one model, nothing remembered, a foreign/unknown entry, or attempt 1, behavior is as today. The jsonl keeps the model's real position (`-m3` when starting at the third model).
+3. **Kept partial work** — a throttled try (e.g. `recovery_exhausted`) whose worktree already has changes now logs `surgeon.kept_partial_work` (model, profile, seconds, reason) and returns the execution so the night commits and verifies it; a clean worktree still logs `surgeon.model_throttled`, cleans and moves on.
+4. **Planner retry** — `planJobsWithMode` retries on an unusable reply (invalid JSON, not a JSON array, no valid job) as it did on a runner failure: with a different `LAZARUS_AGENT_FALLBACK_MODEL`, or — when that is empty or equals the first model — by asking the first model once more (reusing the injected runner). A failed runner with no other model still keeps the first result; never more than one extra call; the first plan is kept when the retry also fails.
+
+**Verification**: `npx tsc --noEmit` clean; full suite **1524 tests passed** (was 1507; +17 new, 0 skipped), 44 files. Coverage: overall **97.47% lines / 88.74% branches** (above the 97.4/88.4 floor, up from 97.45/88.65); touched files: surgeon.ts 99.38% lines / 90.34% branches, planner-agent.ts 97.16% / 93.84% (its 90/90 bar holds).
+
+**Notes**: no commit made — standing rules leave committing to the workflow. Three existing throttle tests were updated to express a clean worktree (`status: ["", " M package.json\n"]`) since dirty worktrees now keep the work instead of moving on, and one planner.lessons count assertion moved 1→2 because an invalid-JSON night now re-asks the first model (consistent with the existing fallback-retry behavior). One new-branch gap left uncovered by design: a failing `git status` inside the new throttle check (falls through to clean-and-continue like the quick-failure path); the full suite and both file-level thresholds pass regardless.

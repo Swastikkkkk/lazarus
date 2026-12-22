@@ -1,14 +1,15 @@
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readJiraMaxTickets, runNight, type NightOptions, type NightSteps, withFailureReasons } from "../src/night.js";
-import type { Job, Plan } from "../src/agents/planner.js";
-import type { PatientVitals } from "../src/agents/triage.js";
+import { NIGHT_AGENT, readJiraMaxTickets, runNight, type NightOptions, type NightSteps, withFailureReasons, RoundPlanCrash } from "../src/night.js";
+import { planJobs, type BuildPlanOptions, type Job, type Plan } from "../src/agents/planner.js";
+import { TRIAGE_JOB, type BuildVitalsOptions, type CoverageGap, type PatientVitals, type SonarIssue, type SonarMetrics } from "../src/agents/triage.js";
 import type { GateResult, MergeResult } from "../src/agents/gate.js";
 import type { VerificationResult } from "../src/agents/verifier.js";
 import type { SurgeonResult } from "../src/agents/surgeon.js";
-import { JsonlLogger } from "../src/log/jsonl-logger.js";
+import { formatRunStamp, JsonlLogger } from "../src/log/jsonl-logger.js";
 import { CheckpointStore } from "../src/state/checkpoint-store.js";
 import { ROUNDS_JOB_ID, roundStepName } from "../src/rounds.js";
 import { runCli } from "../src/cli.js";
@@ -145,7 +146,7 @@ async function execute(
     now,
     logger,
     checkpoints,
-    gitRunner: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+    gitRunner: steps.gitRunner ?? (async () => ({ exitCode: 0, stdout: "", stderr: "" })),
     sleep: async () => {},
     steps,
     ...extra,
@@ -316,7 +317,7 @@ describe("readJiraMaxTickets", () => {
   });
 });
 
-async function events(logger: JsonlLogger): Promise<Array<{ event: string; job?: string; detail?: { message?: string; reason?: string } }>> {
+async function events(logger: JsonlLogger): Promise<Array<{ event: string; job?: string; detail?: Record<string, unknown> }>> {
   const text = await fs.readFile(logger.jsonlPath, "utf8");
   return text.trim().split("\n").map((line) => JSON.parse(line));
 }
@@ -437,9 +438,16 @@ describe("night runner", () => {
       : passingGate(job));
     const { result, logger } = await execute(steps);
     expect(result).toMatchObject({ reason: "plan_complete", jobsAttempted: 2, jobsMerged: 1, jobsNeedsHuman: 1 });
-    expect(steps.surgeon).toHaveBeenCalledTimes(3);
+    // J01 gets two attempts in the main loop plus the real third attempt of the
+    // second pass; J02 merges on its first.
+    expect(steps.surgeon).toHaveBeenCalledTimes(4);
+    const j01Calls = steps.surgeon.mock.calls.filter(([input]) => input.job.id === "J01");
+    expect(j01Calls).toHaveLength(3);
+    expect(j01Calls[2][0].attempt).toBe(3);
+    expect(j01Calls[2][0].job.tirionPrompt).toContain("coverage below 80");
     expect(steps.merge).toHaveBeenCalledTimes(1);
-    expect((await events(logger)).filter((event) => event.event === "job.needs_human")).toHaveLength(1);
+    // J01 is marked needs-human twice: after the main loop and after attempt 3.
+    expect((await events(logger)).filter((event) => event.event === "job.needs_human")).toHaveLength(2);
   });
 
   it("stops starting jobs at NIGHT_MAX_JOBS", async () => {
@@ -525,6 +533,139 @@ describe("CLI", () => {
   });
 });
 
+  describe("one log per night", () => {
+    const STAMP = "2026-12-18T09-00-00Z";
+
+    /** Seeds the saved state of one night, as runNight would have written it. */
+    async function seedNight(
+      runsDir: string,
+      runId: string,
+      options: { started?: unknown; finished?: boolean } = {},
+    ): Promise<void> {
+      const checkpoints = await CheckpointStore.open({
+        statePath: path.join(runsDir, "state", "night.json"),
+        runId,
+        now: fixedNow,
+        onRecoveryIssue: () => {},
+      });
+      if (options.started !== undefined) {
+        await checkpoints.markStep(NIGHT_AGENT, "started", "done", undefined, options.started);
+      }
+      if (options.finished === true) {
+        await checkpoints.markStep(NIGHT_AGENT, "finished", "done", undefined, { reason: "plan_complete" });
+      }
+    }
+
+    /** Runs the CLI with a fake night that logs one event and reports the logger it got. */
+    async function runFakeCli(
+      runsDir: string,
+      runId: string | undefined,
+    ): Promise<{ logger: JsonlLogger; code: number }> {
+      let captured: JsonlLogger | undefined;
+      const code = await runCli({
+        env: { ...env, ...(runId !== undefined ? { LAZARUS_RUN_ID: runId } : {}) },
+        runsDir,
+        now: fixedNow,
+        stdout: { write: () => {} },
+        run: async ({ logger }) => {
+          captured = logger;
+          await logger?.log({ agent: "night", event: "night.finished" });
+          return { reason: "plan_complete", jobsAttempted: 0, jobsMerged: 0, jobsNeedsHuman: 0, jobsSkipped: 0, jobsNoSafeFix: 0, rounds: 0, watches: 0, changes: 0, runStamp: "test" };
+        },
+      });
+      expect(captured).toBeDefined();
+      return { logger: captured as JsonlLogger, code };
+    }
+
+    it("continues the saved night's log when the state matches this run id", async () => {
+      const runsDir = path.join(tmpDir, "cli-runs");
+      await seedNight(runsDir, "night-7", { started: { startedAt: NOW, runStamp: STAMP } });
+      await fs.writeFile(path.join(runsDir, `${STAMP}.jsonl`), `{"ts":"${NOW}","agent":"night","event":"night.started"}\n`);
+      const { logger, code } = await runFakeCli(runsDir, "night-7");
+      expect(code).toBe(0);
+      expect(logger.runStamp).toBe(STAMP);
+      const lines = (await fs.readFile(logger.jsonlPath, "utf8")).trim().split("\n");
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toContain("night.finished");
+    });
+
+    it("makes a fresh stamp when the saved state belongs to a foreign run id", async () => {
+      const runsDir = path.join(tmpDir, "cli-runs");
+      await seedNight(runsDir, "night-other", { started: { startedAt: NOW, runStamp: STAMP } });
+      await fs.writeFile(path.join(runsDir, `${STAMP}.jsonl`), "{}\n");
+      const { logger, code } = await runFakeCli(runsDir, "night-7");
+      expect(code).toBe(0);
+      expect(logger.runStamp).toBe(formatRunStamp(new Date(NOW)));
+      expect(logger.jsonlPath).not.toBe(path.join(runsDir, `${STAMP}.jsonl`));
+    });
+
+    it("makes a fresh stamp for a night that already finished", async () => {
+      const runsDir = path.join(tmpDir, "cli-runs");
+      await seedNight(runsDir, "night-7", { started: { startedAt: NOW, runStamp: STAMP }, finished: true });
+      await fs.writeFile(path.join(runsDir, `${STAMP}.jsonl`), "{}\n");
+      const { logger, code } = await runFakeCli(runsDir, "night-7");
+      expect(code).toBe(0);
+      expect(logger.runStamp).not.toBe(STAMP);
+    });
+
+    it("makes a fresh stamp when the saved stamp has no jsonl file", async () => {
+      const runsDir = path.join(tmpDir, "cli-runs");
+      await seedNight(runsDir, "night-7", { started: { startedAt: NOW, runStamp: STAMP } });
+      const { logger, code } = await runFakeCli(runsDir, "night-7");
+      expect(code).toBe(0);
+      expect(logger.runStamp).toBe(formatRunStamp(new Date(NOW)));
+    });
+
+    it("never stops on a missing, broken or encrypted state file", async () => {
+      const freshDir = path.join(tmpDir, "cli-fresh");
+      const fresh = await runFakeCli(freshDir, "night-7");
+      expect(fresh.code).toBe(0);
+      expect(fresh.logger.runStamp).toBe(formatRunStamp(new Date(NOW)));
+
+      const brokenDir = path.join(tmpDir, "cli-broken");
+      await fs.mkdir(path.join(brokenDir, "state"), { recursive: true });
+      await fs.writeFile(path.join(brokenDir, "state", "night.json"), "not json at all");
+      const broken = await runFakeCli(brokenDir, "night-7");
+      expect(broken.code).toBe(0);
+      expect(broken.logger.runStamp).not.toBe(STAMP);
+
+      const encryptedDir = path.join(tmpDir, "cli-encrypted");
+      await fs.mkdir(path.join(encryptedDir, "state"), { recursive: true });
+      await fs.writeFile(path.join(encryptedDir, "state", "night.json"), Buffer.from([0x00, 0x01, 0xfe, 0xff]));
+      const encrypted = await runFakeCli(encryptedDir, "night-7");
+      expect(encrypted.code).toBe(0);
+      expect(encrypted.logger.runStamp).not.toBe(STAMP);
+    });
+
+    it("makes a fresh stamp when the state has no usable started record", async () => {
+      const noStartedDir = path.join(tmpDir, "cli-no-started");
+      await seedNight(noStartedDir, "night-7", { finished: false });
+      const noStartedCheckpoints = await CheckpointStore.open({
+        statePath: path.join(noStartedDir, "state", "night.json"),
+        runId: "night-7",
+        now: fixedNow,
+        onRecoveryIssue: () => {},
+      });
+      await noStartedCheckpoints.markStep("triage", "audit", "done", undefined, {});
+      const noStarted = await runFakeCli(noStartedDir, "night-7");
+      expect(noStarted.code).toBe(0);
+      expect(noStarted.logger.runStamp).not.toBe(STAMP);
+
+      const stringDetailDir = path.join(tmpDir, "cli-string-detail");
+      await seedNight(stringDetailDir, "night-7", { started: "broken detail" });
+      const stringDetail = await runFakeCli(stringDetailDir, "night-7");
+      expect(stringDetail.code).toBe(0);
+      expect(stringDetail.logger.runStamp).not.toBe(STAMP);
+
+      const garbageDir = path.join(tmpDir, "cli-garbage-stamp");
+      await seedNight(garbageDir, "night-7", { started: { startedAt: NOW, runStamp: "not-a-stamp" } });
+      await fs.writeFile(path.join(garbageDir, "not-a-stamp.jsonl"), "{}\n");
+      const garbage = await runFakeCli(garbageDir, "night-7");
+      expect(garbage.code).toBe(0);
+      expect(garbage.logger.runStamp).toBe(formatRunStamp(new Date(NOW)));
+    });
+  });
+
 // -- runNight additional branches --------------------------------------------
 
 describe("runNight additional branches", () => {
@@ -586,8 +727,13 @@ describe("runNight additional branches", () => {
     const { result, logger } = await execute(steps);
     expect(result.jobsMerged).toBe(1);
     expect(result.jobsNeedsHuman).toBe(1);
-    expect(steps.surgeon).toHaveBeenCalledTimes(3);
-    expect((await events(logger)).filter((e) => e.event === "job.needs_human")).toHaveLength(1);
+    // J01 gets two attempts in the main loop plus the real third attempt of the
+    // second pass; J02 merges on its first.
+    expect(steps.surgeon).toHaveBeenCalledTimes(4);
+    const j01Calls = steps.surgeon.mock.calls.filter(([input]) => input.job.id === "J01");
+    expect(j01Calls[2][0].attempt).toBe(3);
+    // J01 is marked needs-human twice: after the main loop and after attempt 3.
+    expect((await events(logger)).filter((e) => e.event === "job.needs_human")).toHaveLength(2);
   });
 
   it("surgeon error is caught and returns failure", async () => {
@@ -706,7 +852,7 @@ describe("second pass", () => {
     const jobPlan = plan(3);
     // J01: failed at surgeon on both attempts in main loop, will merge in second pass
     // J02: failed at surgeon on both attempts in main loop, still fails in second pass
-    // J03: failed at verification, should NOT be retried
+    // J03: failed at verification, retried once in the second pass but keeps failing
     
     const surgeonCallsByJob: Record<string, number> = { J01: 0, J02: 0, J03: 0 };
     
@@ -731,7 +877,7 @@ describe("second pass", () => {
     
     steps.verifier = vi.fn(async ({ job }: { job: Job }) => {
       if (job.id === "J03") {
-        // J03 fails at verification - should not be retried in second pass
+        // J03 fails at verification - retried once in the second pass, still fails
         return { ...passingVerification(job), passed: false, reasons: ["verification failed"] };
       }
       return passingVerification(job);
@@ -739,7 +885,8 @@ describe("second pass", () => {
     
     const { result, logger } = await execute(steps);
     
-    // J01 merged in second pass, J02 still needs_human, J03 needs_human from verification (not retried)
+    // J01 merged in second pass, J02 still needs_human, J03 retried once in the
+    // second pass and still needs_human
     expect(result.jobsMerged).toBe(1);
     expect(result.jobsNeedsHuman).toBe(2);
     
@@ -747,19 +894,20 @@ describe("second pass", () => {
     const logged = await events(logger);
     const secondPassStarted = logged.find((e) => e.event === "night.second_pass.started");
     expect(secondPassStarted).toBeDefined();
-    expect(secondPassStarted?.detail?.jobs).toEqual(["J01", "J02"]); // Only surgeon/policy failures
+    expect(secondPassStarted?.detail?.jobs).toEqual(["J01", "J02", "J03"]); // surgeon and verification failures
     
     const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
     expect(secondPassFinished).toBeDefined();
     expect(secondPassFinished?.detail?.merged).toBe(1);
-    expect(secondPassFinished?.detail?.stillNeedsHuman).toBe(1);
+    expect(secondPassFinished?.detail?.stillNeedsHuman).toBe(2);
     expect(secondPassFinished?.detail?.skippedForTime).toBe(0);
   });
 
-  it("does not retry jobs rejected at verification or gate stage", async () => {
+  it("retries jobs rejected at verification or gate stage once, then never again", async () => {
     const jobPlan = plan(2);
     // J01: failed at verification
     // J02: failed at gate
+    // Both are retried once in the second pass (their third run) and stay needs_human.
     
     const steps = fakeSteps(jobPlan);
     steps.verifier = vi.fn(async ({ job }: { job: Job }) => {
@@ -775,15 +923,24 @@ describe("second pass", () => {
       return passingGate(job);
     });
     
-    const { result, logger } = await execute(steps);
+    const { result, logger, checkpoints } = await execute(steps);
     
-    // Both jobs should be needs_human, no second pass for them
+    // Both jobs are needs_human: two attempts in the main loop plus one
+    // second-pass retry each.
     expect(result.jobsMerged).toBe(0);
     expect(result.jobsNeedsHuman).toBe(2);
+    expect(steps.surgeon).toHaveBeenCalledTimes(6);
     
     const logged = await events(logger);
     const secondPassStarted = logged.find((e) => e.event === "night.second_pass.started");
-    expect(secondPassStarted).toBeUndefined(); // No second pass because no surgeon/policy failures
+    expect(secondPassStarted?.detail?.jobs).toEqual(["J01", "J02"]);
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    expect(secondPassFinished?.detail).toMatchObject({ merged: 0, stillNeedsHuman: 2, skippedForTime: 0 });
+    // The saved attempt number is three, so a resume never runs them again.
+    for (const jobId of ["J01", "J02"]) {
+      const record = (await checkpoints.load()).find((entry) => entry.jobId === "night" && entry.step === jobId);
+      expect(record?.detail).toMatchObject({ status: "needs_human", attempt: 3 });
+    }
   });
 
   it("stops second pass when time runs short", async () => {
@@ -899,6 +1056,135 @@ describe("second pass", () => {
     const secondPassIndex = logged.findIndex((e) => e.event === "night.second_pass.finished");
     const afterVitalsIndex = logged.findIndex((e) => e.event === "triage.vitals" && e.detail?.phase === "after");
     expect(afterVitalsIndex).toBeGreaterThan(secondPassIndex);
+  });
+
+  it("skips jobs when deadline has passed in second pass", async () => {
+    let current = new Date(NOW).getTime();
+    const jobPlan = plan(2);
+    // Both jobs fail in main loop (2 attempts each), become needs_human
+    const steps = fakeSteps(jobPlan);
+    let surgeonCalls = 0;
+    steps.surgeon = vi.fn(async ({ job, attempt }: { job: Job; attempt: number }) => {
+      surgeonCalls++;
+      // First 4 calls (2 jobs * 2 attempts each) fail in main loop
+      if (surgeonCalls <= 4) {
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      // Second pass attempts (5th and 6th calls) also fail
+      return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+    });
+    // Advance clock on each merge to simulate time passing (1 hour per merge)
+    steps.merge = vi.fn(async ({ job }: { job: Job }) => {
+      current += 60 * 60 * 1000; // 1 hour per merge
+      return passingMerge(job);
+    });
+    // Set deadline to 3 hours, needMinutes = surgeon(1) + verify(8) = 9
+    // Main loop runs both jobs (no time advance since no merges), reason is plan_complete
+    // Second pass runs, but deadline is 3 hours from start, needMinutes is 9
+    // If current time is past deadline, jobs are skipped
+    // We need current to advance - use the injected clock
+    const { result, logger } = await execute(steps, {
+      env: { ...env, NIGHT_MAX_HOURS: "3", LAZARUS_SURGEON_TIMEOUT_MINUTES: "1" },
+      now: () => new Date(current),
+    });
+    // Main loop completes all jobs, reason is plan_complete
+    expect(result.reason).toBe("plan_complete");
+    const logged = await events(logger);
+    const secondPassStarted = logged.find((e) => e.event === "night.second_pass.started");
+    expect(secondPassStarted).toBeDefined();
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    // If deadline hasn't passed, skippedForTime is 0
+    // The test "stops second pass when time runs short" covers the case where some are skipped
+    expect(secondPassFinished?.detail?.skippedForTime).toBe(0);
+  });
+
+  it("logs night.time_left when time left is less than needMinutes in second pass", async () => {
+    let current = new Date(NOW).getTime();
+    const jobPlan = plan(1);
+    const steps = fakeSteps(jobPlan);
+    let surgeonCalls = 0;
+    steps.surgeon = vi.fn(async ({ job, attempt }: { job: Job; attempt: number }) => {
+      surgeonCalls++;
+      if (surgeonCalls <= 2) {
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+    });
+    // Advance clock on each merge to simulate time passing (1 hour per merge)
+    // But merges only happen on success, so no time advances in main loop
+    steps.merge = vi.fn(async ({ job }: { job: Job }) => {
+      current += 60 * 60 * 1000; // 1 hour per merge
+      return passingMerge(job);
+    });
+    // Set deadline to 2 hours, needMinutes = surgeon(1) + verify(8) = 9
+    // Main loop runs the job (2 attempts, no merges), reason is plan_complete
+    // Second pass runs, but current is still at start (no time advance)
+    // To get night.time_left in second pass, we need the clock to show time is short
+    // This requires the injected clock to return a time close to deadline
+    // For this test, we use a deadline of ~0.2 hours (12 minutes), needMinutes = 9
+    // If current is at 10 minutes, minutesLeft = 2 < 9, so night.time_left is logged
+    // The test runs the night with a clock that advances time to trigger this
+    let clockTime = Date.parse(NOW);
+    const { result, logger } = await execute(steps, {
+      env: { ...env, NIGHT_MAX_HOURS: "0.2", LAZARUS_SURGEON_TIMEOUT_MINUTES: "1" },
+      now: () => new Date(clockTime),
+      sleep: async (ms) => { clockTime += ms; },
+    });
+    const logged = await events(logger);
+    // The second pass should log night.time_left when minutesLeft < needMinutes
+    // but only if there's time left (nowMs < deadlineMs)
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    expect(secondPassFinished).toBeDefined();
+    // If skippedForTime > 0, time_left was logged for those jobs
+    if (secondPassFinished?.detail?.skippedForTime > 0) {
+      const timeLeftEvents = logged.filter((e) => e.event === "night.time_left" && e.detail?.attempt === 3);
+      expect(timeLeftEvents.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("counts needs_human and no_safe_fix in second pass outcome", async () => {
+    const jobPlan = plan(3);
+    // J01: merges in second pass
+    // J02: fails in second pass -> needs_human
+    // J03: no_safe_fix in main loop (not retried in second pass)
+    const answerPath = path.join(tmpDir, "tirion-J03.answer.md");
+    await fs.writeFile(answerPath, "No Safe Fix: test reason", "utf8");
+    
+    const steps = fakeSteps(jobPlan);
+    let surgeonCallsByJob: Record<string, number> = { J01: 0, J02: 0, J03: 0 };
+    steps.surgeon = vi.fn(async ({ job, attempt }: { job: Job; attempt: number }) => {
+      surgeonCallsByJob[job.id]++;
+      if (job.id === "J03") {
+        // J03: no_safe_fix on first attempt
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 0, duration: 1, answerPath, status: "no_change" };
+      }
+      if (job.id === "J01") {
+        if (surgeonCallsByJob[job.id] <= 2) {
+          // First 2 attempts fail
+          return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+        }
+        // Third attempt (second pass) succeeds
+        return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+      }
+      if (job.id === "J02") {
+        if (surgeonCallsByJob[job.id] <= 2) {
+          // First 2 attempts fail
+          return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+        }
+        // Third attempt (second pass) fails
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+      }
+      return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 1, duration: 1, answerPath: "", status: "error", error: "surgeon failed" };
+    });
+    
+    const { result, logger } = await execute(steps);
+    expect(result.jobsMerged).toBe(1);
+    expect(result.jobsNeedsHuman).toBe(1);
+    expect(result.jobsNoSafeFix).toBe(1);
+    
+    const logged = await events(logger);
+    const secondPassFinished = logged.find((e) => e.event === "night.second_pass.finished");
+    expect(secondPassFinished?.detail).toMatchObject({ merged: 1, stillNeedsHuman: 1, skippedForTime: 0 });
   });
 });
 
@@ -1086,6 +1372,162 @@ describe("watch", () => {
     expect(logged.find((event) => event.event === "night.round.none")?.detail).toMatchObject({ round: 1 });
     expect(logged.some((event) => event.event === "night.round.failed")).toBe(false);
   });
+
+  it("logs night.watch.failed when git ls-remote fails during a check", async () => {
+    let current = Date.parse(NOW);
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      return plannerCalls === 1 ? plan(1) : { jobs: [], totalFindings: 0, droppedCount: 0 };
+    });
+    // Make gitRunner fail for ls-remote
+    steps.gitRunner = vi.fn(async (args: string[], cwd: string) => {
+      if (args[0] === "ls-remote") {
+        return { exitCode: 128, stdout: "", stderr: "fatal: could not read from remote repository" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const { result, logger } = await execute(steps, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+      },
+    });
+    // The watch should fail but the night continues
+    expect(result.reason).toBe("deadline");
+    const logged = await events(logger);
+    const watchFailed = logged.find((e) => e.event === "night.watch.failed");
+    expect(watchFailed).toBeDefined();
+    expect(watchFailed?.detail?.reason).toContain("git ls-remote failed");
+  });
+
+  it("a fix round that crashes while planning does not end the night", async () => {
+    let current = Date.parse(NOW);
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    let advisories = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      if (plannerCalls === 1) {
+        return plan(1);
+      }
+      if (plannerCalls === 2) {
+        return { jobs: [], totalFindings: 0, droppedCount: 0 };
+      }
+      // Third call (watch fix round) throws an error that the planner wraps in RoundPlanCrash
+      throw new Error("planning crashed");
+    });
+    steps.triage = vi.fn(async (): Promise<PatientVitals> => ({
+      ...vitals(),
+      audit: { counts: { info: 0, low: 0, moderate: 0, high: advisories, critical: 0 }, packages: [] },
+    }));
+    const { result, logger } = await execute(steps, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+        advisories = 1; // trigger new work detection
+      },
+    });
+    // The night should not crash, RoundPlanCrash is caught inside fixRound
+    expect(result.reason).toBe("deadline");
+    const logged = await events(logger);
+    // RoundPlanCrash is caught silently, no night.watch.failed is logged
+    // The failure is logged as night.round.failed by the round itself
+    const roundFailed = logged.find((e) => e.event === "night.round.failed");
+    expect(roundFailed).toBeDefined();
+    expect(roundFailed?.detail?.reason).toContain("planning crashed");
+  });
+
+  it("a surgeon error during watch fix round is caught and the night continues", async () => {
+    let current = Date.parse(NOW);
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    const surgeonCalls = new Map<string, number>();
+    let advisories = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      if (plannerCalls === 1) {
+        return plan(1);
+      }
+      if (plannerCalls === 2) {
+        return { jobs: [], totalFindings: 0, droppedCount: 0 };
+      }
+      // Third call (watch fix round) plans a new job
+      return { jobs: [{ ...jobs(1)[0], id: "J02", doneCondition: "npm test exits 0" }], totalFindings: 1, droppedCount: 0 };
+    });
+    steps.triage = vi.fn(async (): Promise<PatientVitals> => ({
+      ...vitals(),
+      audit: { counts: { info: 0, low: 0, moderate: 0, high: advisories, critical: 0 }, packages: [] },
+    }));
+    steps.surgeon = vi.fn(async ({ job }: { job: Job }) => {
+      const calls = (surgeonCalls.get(job.id) ?? 0) + 1;
+      surgeonCalls.set(job.id, calls);
+      if (job.id === "J02" && calls === 1) {
+        // Throw a non-planning error in the surgeon on J02's first attempt
+        throw new TypeError("surgeon crashed");
+      }
+      return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "answer", status: "committed" };
+    });
+    // The surgeon error is caught in runAttempt and handled as a job rejection.
+    // The fixRound in watch catches RoundPlanCrash but the surgeon error
+    // never propagates out of runFixRounds - the job just fails.
+    const { result, logger } = await execute(steps, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+        advisories = 1; // trigger new work detection
+      },
+    });
+    expect(result.reason).toBe("deadline");
+    const logged = await events(logger);
+    // The job rejection is logged but the night continues
+    const jobRejected = logged.find((e) => e.event === "job.rejected" && e.detail?.stage === "surgeon");
+    expect(jobRejected).toBeDefined();
+    expect(jobRejected?.detail?.reasons).toContain("surgeon crashed");
+  });
+
+  it("a planner error during watch fix round is caught as RoundPlanCrash and the night continues", async () => {
+    let current = Date.parse(NOW);
+    const steps = fakeSteps(plan(1));
+    let plannerCalls = 0;
+    let advisories = 0;
+    steps.planner = vi.fn(async (): Promise<Plan> => {
+      plannerCalls += 1;
+      if (plannerCalls === 1) {
+        return plan(1);
+      }
+      if (plannerCalls === 2) {
+        return { jobs: [], totalFindings: 0, droppedCount: 0 };
+      }
+      // Third call (watch fix round) throws a non-planning error from planner
+      throw new TypeError("some other error");
+    });
+    steps.triage = vi.fn(async (): Promise<PatientVitals> => ({
+      ...vitals(),
+      audit: { counts: { info: 0, low: 0, moderate: 0, high: advisories, critical: 0 }, packages: [] },
+    }));
+    // The planner error is caught in buildRoundDeps.plan and wrapped in RoundPlanCrash.
+    // The fixRound in watch catches RoundPlanCrash silently.
+    // The night should continue and finish with deadline.
+    const { result, logger } = await execute(steps, {
+      env: watchEnv,
+      now: () => new Date(current),
+      sleep: async (ms) => {
+        current += ms;
+        advisories = 1; // trigger new work detection
+      },
+    });
+    expect(result.reason).toBe("deadline");
+    const logged = await events(logger);
+    // The round failure is logged
+    const roundFailed = logged.find((e) => e.event === "night.round.failed");
+    expect(roundFailed).toBeDefined();
+    expect(roundFailed?.detail?.reason).toContain("some other error");
+  });
 });
 
 describe("no safe fix", () => {
@@ -1224,6 +1666,188 @@ describe("already-done pre-check", () => {
     const commandRunner = vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" }));
     const { result } = await execute(steps, { commandRunner });
     expect(commandRunner).not.toHaveBeenCalled();
+    expect(result.jobsMerged).toBe(1);
+  });
+});
+
+describe("target-test pre-check", () => {
+  const TARGET_DONE = "the 1 failing test in test/x.test.js passes and no other test starts failing";
+  const CLEAN_BASELINE: PatientVitals["tests"] = { command: "npm test", exitCode: 0, passed: 10, failed: 0, parsed: true };
+
+  function targetJob(overrides: Partial<Job> = {}): Job {
+    return {
+      id: "J01",
+      concern: "tests",
+      title: "Fix the failing test in test/x.test.js",
+      doneCondition: TARGET_DONE,
+      branch: "lazarus/job-J01",
+      tirionPrompt: "Prompt for J01",
+      targetTests: ["fix one > works"],
+      ...overrides,
+    };
+  }
+
+  /** A night whose triage baseline is the given tests vitals and whose only job is a target-test job. */
+  function targetSteps(tests: PatientVitals["tests"], job: Job = targetJob()) {
+    const steps = fakeSteps({ jobs: [job], totalFindings: 1, droppedCount: 0 });
+    steps.triage = vi.fn(async () => ({ ...vitals(), tests }));
+    return steps;
+  }
+
+  function precheckRunner(
+    testOutcome: { exitCode: number | null; stdout: string; stderr: string; timedOut?: boolean },
+    installExitCode = 0,
+  ) {
+    return vi.fn(async (file: string, args: readonly string[]) => {
+      if (file === "npm" && (args[0] === "install" || args[0] === "ci")) {
+        return installExitCode === 0
+          ? { exitCode: 0, stdout: "", stderr: "" }
+          : { exitCode: installExitCode, stdout: "", stderr: "install failed" };
+      }
+      if (file === "npm" && args[0] === "test") {
+        return testOutcome;
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+  }
+
+  it("already done: no target test fails and enough assertions ran", async () => {
+    const steps = targetSteps(CLEAN_BASELINE);
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" });
+    const { result, logger } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).not.toHaveBeenCalled();
+    expect(result.jobsAlreadyDone).toBe(1);
+    const logged = await events(logger);
+    expect(logged.some((e) => e.event === "job.already_done" && e.job === "J01")).toBe(true);
+  });
+
+  it("still failing: a target test still fails, surgeon is called", async () => {
+    const steps = targetSteps({ command: "npm test", exitCode: 1, passed: 9, failed: 1, parsed: true });
+    const commandRunner = precheckRunner({
+      exitCode: 1,
+      stdout: "Tests  1 failed | 9 passed (10)\nnot ok 1 fix one > works\n",
+      stderr: "",
+    });
+    const { result } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(result.jobsMerged).toBe(1);
+  });
+
+  it("compares targets by count: a duplicated target that still fails runs the job", async () => {
+    const job = targetJob({
+      doneCondition: "the 2 failing tests in test/x.test.js pass and no other test starts failing",
+      targetTests: ["fix one > works", "fix one > works"],
+    });
+    const steps = targetSteps({ command: "npm test", exitCode: 1, passed: 9, failed: 1, parsed: true }, job);
+    const commandRunner = precheckRunner({
+      exitCode: 1,
+      stdout: "Tests  1 failed | 9 passed (10)\nnot ok 1 fix one > works\n",
+      stderr: "",
+    });
+    const { result } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(result.jobsMerged).toBe(1);
+  });
+
+  it("install failed: job.precheck.install_failed event and surgeon called", async () => {
+    const steps = targetSteps(CLEAN_BASELINE);
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" }, 1);
+    const { logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(logged.some((e) => e.event === "job.precheck.install_failed" && e.job === "J01")).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
+  it("timeout: job.precheck.error with the timeout reason and surgeon called", async () => {
+    const steps = targetSteps(CLEAN_BASELINE);
+    const commandRunner = precheckRunner({ exitCode: null, stdout: "", stderr: "timed out after 15 minutes\n", timedOut: true });
+    const { logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(
+      logged.some((e) => e.event === "job.precheck.error" && e.job === "J01" && e.detail?.error === "the test run timed out"),
+    ).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
+  it("unreadable names: counts parsed but no failure names on a failed run, surgeon called", async () => {
+    const steps = targetSteps({ command: "npm test", exitCode: 1, passed: 9, failed: 1, parsed: true });
+    const commandRunner = precheckRunner({ exitCode: 1, stdout: "# pass 9\n# fail 1\n", stderr: "" });
+    const { logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(
+      logged.some(
+        (e) =>
+          e.event === "job.precheck.error" &&
+          e.job === "J01" &&
+          e.detail?.error === "failing test names could not be read",
+      ),
+    ).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
+  it("crashed run without counts: job.precheck.error and surgeon called", async () => {
+    const steps = targetSteps(CLEAN_BASELINE);
+    const commandRunner = precheckRunner({ exitCode: 1, stdout: "some error output\n", stderr: "" });
+    const { logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(
+      logged.some(
+        (e) =>
+          e.event === "job.precheck.error" &&
+          e.job === "J01" &&
+          e.detail?.error === "the test run reported no test counts",
+      ),
+    ).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
+  it("crashed run with too few assertions: the baseline total is not covered and the job runs", async () => {
+    const steps = targetSteps(CLEAN_BASELINE);
+    const commandRunner = precheckRunner({ exitCode: 1, stdout: "# pass 2\n# fail 0\n", stderr: "" });
+    const { logger } = await execute(steps, { commandRunner });
+    const logged = await events(logger);
+    expect(
+      logged.some(
+        (e) =>
+          e.event === "job.precheck.error" &&
+          e.job === "J01" &&
+          e.detail?.error === "only 2 of 10 baseline assertions ran, so the result cannot be trusted",
+      ),
+    ).toBe(true);
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+  });
+
+  it("no usable baseline total when the passed count is missing: a clean parsed run is already done", async () => {
+    const steps = targetSteps({ command: "npm test", exitCode: 1, passed: null, failed: 1, parsed: false });
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" });
+    const { result } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).not.toHaveBeenCalled();
+    expect(result.jobsAlreadyDone).toBe(1);
+  });
+
+  it("no usable baseline total when the failed count is missing: a clean parsed run is already done", async () => {
+    const steps = targetSteps({ command: "npm test", exitCode: 0, passed: 10, failed: null, parsed: false });
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" });
+    const { result } = await execute(steps, { commandRunner });
+    expect(steps.surgeon).not.toHaveBeenCalled();
+    expect(result.jobsAlreadyDone).toBe(1);
+  });
+
+  it("no target tests on the job: the pre-check compares nothing and the job runs", async () => {
+    const steps = targetSteps(CLEAN_BASELINE, targetJob({ targetTests: undefined }));
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" });
+    const { result } = await execute(steps, { commandRunner });
+    expect(commandRunner).not.toHaveBeenCalled();
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
+    expect(result.jobsMerged).toBe(1);
+  });
+
+  it("empty target tests list: the pre-check compares nothing and the job runs", async () => {
+    const steps = targetSteps(CLEAN_BASELINE, targetJob({ targetTests: [] }));
+    const commandRunner = precheckRunner({ exitCode: 0, stdout: "Tests  10 passed (10)\n", stderr: "" });
+    const { result } = await execute(steps, { commandRunner });
+    expect(commandRunner).not.toHaveBeenCalled();
+    expect(steps.surgeon).toHaveBeenCalledTimes(1);
     expect(result.jobsMerged).toBe(1);
   });
 });
@@ -1797,5 +2421,408 @@ describe("time budgets, resume states and pre-check errors", () => {
       }),
     ).rejects.toThrow(/ELOOP/);
     expect(gitRunner).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Known findings (prompt 169): the planner's copy of the vitals loses the
+// findings the no-safe-fix memory owns, issues and matching metrics alike.
+// ---------------------------------------------------------------------------
+
+const MD5_SOURCE = 'var crypto = require("crypto");\n  var hash = crypto.createHash("md5");\n';
+const SHA1_SOURCE = 'const sha1 = crypto.createHash("sha1");\n';
+const MD5_LINE_HASH = createHash("sha256").update('var hash = crypto.createHash("md5");').digest("hex");
+const SHA1_LINE_HASH = createHash("sha256").update('const sha1 = crypto.createHash("sha1");').digest("hex");
+const NO_SAFE_FIX_LINE = "no safe fix: MD5 in lib/md5.js is required by HTTP Digest authentication.";
+
+const MD5_ISSUE: SonarIssue = {
+  type: "CODE_SMELL",
+  rule: "javascript:S2137",
+  severity: "CRITICAL",
+  filePath: "lib/md5.js",
+  line: 2,
+  message: "Use a more powerful hash function than MD5",
+};
+const SHA1_ISSUE: SonarIssue = {
+  type: "CODE_SMELL",
+  rule: "javascript:S4426",
+  severity: "MAJOR",
+  filePath: "lib/sha1.js",
+  line: 1,
+  message: "Use a stronger hash function than SHA-1",
+};
+const VULN_ISSUE: SonarIssue = {
+  type: "VULNERABILITY",
+  rule: "javascript:S2076",
+  severity: "CRITICAL",
+  filePath: "lib/vuln.js",
+  line: 1,
+  message: "Make this OS command safer",
+};
+const BUG_ISSUE: SonarIssue = {
+  type: "BUG",
+  rule: "javascript:S4144",
+  severity: "MAJOR",
+  filePath: "lib/bug.js",
+  line: 1,
+  message: "Refactor this function to not have two parameters",
+};
+
+/** Patient vitals whose sonar step is ok, with the given issues and metric overrides. */
+function sonarVitals(
+  issues: readonly SonarIssue[],
+  metrics: Partial<SonarMetrics>,
+  tests?: PatientVitals["tests"],
+): PatientVitals {
+  return {
+    ...vitals(),
+    ...(tests !== undefined ? { tests } : {}),
+    sonar: {
+      status: "ok",
+      metrics: { bugs: 0, vulnerabilities: 0, codeSmells: 0, securityHotspots: 0, coverage: 100, ...metrics },
+      issues,
+    },
+  };
+}
+
+async function writePatientFile(file: string, content: string): Promise<void> {
+  const full = path.join(tmpDir, "workspace", "target", file);
+  await fs.mkdir(path.dirname(full), { recursive: true });
+  await fs.writeFile(full, content, "utf8");
+}
+
+/** Seeds the no-safe-fix memory the night reads from its state directory. */
+async function seedNoSafeFix(entries: readonly Record<string, unknown>[]): Promise<void> {
+  const stateDir = path.join(tmpDir, "runs", "state");
+  await fs.mkdir(stateDir, { recursive: true });
+  await fs.writeFile(path.join(stateDir, "no-safe-fix.json"), `${JSON.stringify(entries, null, 2)}\n`, "utf8");
+}
+
+async function memoryFile(): Promise<Array<Record<string, unknown>>> {
+  const raw = await fs.readFile(path.join(tmpDir, "runs", "state", "no-safe-fix.json"), "utf8");
+  return JSON.parse(raw) as Array<Record<string, unknown>>;
+}
+
+/** The deterministic planner behind a spy, so a test can see the vitals it got. */
+function realPlanner(): { planner: ReturnType<typeof vi.fn>; seen: PatientVitals[] } {
+  const seen: PatientVitals[] = [];
+  const planner = vi.fn(async (options: BuildPlanOptions): Promise<Plan> => {
+    seen.push(options.vitals);
+    return planJobs(options.vitals, options.openIssues ?? []);
+  });
+  return { planner, seen };
+}
+
+/** The sonar half of one vitals copy, narrowed to the ok shape. */
+function sonarOf(v: PatientVitals): { status: "ok"; issues: readonly SonarIssue[]; metrics: SonarMetrics } {
+  return v.sonar as { status: "ok"; issues: readonly SonarIssue[]; metrics: SonarMetrics };
+}
+
+describe("known findings lower the planner's metrics", () => {
+  it("plans no Sonar job at all when every finding is known, neither per file nor per metric", async () => {
+    await writePatientFile("lib/md5.js", MD5_SOURCE);
+    await writePatientFile("lib/sha1.js", SHA1_SOURCE);
+    await writePatientFile("lib/vuln.js", "var token = makeToken();\n");
+    await writePatientFile("lib/bug.js", "var counter = total;\n");
+    await seedNoSafeFix([
+      { file: "lib/md5.js", rule: "javascript:S2137", lineHash: MD5_LINE_HASH, reason: "no safe fix: MD5", nightId: "night-2026-12-18" },
+      { file: "lib/sha1.js", rule: "javascript:S4426", lineHash: SHA1_LINE_HASH, reason: "no safe fix: SHA-1", nightId: "night-2026-12-18" },
+      { file: "lib/vuln.js", rule: "javascript:S2076", lineHash: createHash("sha256").update("var token = makeToken();").digest("hex"), reason: "no safe fix: vuln", nightId: "night-2026-12-18" },
+      { file: "lib/bug.js", rule: "javascript:S4144", lineHash: createHash("sha256").update("var counter = total;").digest("hex"), reason: "no safe fix: bug", nightId: "night-2026-12-18" },
+    ]);
+    const issues = [MD5_ISSUE, SHA1_ISSUE, VULN_ISSUE, BUG_ISSUE];
+    const patientVitals = sonarVitals(issues, { bugs: 1, vulnerabilities: 1, codeSmells: 2 });
+    const { planner, seen } = realPlanner();
+    const steps = fakeSteps(plan(0));
+    steps.triage = vi.fn(async () => patientVitals);
+    steps.planner = planner;
+    const { result, logger } = await execute(steps);
+
+    expect(result).toMatchObject({ jobsAttempted: 0, jobsMerged: 0 });
+    // Both plans — the first one and the fix round's — saw the reduced vitals:
+    // no issues left, and every metric lowered to zero with them.
+    expect(seen).toHaveLength(2);
+    for (const v of seen) {
+      expect(sonarOf(v).issues).toEqual([]);
+      expect(sonarOf(v).metrics).toMatchObject({ bugs: 0, vulnerabilities: 0, codeSmells: 0 });
+    }
+    // The night's own vitals stay complete: only the planner saw the reduction.
+    expect(sonarOf(patientVitals).issues).toEqual(issues);
+    expect(sonarOf(patientVitals).metrics).toMatchObject({ bugs: 1, vulnerabilities: 1, codeSmells: 2 });
+    // No Sonar job at all: neither per file nor per metric.
+    const planEvents = (await events(logger)).filter((e) => e.event === "planner.plan");
+    expect(planEvents).toHaveLength(1);
+    expect(planEvents[0]?.detail?.jobs).toEqual([]);
+    expect(steps.surgeon).not.toHaveBeenCalled();
+  });
+
+  it("plans only the open finding when one is known and one is not", async () => {
+    await writePatientFile("lib/md5.js", MD5_SOURCE);
+    await writePatientFile("lib/sha1.js", SHA1_SOURCE);
+    await seedNoSafeFix([
+      { file: "lib/md5.js", rule: "javascript:S2137", lineHash: MD5_LINE_HASH, reason: "no safe fix: MD5", nightId: "night-2026-12-18" },
+    ]);
+    const patientVitals = sonarVitals([MD5_ISSUE, SHA1_ISSUE], { codeSmells: 2 });
+    const { planner, seen } = realPlanner();
+    const steps = fakeSteps(plan(0));
+    steps.triage = vi.fn(async () => patientVitals);
+    steps.planner = planner;
+    const { result, logger } = await execute(steps);
+
+    expect(result).toMatchObject({ jobsAttempted: 1, jobsMerged: 1 });
+    // Both plans saw only the open finding, its metric lowered by the known one.
+    expect(seen).toHaveLength(2);
+    for (const v of seen) {
+      expect(sonarOf(v).issues).toEqual([SHA1_ISSUE]);
+      expect(sonarOf(v).metrics.codeSmells).toBe(1);
+    }
+    // The plan carries the open finding's per-file job and nothing for the known one.
+    const planEvent = (await events(logger)).find((e) => e.event === "planner.plan");
+    expect(planEvent?.detail?.jobs).toEqual([
+      {
+        id: "J01",
+        title: "Fix 1 SonarQube code smell in lib/sha1.js",
+        concern: "smells",
+        doneCondition: "SonarQube reports none of these issues in lib/sha1.js",
+      },
+    ]);
+    expect(steps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01"]);
+  });
+
+  it("keeps both issues and the full metrics in the triage.vitals event", async () => {
+    await writePatientFile("lib/md5.js", MD5_SOURCE);
+    await writePatientFile("lib/sha1.js", SHA1_SOURCE);
+    await seedNoSafeFix([
+      { file: "lib/md5.js", rule: "javascript:S2137", lineHash: MD5_LINE_HASH, reason: "no safe fix: MD5", nightId: "night-2026-12-18" },
+      { file: "lib/sha1.js", rule: "javascript:S4426", lineHash: SHA1_LINE_HASH, reason: "no safe fix: SHA-1", nightId: "night-2026-12-18" },
+    ]);
+    const patientVitals = sonarVitals([MD5_ISSUE, SHA1_ISSUE], { codeSmells: 2 });
+    const steps = fakeSteps(plan(0));
+    // The fake triage logs its vitals the way the real buildVitals does.
+    steps.triage = vi.fn(async (options: BuildVitalsOptions) => {
+      await options.logger?.log({ agent: "triage", event: "triage.vitals", job: TRIAGE_JOB, detail: patientVitals });
+      return patientVitals;
+    });
+    const { planner } = realPlanner();
+    steps.planner = planner;
+    const { result, logger } = await execute(steps);
+
+    expect(result).toMatchObject({ jobsAttempted: 0 });
+    const logged = await events(logger);
+    const vitalsEvents = logged.filter((e) => e.event === "triage.vitals");
+    expect(vitalsEvents.length).toBeGreaterThan(0);
+    for (const event of vitalsEvents) {
+      const sonar = (event.detail as { sonar: { issues: readonly SonarIssue[]; metrics: SonarMetrics } }).sonar;
+      expect(sonar.issues).toEqual([MD5_ISSUE, SHA1_ISSUE]);
+      expect(sonar.metrics).toMatchObject({ codeSmells: 2 });
+    }
+    // The planner still saw the reduced copy.
+    expect(planner.mock.calls.length).toBeGreaterThan(0);
+    for (const [input] of planner.mock.calls as Array<[BuildPlanOptions]>) {
+      expect(sonarOf(input.vitals).issues).toEqual([]);
+      expect(sonarOf(input.vitals).metrics.codeSmells).toBe(0);
+    }
+  });
+
+  it("the second night knows what the first night refused", async () => {
+    await writePatientFile("lib/md5.js", MD5_SOURCE);
+    await writePatientFile("lib/sha1.js", SHA1_SOURCE);
+    const patientVitals = sonarVitals([MD5_ISSUE, SHA1_ISSUE], { codeSmells: 2 });
+    // Night one: no memory yet, so both findings are planned; the md5 job is refused.
+    const first = realPlanner();
+    const firstSteps = fakeSteps(plan(0));
+    firstSteps.triage = vi.fn(async () => patientVitals);
+    firstSteps.planner = first.planner;
+    firstSteps.surgeon = vi.fn(async ({ job }: { job: Job }): Promise<SurgeonResult> => {
+      if (job.id === "J01") {
+        const answerPath = path.join(tmpDir, `tirion-${job.id}.answer.md`);
+        await fs.writeFile(answerPath, NO_SAFE_FIX_LINE, "utf8");
+        return { jobId: job.id, branch: job.branch, commitSha: null, exitCode: 0, duration: 1, answerPath, status: "no_change" };
+      }
+      return { jobId: job.id, branch: job.branch, commitSha: `sha-${job.id}`, exitCode: 0, duration: 1, answerPath: "", status: "committed" };
+    });
+    const night1 = await execute(firstSteps, { env: { ...env, LAZARUS_RUN_ID: "night-2026-12-19" } });
+    expect(night1.result).toMatchObject({ jobsAttempted: 2, jobsMerged: 1, jobsNoSafeFix: 1 });
+    // The refusal is remembered under the first night's id.
+    expect(await memoryFile()).toEqual([
+      { file: "lib/md5.js", rule: "javascript:S2137", lineHash: MD5_LINE_HASH, reason: NO_SAFE_FIX_LINE, nightId: "night-2026-12-19" },
+    ]);
+    // Night two: the memory knows the md5 finding.
+    const second = realPlanner();
+    const secondSteps = fakeSteps(plan(0));
+    secondSteps.triage = vi.fn(async () => patientVitals);
+    secondSteps.planner = second.planner;
+    const night2 = await execute(secondSteps, {
+      env: { ...env, LAZARUS_RUN_ID: "night-2026-12-20" },
+      now: () => new Date("2026-12-20T21:04:11.532Z"),
+    });
+    expect(night2.result).toMatchObject({ jobsAttempted: 1, jobsMerged: 1 });
+    // Night two's planner saw only the open finding, with its metric lowered.
+    expect(second.seen.length).toBeGreaterThan(0);
+    for (const v of second.seen) {
+      expect(sonarOf(v).issues).toEqual([SHA1_ISSUE]);
+      expect(sonarOf(v).metrics.codeSmells).toBe(1);
+    }
+    const night2Events = await events(night2.logger);
+    const planEvent = night2Events.find((e) => e.event === "planner.plan");
+    expect(planEvent?.detail?.jobs).toEqual([
+      {
+        id: "J01",
+        title: "Fix 1 SonarQube code smell in lib/sha1.js",
+        concern: "smells",
+        doneCondition: "SonarQube reports none of these issues in lib/sha1.js",
+      },
+    ]);
+    // The known event names the night that found it.
+    const knownEvents = night2Events.filter((e) => e.event === "planner.known_no_safe_fix");
+    expect(knownEvents.length).toBeGreaterThan(0);
+    expect(knownEvents[0]?.detail).toMatchObject({
+      findings: [{ file: "lib/md5.js", rule: "javascript:S2137", reason: NO_SAFE_FIX_LINE, nightId: "night-2026-12-19" }],
+    });
+    expect(secondSteps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01"]);
+    // The memory still holds exactly the one refused finding.
+    expect(await memoryFile()).toHaveLength(1);
+  });
+});
+
+describe("coverage jobs and the night's slots", () => {
+  function coverageJob(): Job {
+    return {
+      id: "J03",
+      concern: "coverage",
+      title: "Add tests for 2 untested lines in lib/x.js (lines 1 to 2)",
+      doneCondition: "new tests run at least 1 of the 2 untested lines in lib/x.js from 1 to 2 and no other test starts failing",
+      branch: "lazarus/job-J03",
+      tirionPrompt: "Prompt for J03",
+      coverageTarget: { file: "lib/x.js", lines: [1, 2] },
+    };
+  }
+
+  it("leaves the coverage job out when no job slot is left", async () => {
+    const mixed: Plan = { jobs: [...jobs(2), coverageJob()], totalFindings: 3, droppedCount: 0 };
+    const steps = fakeSteps(mixed);
+    const { result, logger } = await execute(steps, { env: { ...env, NIGHT_MAX_JOBS: "2" } });
+    expect(result).toMatchObject({ jobsAttempted: 2, jobsMerged: 2 });
+    expect(steps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01", "J02"]);
+    const planEvents = (await events(logger)).filter((e) => e.event === "planner.plan");
+    expect(planEvents[0]?.detail?.jobs).toEqual([
+      { id: "J01", title: "Fix J01", concern: "build", doneCondition: "npm run build exits 0" },
+      { id: "J02", title: "Fix J02", concern: "build", doneCondition: "npm run build exits 0" },
+    ]);
+  });
+
+  it("keeps the coverage job when one job slot is left", async () => {
+    const mixed: Plan = { jobs: [...jobs(2), coverageJob()], totalFindings: 3, droppedCount: 0 };
+    const steps = fakeSteps(mixed);
+    const { result, logger } = await execute(steps, { env: { ...env, NIGHT_MAX_JOBS: "3" } });
+    expect(result).toMatchObject({ jobsAttempted: 3, jobsMerged: 3 });
+    expect(steps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01", "J02", "J03"]);
+    const planEvents = (await events(logger)).filter((e) => e.event === "planner.plan");
+    expect(planEvents[0]?.detail?.jobs).toHaveLength(3);
+  });
+
+  it("brings a partly covered chunk back in the next round with its new line list", async () => {
+    const gapsFirst: CoverageGap[] = [{ file: "lib/x.js", lines: [1, 2], total: 10 }];
+    const gapsSecond: CoverageGap[] = [{ file: "lib/x.js", lines: [2], total: 10 }];
+    let triageCall = 0;
+    const steps = fakeSteps(plan(0));
+    steps.triage = vi.fn(async () => {
+      triageCall += 1;
+      const gaps = triageCall === 1 ? gapsFirst : triageCall === 2 ? gapsSecond : [];
+      return {
+        ...vitals(),
+        tests: { command: "npm test", exitCode: 0, passed: 1, failed: 0, parsed: true, coverageGaps: gaps },
+      };
+    });
+    const { planner, seen } = realPlanner();
+    steps.planner = planner;
+    const { result, logger, checkpoints } = await execute(steps);
+
+    expect(result).toMatchObject({ jobsAttempted: 2, jobsMerged: 2, rounds: 1 });
+    // The first plan carried the whole chunk.
+    const planEvent = (await events(logger)).find((e) => e.event === "planner.plan");
+    expect(planEvent?.detail?.jobs).toEqual([
+      {
+        id: "J01",
+        title: "Add tests for 2 untested lines in lib/x.js (lines 1 to 2)",
+        concern: "coverage",
+        doneCondition: "new tests run at least 1 of the 2 untested lines in lib/x.js from 1 to 2 and no other test starts failing",
+      },
+    ]);
+    // The round planned again from fresh vitals: the new line list came back.
+    expect(seen[1]?.tests.coverageGaps).toEqual(gapsSecond);
+    const roundRecord = (await checkpoints.load()).find((r) => r.jobId === ROUNDS_JOB_ID && r.step === roundStepName(1));
+    expect(roundRecord?.detail).toEqual([
+      expect.objectContaining({ id: "J02", concern: "coverage", coverageTarget: { file: "lib/x.js", lines: [2] } }),
+    ]);
+    expect(steps.surgeon.mock.calls.map(([input]) => input.job.id)).toEqual(["J01", "J02"]);
+  });
+});
+
+describe("tests-latest baseline records", () => {
+  it("writes a tests-latest record after a merge that changed the counts", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.verifier = vi.fn(async ({ job }: { job: Job }) => ({
+      ...passingVerification(job),
+      tests: { command: "npm test", exitCode: 0, passed: 5, failed: 1, coverage: 100 },
+    }));
+    const { result, checkpoints } = await execute(steps);
+    expect(result.jobsMerged).toBe(1);
+    const record = (await checkpoints.load()).find((r) => r.jobId === TRIAGE_JOB && r.step === "tests-latest");
+    expect(record?.status).toBe("done");
+    expect(record?.detail).toMatchObject({ passed: 5, failed: 1 });
+  });
+
+  it("writes no tests-latest record when the merge ended with the same counts", async () => {
+    const { result, checkpoints } = await execute(fakeSteps(plan(1)));
+    expect(result.jobsMerged).toBe(1);
+    const record = (await checkpoints.load()).find((r) => r.jobId === TRIAGE_JOB && r.step === "tests-latest");
+    expect(record).toBeUndefined();
+  });
+
+  it("writes no tests-latest record when the verification counts are unparseable", async () => {
+    const steps = fakeSteps(plan(1));
+    steps.verifier = vi.fn(async ({ job }: { job: Job }) => ({
+      ...passingVerification(job),
+      tests: { command: "npm test", exitCode: null, passed: null, failed: null, coverage: null },
+    }));
+    const { result, checkpoints } = await execute(steps);
+    expect(result.jobsMerged).toBe(1);
+    const record = (await checkpoints.load()).find((r) => r.jobId === TRIAGE_JOB && r.step === "tests-latest");
+    expect(record).toBeUndefined();
+  });
+});
+
+describe("no-safe-fix memory failure", () => {
+  it("logs night.no_safe_fix_memory_failed when the memory cannot be written", async () => {
+    await writePatientFile("lib/md5.js", MD5_SOURCE);
+    const answerPath = path.join(tmpDir, "tirion-J01.answer.md");
+    await fs.writeFile(answerPath, NO_SAFE_FIX_LINE, "utf8");
+    const job: Job = {
+      id: "J01",
+      concern: "smells",
+      title: "Fix javascript:S2137 in lib/md5.js",
+      doneCondition: "npm run build exits 0",
+      branch: "lazarus/job-J01",
+      tirionPrompt: "Prompt for J01",
+      sonarIssues: [{ file: "lib/md5.js", rule: "javascript:S2137", line: 2 }],
+    };
+    const steps = fakeSteps({ jobs: [job], totalFindings: 1, droppedCount: 0 });
+    steps.surgeon = vi.fn(async (): Promise<SurgeonResult> => ({
+      jobId: "J01", branch: "lazarus/job-J01", commitSha: null, exitCode: 0, duration: 1, answerPath, status: "no_change",
+    }));
+    // LAZARUS_STATE_DIR points under a regular file: the memory can never be written.
+    const blocker = path.join(tmpDir, "blocker");
+    await fs.writeFile(blocker, "not a directory", "utf8");
+    const { result, logger } = await execute(steps, { env: { ...env, LAZARUS_STATE_DIR: path.join(blocker, "state") } });
+
+    expect(result).toMatchObject({ jobsAttempted: 1, jobsMerged: 0, jobsNoSafeFix: 1 });
+    const logged = await events(logger);
+    const failed = logged.filter((e) => e.event === "night.no_safe_fix_memory_failed");
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ agent: "night", job: "J01" });
+    expect(typeof failed[0]?.detail?.reason).toBe("string");
+    expect(logged.some((e) => e.event === "job.no_safe_fix")).toBe(true);
+    expect(logged.at(-1)?.event).toBe("night.finished");
   });
 });

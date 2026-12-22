@@ -17,7 +17,7 @@ Lazarus is a night crew of AI agents that revives an abandoned open-source repo 
 
 1. Write `tirion/prompts/NN-short-name.md` with the next free number. Say what to change, which files, and what tests prove it. Keep one concern per prompt.
 2. Push it to `main` (this starts `tirion.yml`), or run `gh workflow run tirion.yml -f prompt=NN-short-name.md`. On another branch add `--ref <branch>`: the workflow pulls and pushes the branch it ran on.
-3. The workflow prepends `tirion/RULES.md`, picks the first NVIDIA model that answers (Nemotron, GLM, Qwen, Kimi, MiniMax, in that order), runs `tirion --prompt` headless with a 1800 s limit per model, and commits the result as `tirion: <prompt name>`. A failed model leaves nothing behind for the next one.
+3. The workflow prepends `tirion/RULES.md`, picks the first NVIDIA model that answers (Nemotron, GLM, Qwen, Kimi, MiniMax, in that order), runs `tirion --prompt` headless with a 3000 s limit per model, builds and tests the result itself, hands failures back to Tirion once, and commits it as `tirion: <prompt name>`. A failed model leaves nothing behind for the next one. Run at most two prompts at a time: the free endpoints throttle.
 4. Logs land in `tirion/logs/`: status JSON, final answer, gzipped JSONL event stream, stderr tail.
 5. Check the result yourself before calling it done: `npx tsc --noEmit`, `npm test`, `npm run test:coverage`, a read of the diff, and the `ci` run on that commit.
 6. Add a row to [docs/TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md) with the model, commit, test count and coverage.
@@ -44,7 +44,7 @@ Lazarus is a night crew of AI agents that revives an abandoned open-source repo 
 | `npm run night` | `node dist/cli.js`, one night |
 | `npm run report` | `node dist/cli-report.js`, morning report from a run log |
 
-Coverage thresholds in `vitest.config.ts`: 80% lines overall, 85% for `src/nurse/**`, 90% lines and branches for `src/agents/planner-agent.ts`. Main currently sits around 96% lines.
+Coverage thresholds in `vitest.config.ts`: 80% lines overall, 85% for `src/nurse/**`, 90% lines and branches for `src/agents/planner-agent.ts`. Main sits at about 97.4% lines with 1,765 tests.
 
 ## Layout
 
@@ -55,7 +55,7 @@ Coverage thresholds in `vitest.config.ts`: 80% lines overall, 85% for `src/nurse
 | `src/nurse/` | Morning report: chart, vitals, timeline, markdown, html, proof links, Omega summary agent |
 | `src/handover/` | Plain summary and the Discord post |
 | `src/policy/codegen-policy.ts` | Checks on what Tirion wrote |
-| `src/memory/lessons.ts` | Lessons from past nights in omega-memory |
+| `src/memory/` | Lessons from past nights in omega-memory, and findings with no safe fix (`runs/memory/`; store keys are never committed) |
 | `src/state/checkpoint-store.ts` | Crash-safe state, write then rename |
 | `src/log/jsonl-logger.ts` | One JSON line per event |
 | `src/tracing.ts`, `src/config.ts`, `src/cli.ts`, `src/cli-report.ts` | Tracing, env config, entry points |

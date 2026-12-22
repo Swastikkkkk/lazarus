@@ -1,0 +1,8 @@
+{
+  "prompt": "tirion/prompts/164-partial-jira.md",
+  "model": "nvidia/qwen/qwen4-35b-a3b",
+  "started": "2026-12-22T11:39:33Z",
+  "finished": "2026-12-22T12:51:52Z",
+  "exit": 0,
+  "run_id": "51047432222"
+}

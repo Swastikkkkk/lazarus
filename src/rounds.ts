@@ -293,8 +293,29 @@ function watchFailureReason(error: unknown): string {
 }
 
 /**
+ * Takes the first check as the baseline. A failed first check is logged as
+ * watch 0, waited out and retried while the night still has room, so one short
+ * error at that moment cannot end a night that has hours left. Returns
+ * undefined when the checks keep failing until there is no room left.
+ */
+async function takeFirstBaseline(deps: WatchDeps): Promise<WatchCheck | undefined> {
+  for (;;) {
+    try {
+      return await deps.check();
+    } catch (error) {
+      await deps.log("night.watch.failed", { watch: 0, reason: watchFailureReason(error) });
+      if (!deps.hasRoomForWatch()) {
+        return undefined;
+      }
+      await deps.sleep(deps.waitMinutes * 60 * 1000);
+    }
+  }
+}
+
+/**
  * Keeps watch after a fix round planned no new jobs: takes a first check as the
- * baseline, then loops while the night has room, logging each check and sleeping
+ * baseline, retrying a failed first check after the wait while the night has
+ * room, then loops while the night has room, logging each check and sleeping
  * the wait before the next one. A check that can mean new work (a count up or
  * the head moved) logs night.watch.change and runs a fix round, then takes a
  * fresh check as the new baseline. A check that throws logs night.watch.failed
@@ -302,7 +323,11 @@ function watchFailureReason(error: unknown): string {
  * check that was not taken. Returns the watch and change counts.
  */
 export async function runWatch(deps: WatchDeps): Promise<WatchResult> {
-  let baseline = await deps.check();
+  const firstBaseline = await takeFirstBaseline(deps);
+  if (firstBaseline === undefined) {
+    return { watches: 0, changes: 0 };
+  }
+  let baseline: WatchCheck = firstBaseline;
   let watches = 0;
   let changes = 0;
   while (deps.hasRoomForWatch()) {

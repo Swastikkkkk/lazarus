@@ -1,7 +1,7 @@
 import type { OmegaAgent, RunOutput } from "@future-agi/omega-sdk";
 import type { CheckpointStore } from "../state/checkpoint-store.js";
 import type { JsonlLogger } from "../log/jsonl-logger.js";
-import type { PatientVitals, VitalsTestResult, AuditDetail, AuditChainEntry, SonarIssue } from "./triage.js";
+import type { PatientVitals, VitalsTestResult, AuditDetail, AuditChainEntry, SonarIssue, FailedTestGroup, CoverageGap } from "./triage.js";
 
 /**
  * The Planner turns a vitals record from Triage into an ordered list of fix
@@ -22,10 +22,14 @@ import type { PatientVitals, VitalsTestResult, AuditDetail, AuditChainEntry, Son
  */
 
 /** The concern a job treats. One job carries exactly one. */
-export type Concern = "build" | "tests" | "security" | "deps" | "smells" | "bugs";
+export type Concern = "build" | "tests" | "security" | "deps" | "smells" | "bugs" | "coverage";
 
-/** The fixed treatment order, safest concern first. */
-export const CONCERN_ORDER: readonly Concern[] = ["build", "tests", "security", "deps", "smells", "bugs"];
+/**
+ * The fixed treatment order, safest concern first. The `coverage` concern is
+ * last: the crew plans tests for lines no test runs only once everything
+ * else is on its way, so coverage jobs never precede a repair job.
+ */
+export const CONCERN_ORDER: readonly Concern[] = ["build", "tests", "security", "deps", "smells", "bugs", "coverage"];
 
 /** The plan never carries more jobs than this; the rest are counted, not lost silently. */
 export const PLAN_JOB_CAP = 60;
@@ -49,6 +53,12 @@ export interface Job {
   tirionPrompt: string;
   /** For per-file SonarQube jobs: the specific issues this job should clear. */
   sonarIssues?: { file: string; rule: string; line: number | null }[];
+  /** For per-file test jobs: the failing test names this job should fix. */
+  targetTests?: string[];
+  /** For per-file test jobs: the test file this job should fix. */
+  testFile?: string;
+  /** For coverage jobs: the untested lines this job should cover. */
+  coverageTarget?: { file: string; lines: number[] };
 }
 
 /** One open issue on the patient's tracker, when the caller has any. */
@@ -116,9 +126,21 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
   }
 
   // tests — a red suite is diagnosed before anything else is touched further
-  // down the plan.
+  // down the plan. When triage grouped the failures by test file, one job per
+  // file instead of one job for everything: a single job for every failing
+  // test has a done condition that can never hold.
+  // A suite triage measured at FAST_SUITE_MAX_SECONDS or less is cheap enough
+  // to run whole: the guidance below then tells the Surgeon to do so instead
+  // of hiding behind single files. An absent duration stays "unknown".
+  const suiteFast =
+    vitals.tests.durationSeconds !== undefined && vitals.tests.durationSeconds <= FAST_SUITE_MAX_SECONDS;
   if (vitals.tests.failed !== 0 || vitals.tests.exitCode !== 0) {
-    seeds.push(testsSeed(vitals.tests));
+    const failedGroups = vitals.tests.failedGroups ?? [];
+    if (failedGroups.some((group) => group.file !== "")) {
+      seeds.push(...testsGroupSeeds(failedGroups, suiteFast));
+    } else {
+      seeds.push(testsSeed(vitals.tests));
+    }
   }
 
   // security — group transitive packages by their first direct parent, then plan per parent.
@@ -617,6 +639,10 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
     });
   }
 
+  // coverage — tests for the lines no test runs, last of all concerns: the
+  // crew reaches them only when every other job is already planned.
+  seeds.push(...coverageSeeds(vitals.tests.coverageGaps ?? [], suiteFast));
+
   const keep = planConcernFilter();
   const selected = keep === undefined ? seeds : seeds.filter((seed) => keep.has(seed.concern));
   const jobs = selected.slice(0, PLAN_JOB_CAP).map((seed, index) => toJob(seed, index));
@@ -641,14 +667,92 @@ interface JobSeed {
   promptNote?: string;
   /** For per-file SonarQube jobs: the specific issues this job should clear. */
   sonarIssues?: { file: string; rule: string; line: number | null }[];
+  /** For per-file test jobs: the failing test names this job should fix. */
+  targetTests?: string[];
+  /** For per-file test jobs: the test file this job should fix. */
+  testFile?: string;
+  /** For coverage jobs: the untested lines this job should cover. */
+  coverageTarget?: { file: string; lines: number[] };
+  /** True when triage measured the test suite fast enough that the Surgeon may run it whole. */
+  fastSuite?: boolean;
+}
+
+/** How many uncovered lines one coverage job carries. */
+const COVERAGE_CHUNK_SIZE = 12;
+
+/**
+ * One job per chunk of at most COVERAGE_CHUNK_SIZE uncovered lines of a file,
+ * chunks in line order, files with the fewest uncovered lines first (ties by
+ * file name). The re-sort keeps the job order independent of the report's.
+ */
+function coverageSeeds(gaps: readonly CoverageGap[], suiteFast: boolean): JobSeed[] {
+  const seeds: JobSeed[] = [];
+  const ordered = [...gaps].sort(
+    (a, b) => a.lines.length - b.lines.length || compareStrings(a.file, b.file),
+  );
+  for (const gap of ordered) {
+    for (let start = 0; start < gap.lines.length; start += COVERAGE_CHUNK_SIZE) {
+      const chunk = gap.lines.slice(start, start + COVERAGE_CHUNK_SIZE);
+      seeds.push({
+        concern: "coverage",
+        title: coverageTitle(gap.file, chunk),
+        doneCondition: coverageDoneCondition(gap.file, chunk),
+        promptNote: coveragePromptNote(gap.file, chunk),
+        coverageTarget: { file: gap.file, lines: chunk },
+        ...(suiteFast ? { fastSuite: true } : {}),
+      });
+    }
+  }
+  return seeds;
+}
+
+/**
+ * "Add tests for 12 untested lines in request.js (lines 74 to 308)"; a one-line
+ * chunk reads "Add a test for 1 untested line in lib/auth.js (line 23)".
+ */
+function coverageTitle(file: string, lines: readonly number[]): string {
+  const count = lines.length;
+  if (count === 1) {
+    return `Add a test for 1 untested line in ${file} (line ${lines[0]})`;
+  }
+  return `Add tests for ${count} untested lines in ${file} (lines ${lines[0]} to ${lines[count - 1]})`;
+}
+
+/**
+ * "new tests run at least 1 of the 12 untested lines in request.js from 74 to
+ * 308 and no other test starts failing"; one line: "...1 of the 1 untested
+ * line in lib/auth.js from 23 to 23...".
+ */
+function coverageDoneCondition(file: string, lines: readonly number[]): string {
+  const count = lines.length;
+  const unit = count === 1 ? "line" : "lines";
+  return `new tests run at least 1 of the ${count} untested ${unit} in ${file} from ${lines[0]} to ${lines[count - 1]} and no other test starts failing`;
+}
+
+/** The rules every coverage job carries, learned from tests that call code without checking it. */
+const COVERAGE_RULES: readonly string[] = [
+  "Read those lines and the code around them, then add tests that make the library take these paths and assert what it returns, sends or emits. A test that only calls code without checking a result is not accepted.",
+  "Put them in the existing test file for this area, or in a new tests/test-<topic>.js, in the style of the tests there. They run with tape on local servers only: no network.",
+  "Do not change library code or existing tests. If a line cannot be reached, leave it and say so.",
+  "If a new test shows a real bug in the library, do not change the library; describe the bug in your final answer.",
+];
+
+/** The prompt note of one coverage job: the line numbers, then the rules every coverage job carries. */
+function coveragePromptNote(file: string, lines: readonly number[]): string {
+  return [`Untested lines in ${file}: ${lines.join(", ")}`, ...COVERAGE_RULES, TIMEOUT_RULE].join("\n");
 }
 
 function testsSeed(tests: VitalsTestResult): JobSeed {
   if (tests.failed !== null && tests.failed > 0) {
+    // The done condition has to be possible: the suite still reports the
+    // passing tests plus the ones this job fixes, not only the passing ones
+    // (the night of Dec 22 planned "1476 passing and 0 failing" for 34
+    // failures and threw the fix away).
+    const total = (tests.passed ?? 0) + tests.failed;
     return {
       concern: "tests",
       title: `Fix the ${tests.failed} failing tests`,
-      doneCondition: `npm test exits 0 and reports ${tests.passed ?? 0} passing and 0 failing`,
+      doneCondition: `npm test exits 0 and reports ${total} passing and 0 failing`,
     };
   }
   // No count to name (unparseable output, or the runner itself failed): the
@@ -657,8 +761,119 @@ function testsSeed(tests: VitalsTestResult): JobSeed {
 }
 
 /**
+ * The tests concern split into one job per test file: the groups with a known
+ * file, smallest group first and then by file name, and the group with no
+ * known file ("") as one last job.
+ */
+function testsGroupSeeds(groups: readonly FailedTestGroup[], suiteFast: boolean): JobSeed[] {
+  const seeds: JobSeed[] = [];
+  const named = groups
+    .filter((group) => group.file !== "")
+    .sort((a, b) => a.names.length - b.names.length || compareStrings(a.file, b.file));
+  for (const group of named) {
+    seeds.push({
+      concern: "tests",
+      title: failingTestsTitle(group.names.length, `in ${group.file}`),
+      doneCondition: failingTestsDone(group.names.length, group.file),
+      promptNote: testsSplitNote(group, true),
+      targetTests: group.names,
+      testFile: group.file,
+      ...(suiteFast ? { fastSuite: true } : {}),
+    });
+  }
+  const unknown = groups.find((group) => group.file === "");
+  if (unknown !== undefined) {
+    seeds.push({
+      concern: "tests",
+      title: failingTestsTitle(unknown.names.length, "with no known file"),
+      doneCondition: failingTestsDone(unknown.names.length, "unknown"),
+      promptNote: testsSplitNote(unknown, false),
+      targetTests: unknown.names,
+    });
+  }
+  return seeds;
+}
+
+/** "Fix the 3 failing tests in <where>" / "Fix the 1 failing test in <where>". */
+function failingTestsTitle(count: number, where: string): string {
+  return count === 1
+    ? `Fix the 1 failing test ${where}`
+    : `Fix the ${count} failing tests ${where}`;
+}
+
+/** "the 3 failing tests in <file> pass and no other test starts failing" (singular: "passes"). */
+function failingTestsDone(count: number, file: string): string {
+  return count === 1
+    ? `the 1 failing test in ${file} passes and no other test starts failing`
+    : `the ${count} failing tests in ${file} pass and no other test starts failing`;
+}
+
+/**
+ * How many distinct test names the prompt note of one split tests job lists.
+ */
+const MAX_PROMPT_TEST_NAMES = 20;
+
+/** The timeout rule the split tests jobs carry; the coverage jobs share it. */
+const TIMEOUT_RULE = "Wrap every command that can hang in timeout 60.";
+
+/**
+ * The shared-cause rules every split tests job carries, learned from the night
+ * that threw away 32 fixed tests behind one impossible job.
+ */
+const TESTS_SPLIT_RULES: readonly string[] = [
+  "Fix the shared cause, not each test one by one. Other files may fail for the same cause; that is fine, but keep the diff under 400 changed lines.",
+  "If a TLS certificate fixture expired or is signed too weakly, sign a new certificate with the key that is already in the repo. Do not create new private keys.",
+  "npm test also runs lint, which fails for older reasons. Do not fix lint.",
+  TIMEOUT_RULE,
+];
+
+/**
+ * The rule every tests job with a known file carries: a test that only fails
+ * in the full run was poisoned by an earlier file, not by its own code.
+ */
+const SHARED_STATE_RULE =
+  "If the file passes when it runs alone, an earlier test file in the same process leaves shared state behind (a pool, a global agent, a changed default). Find it by running that file together with the earlier ones, then fix the leak: in the library when the library shares state wrongly, else in the test file that leaves it behind.";
+
+/** The rule every tests job with a known file carries: edit little, check early. */
+const MINIMAL_EDIT_RULE =
+  "Read at most a few files before the first edit. Make the smallest edit that could work early, run the check, then refine.";
+
+/**
+ * The suite counts as fast when triage measured it at this many seconds or
+ * fewer; the whole suite is then cheap enough to run before and after the fix.
+ */
+const FAST_SUITE_MAX_SECONDS = 60;
+
+/** The whole-suite guidance of a fast suite, replacing the "do not run the whole suite" line. */
+const FAST_SUITE_RULE =
+  "The whole suite takes about 5 seconds: run it with LAZARUS_PATIENT_TEST_COMMAND to reproduce the failure first, and once more at the end to check that nothing else broke. Send its output to a file and read only the lines with 'not ok'.";
+
+/**
+ * The prompt note of one split tests job: up to 20 distinct test names, the
+ * errors, then the shared-cause rules. The jobs with a known file also carry
+ * the shared-state and minimal-edit rules.
+ */
+function testsSplitNote(group: FailedTestGroup, fileKnown: boolean): string {
+  const lines: string[] = [];
+  const distinctNames = [...new Set(group.names)].slice(0, MAX_PROMPT_TEST_NAMES);
+  for (const name of distinctNames) {
+    lines.push(`Failing test: ${name}`);
+  }
+  for (const error of group.errors) {
+    lines.push(`Error: ${error}`);
+  }
+  lines.push(...TESTS_SPLIT_RULES);
+  if (fileKnown) {
+    lines.push(SHARED_STATE_RULE);
+    lines.push(MINIMAL_EDIT_RULE);
+  }
+  return lines.join("\n");
+}
+
+/**
  * LAZARUS_PLAN_CONCERNS: an optional comma list of concerns (build, tests,
- * security, deps, smells, bugs). When it names at least one known concern,
+ * security, deps, smells, bugs, coverage). When it names at least one known
+ * concern,
  * planJobs keeps only those concerns, in the normal order, before the job cap
  * and before ids are given, so ids stay J01, J02, ... Unknown names are
  * ignored; an empty result keeps the full plan. Unset, the plan is unchanged.
@@ -692,6 +907,8 @@ const CONCERN_GUIDANCE: Record<Concern, string> = {
   deps: "Change package.json (and package-lock.json if it exists) to a version that clears it, install with the command in LAZARUS_PATIENT_INSTALL_COMMAND when set (else npm install), then check with the done condition's command. Do not touch source files unless the new version breaks a test. Install at most twice. Run npm audit once at the end to confirm, not after every step. Do not reformat or edit source or test files to satisfy a newer linter or formatter; the night's test command does not run lint. Change only the dependency unless a test fails because of the new version.",
   smells: SONAR_FIX_RULES.join(" "),
   bugs: SONAR_FIX_RULES.join(" "),
+  coverage:
+    "Write new tests for the listed untested lines; never change library code or existing tests. Run only the tests you wrote, wrapped in timeout 60.",
 };
 
 /** Fills in the id, branch and tirionPrompt from the seed and its position. */
@@ -708,7 +925,11 @@ function toJob(seed: JobSeed, index: number): Job {
     lines.push(seed.promptNote);
   }
   lines.push(CONCERN_GUIDANCE[seed.concern]);
-  lines.push("Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.");
+  if (seed.fastSuite === true) {
+    lines.push(FAST_SUITE_RULE);
+  } else {
+    lines.push("Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.");
+  }
   lines.push("Aim to finish in under 10 minutes. Prefer the change the job title names over research.");
   lines.push("Change only what this job needs; leave the work on the branch for the Verifier.");
   lines.push(
@@ -722,6 +943,9 @@ function toJob(seed: JobSeed, index: number): Job {
     branch,
     tirionPrompt: lines.join("\n"),
     sonarIssues: seed.sonarIssues,
+    targetTests: seed.targetTests,
+    testFile: seed.testFile,
+    coverageTarget: seed.coverageTarget,
   };
 }
 

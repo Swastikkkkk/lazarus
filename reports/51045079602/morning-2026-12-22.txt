@@ -1,0 +1,13 @@
+🫀 Lazarus night on request
+⏱ 0.5 h on shift · 🔁 0 handovers
+✅ 1 merged · 🛑 0 no safe fix · 🙋 1 need you
+🩺 Warnings 8 → 8
+
+✅ Merged
+• J04 Fix the 20 failing tests in tests/test-tunnel.js (fixed 16 of 20 target tests; 4 still fail)
+🙋 Needs you
+• J01 SonarQube quality gate failed; no time left for a retry
+
+📄 Report: https://github.com/Swastikkkkk/lazarus/tree/sharper-night/reports/51045079602
+🔗 Run: https://github.com/Swastikkkkk/lazarus/actions/runs/51045079602
+Future AGI: 3 of 3 offline checks passed, cloud scores off (no Future AGI keys)

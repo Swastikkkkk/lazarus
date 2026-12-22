@@ -151,7 +151,7 @@ function dispatchInputs(hours: number): Record<string, string> {
     max_jobs: "60",
     surgeon_minutes: "20",
     fresh: "true",
-    plan_concerns: "security,deps,smells,bugs,tests",
+    plan_concerns: "tests,security,deps,smells,bugs,coverage",
     sonar_sources: "index.js,request.js,lib",
     sonar_tests: "tests",
     nvidia_key: "1",
@@ -159,10 +159,12 @@ function dispatchInputs(hours: number): Record<string, string> {
   };
   if (hours > LONG_NIGHT_THRESHOLD) {
     // A long night runs in legs: this leg stops at 330 minutes and the next
-    // one continues with the whole night's budget.
+    // one continues with the whole night's budget. The night stops starting
+    // jobs about 35 minutes before its deadline, so night_hours gets a
+    // 45-minute top-up to still deliver the hours that were asked for.
     inputs.minutes = "330";
     inputs.legs_left = "1";
-    inputs.night_hours = String(hours);
+    inputs.night_hours = String(hours + 0.75);
   } else {
     inputs.minutes = String(Math.round(hours * 60 + 12));
     inputs.legs_left = "0";

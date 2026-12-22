@@ -1,0 +1,18 @@
+Make the Verifier judge test fixes and test-runner upgrades by what really changed. Change src/agents/verifier.ts, src/night.ts, their tests, and add src/agents/test-names.ts with its own test. Start writing code right away.
+
+A. Renamed assertions. tape 5 renamed tape's default assertion messages, so in the night of Dec 22 the tape upgrade was rejected for "35 new failing tests" although 34 of them were the old failures under new names. Only 1 was new.
+1. test-names.ts exports canonicalTestName(name: string): string. It rewrites only the assertion after the last " > ", and only when it equals one of these messages exactly, or ends with ".end() already called: " plus one of them: "should be strictly equal" to "should be equal", "should not be strictly equal" to "should not be equal", "should be deeply equivalent" and "should be loosely deeply equivalent" to "should be equivalent", "should not be deeply equivalent" and "should not be loosely deeply equivalent" to "should not be equivalent", "should be loosely equal" to "should be equal", "should not be loosely equal" to "should not be equal".
+2. The Verifier compares counts by canonical name on both sides, everywhere it compares with the baseline or merges the retry. The same test failing more often than before is still a new failure, so nothing that is really broken gets through.
+3. The rejection reason lists up to 10 new failures by their real names instead of 5.
+
+B. Test jobs. Job has optional targetTests: string[]. checkDoneCondition gets a new condition: /^the (\d+) failing tests? in (\S+) pass(?:es)? and no other test starts failing$/. DoneConditionContext gets optional failedNames and newFailures, filled by verifyJob after the retry and flaky check.
+4. Compare targetTests with failedNames by canonical name and count. None left: passed. Some fixed and newFailures empty: passed, with the note "fixed 8 of 10 target tests; 2 still fail" and the names left. None fixed: failed with "none of the 10 target tests were fixed". newFailures not empty: failed. Missing targetTests or failedNames: failed with a clear reason. The npm exit code does not matter here, because older failures keep it non-zero.
+5. The merge log event for a partly fixed job must not hide it: when verification.notes has a "fixed N of M" note, night.ts logs job.partial with { jobId, note } right after the merge. The next fix round plans what is left, since its done condition carries the new number.
+
+C. night.ts
+6. preCheckJob also handles the new done condition: run the patient test command once in the patient checkout and mark the job already_done when none of its targetTests fail any more, because an earlier job fixed the shared cause. If the run times out or its names cannot be read while it exits non-zero, run the job as normal.
+7. The second pass (both places) also retries a needs_human job whose last rejection stage was "verification" or "gate", once, after every other job had its turn. The time check stays as it is. Do not run such a job more than 3 times in a night, also after a resume.
+
+Tests: the real tape case (34 baseline names, 35 renamed, 1 new), a truly new failure with a renamed message, all of B's outcomes, the precheck paths, and the wider second pass. Existing tests that assert "no second pass after a verification failure" change to the new rule; every other existing test passes unchanged.
+
+Run the changed tests first, then the whole suite with coverage and npx tsc --noEmit. Everything must pass, no skipped tests. New code needs tests for every branch, so coverage does not drop below 97.4% lines and 88.4% branches.
