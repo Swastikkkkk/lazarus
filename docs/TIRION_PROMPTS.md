@@ -192,6 +192,8 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 170 | A failed first watch check is tried again | built (a6797d1); 1749 tests |
 | 171 | Two slow patterns in triage, found before the gate did | built (4929c7b); 1754 tests |
 | 173 | The Discord length limit is tested | built (7d8edfd); 1765 tests, 97.46% lines |
+| 172 | Surgeon retry tests; the patient's install no longer sees model keys; the suite hint uses the measured seconds | built (7f75607); 1772 tests, 97.83% lines |
+| 174 | Benched models come back after 30 minutes | not built: the free models ran past the time limit twice |
 
 ## Standing rules
 

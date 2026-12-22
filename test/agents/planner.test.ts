@@ -671,8 +671,8 @@ describe("split tests jobs by test file", () => {
 // -- fast suite guidance -----------------------------------------------------------
 
 describe("fast suite guidance", () => {
-  const FAST_LINE =
-    "The whole suite takes about 5 seconds: run it with LAZARUS_PATIENT_TEST_COMMAND to reproduce the failure first, and once more at the end to check that nothing else broke. Send its output to a file and read only the lines with 'not ok'.";
+  const fastLine = (seconds: number) =>
+    `The whole suite takes about ${seconds} seconds: run it with LAZARUS_PATIENT_TEST_COMMAND to reproduce the failure first, and once more at the end to check that nothing else broke. Send its output to a file and read only the lines with 'not ok'`;
   const SLOW_LINE =
     "Do not run the patient's whole test suite; the Verifier runs it after you. Run at most the one or two test files that cover what you changed.";
   const SHARED_STATE_LINE =
@@ -704,20 +704,23 @@ describe("fast suite guidance", () => {
     };
   }
 
-  it("gives a suite measured at 60 seconds or less the whole-suite line in the known-file tests and coverage jobs", () => {
-    for (const durationSeconds of [5, 60]) {
+  it("gives a suite measured at 60 seconds or less the whole-suite line with its measured duration in the known-file tests and coverage jobs", () => {
+    for (const durationSeconds of [7, 60]) {
       const plan = planJobs(vitalsWithDuration(durationSeconds));
       const known = plan.jobs.find((job) => job.testFile === "tests/test-https.js");
       const unknown = plan.jobs.find((job) => job.concern === "tests" && job.testFile === undefined);
       const coverage = plan.jobs.find((job) => job.concern === "coverage");
-      expect(known?.tirionPrompt).toContain(FAST_LINE);
+      // The line names the seconds triage measured, not a fixed guess.
+      expect(known?.tirionPrompt).toContain(fastLine(durationSeconds));
+      expect(known?.tirionPrompt).not.toContain("about 5 seconds");
       expect(known?.tirionPrompt).not.toContain(SLOW_LINE);
-      expect(coverage?.tirionPrompt).toContain(FAST_LINE);
+      expect(coverage?.tirionPrompt).toContain(fastLine(durationSeconds));
+      expect(coverage?.tirionPrompt).not.toContain("about 5 seconds");
       expect(coverage?.tirionPrompt).not.toContain(SLOW_LINE);
       // The replacement names only the jobs with a known file: the unknown-file
       // tests job keeps the old line.
       expect(unknown?.tirionPrompt).toContain(SLOW_LINE);
-      expect(unknown?.tirionPrompt).not.toContain(FAST_LINE);
+      expect(unknown?.tirionPrompt).not.toContain(fastLine(durationSeconds));
     }
   });
 
@@ -746,7 +749,7 @@ describe("fast suite guidance", () => {
       expect(plan.jobs.length).toBeGreaterThan(0);
       for (const job of plan.jobs) {
         expect(job.tirionPrompt).toContain(SLOW_LINE);
-        expect(job.tirionPrompt).not.toContain(FAST_LINE);
+        expect(job.tirionPrompt).not.toContain("The whole suite takes about");
       }
     }
   });
