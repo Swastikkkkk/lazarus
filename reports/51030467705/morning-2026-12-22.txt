@@ -1,0 +1,13 @@
+🫀 Lazarus night on request
+⏱ 0.6 h on shift · 🔁 0 handovers
+✅ 0 merged · 🛑 2 no safe fix · 🙋 1 need you
+
+🙋 Needs you
+• J01 none of the 2 target tests were fixed
+🛑 No safe fix
+• J07 Fix 1 SonarQube vulnerability in lib/helpers.js
+• J08 Fix 1 SonarQube vulnerability in lib/oauth.js
+
+📄 Report: https://github.com/Swastikkkkk/lazarus/tree/sharper-night/reports/51030467705
+🔗 Run: https://github.com/Swastikkkkk/lazarus/actions/runs/51030467705
+Future AGI: 1 of 1 offline checks passed, cloud scores off (no Future AGI keys)
