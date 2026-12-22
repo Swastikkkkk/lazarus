@@ -200,14 +200,18 @@ jobs:
           # is the one that goes silent on the Surgeon later.
           filler=$(printf 'Line %s of a package.json review. ' $(seq 1 120))
           : > /tmp/ttfb.txt
+          # All candidates at once, so silent models cost 45 seconds together and not 45 each.
           for m in $CANDIDATES; do
+            (
             body=$(jq -nc --arg m "$m" --arg f "$filler" '{model:$m, max_tokens:32, messages:[{role:"user", content:($f + " Reply with the word ok.")}]}')
             out=$(curl -s --max-time 45 -o /dev/null -w '%{http_code} %{time_total}' https://integrate.api.nvidia.com/v1/chat/completions \
               -H "Authorization: Bearer $NVIDIA_API_KEY" -H "Content-Type: application/json" -d "$body") || out="000 99"
             echo "$m $out"
             set -- $out
-            [ "$1" = "200" ] && echo "$2 $m" >> /tmp/ttfb.txt
+            if [ "$1" = "200" ]; then echo "$2 $m" >> /tmp/ttfb.txt; fi
+            ) &
           done
+          wait
           [ -s /tmp/ttfb.txt ] && break
           echo "no model answered on NVIDIA key $idx"
           done

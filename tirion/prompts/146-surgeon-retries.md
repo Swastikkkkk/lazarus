@@ -6,7 +6,7 @@ surgeon.ts
 3. When a try ends with a throttle signal such as recovery_exhausted but the worktree already has changes, do not clean them away for the next model: return the execution, so the night commits and verifies the work, which takes seconds. With a clean worktree, move on to the next model as today. Log surgeon.kept_partial_work with the model, profile, seconds and reason.
 
 planner-agent.ts
-4. planJobsWithMode asks the fallback model again only when the runner failed. Do the same when the first model's reply was not valid JSON, was not a JSON array, or left no valid job.
+4. planJobsWithMode asks the fallback model again only when the runner failed. Do the same when the first model's reply was not valid JSON, was not a JSON array, or left no valid job. When LAZARUS_AGENT_FALLBACK_MODEL is empty or the same as the first model (only one of five models answered that night), ask the first model once more in these three cases; after a failed runner with no other model, keep the first result as today. Never more than one extra call.
 
 Tests for every point, with fakes only: both env names pass and SONAR_TOKEN and JIRA_API_TOKEN still do not; rotation on attempt 2, the wrap-around, a stalled next model, one model only; changes kept after recovery_exhausted and a clean worktree moving on; the fallback model used after invalid JSON and its plan accepted, and the first fallback plan kept when both fail.
 
