@@ -620,6 +620,72 @@ describe("runWatch", () => {
       upstreamHead: "abc1234",
     });
   });
+
+  it("retries the first check after a failure and keeps watching", async () => {
+    const { deps, mocks } = makeWatchDeps();
+    mocks.hasRoomForWatch.mockImplementation(roomFor(2));
+    mocks.check
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 0 }))
+      .mockResolvedValueOnce(checkFixture({ auditTotal: 0 }));
+
+    const result = await runWatch(deps);
+
+    // The failed first check logs watch 0, waits and retries; the good second
+    // check becomes the baseline and the watch goes on as usual.
+    expect(result).toEqual({ watches: 1, changes: 0 });
+    expect(mocks.log).toHaveBeenCalledWith("night.watch.failed", {
+      watch: 0,
+      reason: "network down",
+    });
+    expect(mocks.check).toHaveBeenCalledTimes(3);
+    expect(mocks.sleep).toHaveBeenCalledTimes(2);
+    expect(mocks.sleep).toHaveBeenCalledWith(20 * 60 * 1000);
+    expect(mocks.log).toHaveBeenCalledWith("night.watch", {
+      watch: 1,
+      minutesLeft: 120,
+      auditTotal: 0,
+      sonarIssues: 0,
+      upstreamHead: "abc1234",
+    });
+  });
+
+  it("keeps retrying the first check until there is no room left", async () => {
+    const { deps, mocks } = makeWatchDeps({ waitMinutes: 5 });
+    mocks.hasRoomForWatch.mockImplementation(roomFor(2));
+    mocks.check.mockRejectedValue(new Error("network down"));
+
+    const result = await runWatch(deps);
+
+    // Every failed first check logs watch 0 and waits waitMinutes, until the
+    // room check says no and the watch returns with no watches taken.
+    expect(result).toEqual({ watches: 0, changes: 0 });
+    expect(mocks.check).toHaveBeenCalledTimes(3);
+    expect(mocks.sleep).toHaveBeenCalledTimes(2);
+    expect(mocks.sleep).toHaveBeenCalledWith(5 * 60 * 1000);
+    const failed = mocks.log.mock.calls.filter(([event]) => event === "night.watch.failed");
+    expect(failed).toHaveLength(3);
+    for (const [, detail] of failed) {
+      expect(detail).toEqual({ watch: 0, reason: "network down" });
+    }
+    const watchLogs = mocks.log.mock.calls.filter(([event]) => event === "night.watch");
+    expect(watchLogs).toHaveLength(0);
+    expect(mocks.fixRound).not.toHaveBeenCalled();
+  });
+
+  it("goes on as today when the first check is good", async () => {
+    const { deps, mocks } = makeWatchDeps();
+    mocks.hasRoomForWatch.mockImplementation(roomFor(2));
+
+    const result = await runWatch(deps);
+
+    expect(result).toEqual({ watches: 2, changes: 0 });
+    expect(mocks.check).toHaveBeenCalledTimes(3);
+    expect(mocks.sleep).toHaveBeenCalledTimes(2);
+    expect(mocks.log.mock.calls.filter(([event]) => event === "night.watch.failed")).toHaveLength(0);
+    const watchLogs = mocks.log.mock.calls.filter(([event]) => event === "night.watch");
+    expect(watchLogs.map(([, detail]) => (detail as { watch: number }).watch)).toEqual([1, 2]);
+  });
 });
 
 describe("readWatchMinutes", () => {
