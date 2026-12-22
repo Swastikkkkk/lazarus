@@ -277,8 +277,8 @@ export function planJobs(vitals: PatientVitals, openIssues: readonly OpenIssue[]
         // A via-only intermediate has no details entry: its range rides in the chain.
         const intermediateRange =
           vitals.audit.details?.[intermediate]?.vulnerableRange ?? vitals.audit.chain?.[intermediate]?.range ?? "*";
-        const upper = /<\s*=?\s*(\d+)/.exec(intermediateRange);
-        const major = upper !== null ? Number(upper[1]) + 1 : null;
+        const upperMajor = upperBoundMajor(intermediateRange);
+        const major = upperMajor !== null ? upperMajor + 1 : null;
         const leafList = noPatchedLeaves.join(", ");
         const example = major !== null ? ` (for example "${parent}": { "${intermediate}": "^${major}.0.0" })` : "";
         const title = `Add an npm overrides entry under ${parent} that moves ${intermediate} to the newest major outside ${intermediateRange}${example}, which drops ${leafList}; check that ${parent} still loads it, then install`;
@@ -802,6 +802,38 @@ function findViaOnlyIntermediate(
 /** True when a vulnerable range caps versions from above ("<=1.10.2", "<7.23.2", ">=1.0.0 <2.0.0"). */
 function rangeHasUpperBound(range: string): boolean {
   return range.includes("<");
+}
+
+/**
+ * Reads the first upper bound of a vulnerable range: the digits that follow
+ * the first "<", any whitespace and one optional "=". Returns the major the
+ * range caps at, or null when no "<" is followed by digits. Plain string
+ * code: the regex it replaces (/<\s*=?\s*(\d+)/) was flagged by SonarQube
+ * S8786 for super-linear backtracking, and this scan gives the same major
+ * for the same range.
+ */
+export function upperBoundMajor(range: string): number | null {
+  for (let start = range.indexOf("<"); start !== -1; start = range.indexOf("<", start + 1)) {
+    let i = start + 1;
+    while (i < range.length && /\s/.test(range[i])) {
+      i += 1;
+    }
+    if (range[i] === "=") {
+      i += 1;
+    }
+    while (i < range.length && /\s/.test(range[i])) {
+      i += 1;
+    }
+    let digits = "";
+    while (i < range.length && range[i] >= "0" && range[i] <= "9") {
+      digits += range[i];
+      i += 1;
+    }
+    if (digits !== "") {
+      return Number(digits);
+    }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

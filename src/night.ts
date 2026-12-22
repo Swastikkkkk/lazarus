@@ -61,6 +61,7 @@ import {
   type FixRoundsDeps,
   type WatchCheck,
 } from "./rounds.js";
+import { trimTrailing } from "./text.js";
 
 export const NIGHT_AGENT = "night";
 export const DEFAULT_NIGHT_MAX_HOURS = 6;
@@ -263,7 +264,7 @@ export async function runNight(options: NightOptions = {}): Promise<NightSummary
       maxTickets: readJiraMaxTickets(env),
       notifier: createJiraNotifier({ env, fetch: options.fetch }),
       issues: createIssueTracker({ env, fetch: options.fetch }),
-      jiraBaseUrl: env.JIRA_BASE_URL?.trim().replace(/\/+$/, "") ?? "",
+      jiraBaseUrl: trimTrailing(env.JIRA_BASE_URL?.trim() ?? "", "/"),
     });
     logger.addListener(jiraSync.onEvent);
   }
@@ -1015,8 +1016,8 @@ async function runAttempt(job: Job, attempt: number, context: NightContext): Pro
       // Check if branch has commits beyond its base branch
       const baseBranch = context.config.targetBranch;
       const revList = await git(["rev-list", "--count", `${baseBranch}..${job.branch}`], context.patientPath);
-      if (revList.exitCode === 0 && revList.stdout.trim() !== "" && parseInt(revList.stdout.trim(), 10) > 0) {
-        const commitsAhead = parseInt(revList.stdout.trim(), 10);
+      if (revList.exitCode === 0 && revList.stdout.trim() !== "" && Number.parseInt(revList.stdout.trim(), 10) > 0) {
+        const commitsAhead = Number.parseInt(revList.stdout.trim(), 10);
         await context.logger.log({
           agent: NIGHT_AGENT,
           event: "job.reverify_existing",

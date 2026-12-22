@@ -9,6 +9,7 @@ import {
   planJobsWithModel,
   PLAN_JOB_CAP,
   PLANNER_STEP,
+  upperBoundMajor,
   type OpenIssue,
   type Plan,
 } from "../../src/agents/planner.js";
@@ -628,6 +629,15 @@ describe("audit chain intermediate override", () => {
     expect(plan.skippedNoSafeFix).toHaveLength(0);
   });
 
+  it("plans the intermediate override when the range carries spaces around the bound", () => {
+    const vitals = chainVitals();
+    vitals.audit.details!["istanbul-lib-instrument"].vulnerableRange = "<= 2.1.0";
+    const plan = planJobs(vitals);
+    const security = plan.jobs.filter((j) => j.concern === "security");
+    expect(security).toHaveLength(1);
+    expect(security[0].title).toContain('"istanbul-lib-instrument": "^3.0.0"');
+  });
+
   it("keeps today's chain job when no intermediate has an upper-bounded range", () => {
     const vitals = chainVitals();
     vitals.audit.details!["istanbul-lib-instrument"].vulnerableRange = "*";
@@ -706,6 +716,33 @@ describe("audit chain intermediate override", () => {
         "Clear the advisories reached through browserify-istanbul without downgrading it: add an npm overrides entry that moves babel-traverse to a maintained version outside the advisory range, or replace browserify-istanbul if only a script the night's tests do not run uses it",
       );
       expect(security[0].doneCondition).toBe("npm audit reports no critical or high advisory for babel-traverse");
+    });
+  });
+
+  describe("upperBoundMajor", () => {
+    it("reads the major a range caps at", () => {
+      expect(upperBoundMajor("<=1.10.2")).toBe(1);
+      expect(upperBoundMajor("<7.23.2")).toBe(7);
+    });
+
+    it("skips whitespace and one optional '=' around the bound", () => {
+      expect(upperBoundMajor("< 4.5.6")).toBe(4);
+      expect(upperBoundMajor("<= 2.1.0")).toBe(2);
+      expect(upperBoundMajor("< = 3.0.0")).toBe(3);
+    });
+
+    it("reads the first bound of a range that carries several", () => {
+      expect(upperBoundMajor(">=1.0.0 <2.0.0")).toBe(2);
+    });
+
+    it("keeps looking past a '<' with no digits after it", () => {
+      expect(upperBoundMajor("< <5")).toBe(5);
+      expect(upperBoundMajor("<<5")).toBe(5);
+    });
+
+    it("returns null when no bound has digits", () => {
+      expect(upperBoundMajor(">=1.0.0")).toBeNull();
+      expect(upperBoundMajor("< abc")).toBeNull();
     });
   });
 

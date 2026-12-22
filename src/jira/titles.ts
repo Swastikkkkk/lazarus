@@ -10,6 +10,8 @@
  * concern, so a job event of a planless leg still reads like its work.
  */
 
+import { trimTrailing } from "../text.js";
+
 /** Longest a readable ticket name may grow; longer names fall back to the generic one. */
 const TITLE_MAX_LENGTH = 60;
 
@@ -40,13 +42,13 @@ const FILE_AFTER_IN = /\bin\s+(\S+)/;
 /** The package name a title names after Update/Upgrade/pins, or "" when none. */
 function namedPackage(title: string, pattern: RegExp): string {
   const match = pattern.exec(title);
-  return match === null ? "" : match[1].replace(/[.,;:]+$/, "");
+  return match === null ? "" : trimTrailing(match[1], ".,;:");
 }
 
 /** The file a title names after "in", or "" when it names none. */
 function namedFile(title: string): string {
   const match = FILE_AFTER_IN.exec(title);
-  return match === null ? "" : match[1].replace(/[.,;:]+$/, "");
+  return match === null ? "" : trimTrailing(match[1], ".,;:");
 }
 
 /** The short generic name of a concern, used when the specific name grows too long. */

@@ -128,7 +128,7 @@ export function createGithubClient(options: GithubClientOptions = {}): GithubCli
           entry.type === "dir" && entry.name && /^\d+$/.test(entry.name) ? [entry.name] : [],
         );
       if (folderNames.length === 0) return null;
-      const folder = folderNames.reduce((best, name) => (Number(name) > Number(best) ? name : best));
+      const folder = folderNames.reduce((best, name) => (Number(name) > Number(best) ? name : best), folderNames[0]);
 
       const files = await getJson<ContentEntry[]>(`/repos/${repo}/contents/reports/${folder}`);
       const reportNames = files
