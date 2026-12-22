@@ -44,7 +44,7 @@ on:
         default: ""
       install_command:
         description: "Patient install command (empty keeps npm ci or npm install)"
-        default: "npm install --legacy-peer-deps --no-audit --no-fund"
+        default: "npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund"
       sonar_sources:
         description: "Comma list of patient source paths for Sonar (empty keeps the scanner default)"
         default: ""
@@ -305,7 +305,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ (steps.night.outcome == 'success' || ((inputs.legs_left == '0' || inputs.legs_left == '') && (steps.night.outcome == 'failure' || steps.night.outcome == 'cancelled'))) && secrets.DISCORD_WEBHOOK_URL || '' }}
           DISCORD_BOT_TOKEN: ${{ (steps.night.outcome == 'success' || ((inputs.legs_left == '0' || inputs.legs_left == '') && (steps.night.outcome == 'failure' || steps.night.outcome == 'cancelled'))) && secrets.DISCORD_BOT_TOKEN || '' }}
           DISCORD_CHANNEL_ID: ${{ (steps.night.outcome == 'success' || ((inputs.legs_left == '0' || inputs.legs_left == '') && (steps.night.outcome == 'failure' || steps.night.outcome == 'cancelled'))) && secrets.DISCORD_CHANNEL_ID || '' }}
-          LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/main/reports/${{ github.run_id }}
+          LAZARUS_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.ref_name }}/reports/${{ github.run_id }}
           FI_API_KEY: ${{ secrets.FI_API_KEY }}
           FI_SECRET_KEY: ${{ secrets.FI_SECRET_KEY }}
         run: |
@@ -387,7 +387,9 @@ jobs:
           done
           git -c user.name="Lazarus night crew (via GitHub Actions)" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "night: logs from run ${{ github.run_id }}" || { echo "no new logs"; exit 0; }
-          git pull -q --rebase --autostash origin main && git push -q origin HEAD:main
+          # Commit back to the branch this night ran on, so a test night on a branch never reaches main.
+          REF="${{ github.ref_name }}"
+          git pull -q --rebase --autostash origin "$REF" && git push -q origin "HEAD:$REF"
 
       - name: Check the night's files for secrets
         id: scan
@@ -441,7 +443,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           left=$(( ${{ inputs.legs_left }} - 1 ))
-          gh workflow run night.yml --repo "${{ github.repository }}" --ref main \
+          gh workflow run night.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}" \
             -f target_repo_url="${{ inputs.target_repo_url }}" -f target_branch="${{ inputs.target_branch }}" \
             -f sonar_project_key="${{ inputs.sonar_project_key }}" -f push_patient="${{ inputs.push_patient }}" \
             -f runner="${{ inputs.runner }}" -f minutes="${{ inputs.minutes }}" -f max_jobs="${{ inputs.max_jobs }}" \
