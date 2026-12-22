@@ -109,7 +109,11 @@ Dry runs on [our fork of request](https://github.com/Swastikkkkk/request), 3 job
 | 2 | 43 min | 2 (karma, braces) | 1 | [morning report](reports/50186106401/morning-2026-12-17.md) |
 | 3 | 22 min | 2 (karma-phantomjs-launcher, taper) | 1 | [morning report](reports/50201848233/morning-2026-12-18.md) |
 | 4 | 37 min | 2 (nyc, taper) | 1 | [morning report](reports/50207681896/morning-2026-12-18.md) |
-| 6-hour night, Dec 22 | 4.9 h | 1 (uuid) | 2, plus 2 correctly left as no safe fix | [morning report](reports/50917252223/morning-2026-12-21.md) |
+| Night of Dec 22 (planned for 6 h) | 4.9 h | 1 (uuid) | 2, plus 2 correctly left as no safe fix | [morning report](reports/50917252223/morning-2026-12-21.md) |
+| Test night, Dec 22 | 0.5 h | 1 (16 of 20 tunnel tests), 1 already done by that fix | 1 | [morning report](reports/51045079602/) |
+| Pull the plug, Dec 22 | 1.2 h, killed and resumed | 2 (tunnel tests, agentOptions tests), 1 already done | 0 | [morning report](reports/51064787286/) |
+
+In the pull-the-plug night the patient went from 34 failing tests to 6. The night was cancelled in the middle of a job and started again on a new machine; the log shows `night.resumed` with 497 seconds of downtime, and the same job then merged ([log](runs/2026-12-22T12-56-35Z.jsonl)). These nights ran with `push_patient=false`, so the fixes are in the git bundle next to each report.
 
 Night 3 cut npm audit findings on the patient from 72 to 63. Each "needs a human" above traced back to a Lazarus bug (an old Tirion result reused, a policy false alarm), and each was fixed by a Tirion prompt the same morning.
 
