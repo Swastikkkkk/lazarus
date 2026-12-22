@@ -1,0 +1,18 @@
+cbe7e88 merge job J14: Add tests for 2 untested lines in lib/tunnel.js (lines 42 to 149) (gate passed)
+d761d1e job J14: Add tests for 2 untested lines in lib/tunnel.js (lines 42 to 149)
+3313097 merge job J13: Add tests for 2 untested lines in lib/cookies.js (lines 10 to 13) (gate passed)
+08e8fd2 job J13: Add tests for 2 untested lines in lib/cookies.js (lines 10 to 13)
+ba8189d merge job J12: Add tests for 2 untested lines in index.js (lines 44 to 130) (gate passed)
+5dab6e4 job J12: Add tests for 2 untested lines in index.js (lines 44 to 130)
+b8f1b66 merge job J11: Add a test for 1 untested line in lib/helpers.js (line 25) (gate passed)
+7d0e31e job J11: Add a test for 1 untested line in lib/helpers.js (line 25)
+ed54f65 merge job J10: Add a test for 1 untested line in lib/getProxyFromURI.js (line 76) (gate passed)
+b52c151 job J10: Add a test for 1 untested line in lib/getProxyFromURI.js (line 76)
+016440c merge job J09: Add a test for 1 untested line in lib/auth.js (line 23) (gate passed)
+12d3949 job J09: Add a test for 1 untested line in lib/auth.js (line 23)
+321605f merge job J03: Fix the 10 failing tests in tests/test-https.js (gate passed)
+c372992 job J03: Fix the 10 failing tests in tests/test-https.js
+3f930f4 merge job J01: Fix the 2 failing tests in tests/test-agentOptions.js (gate passed)
+6545914 job J01: Fix the 2 failing tests in tests/test-agentOptions.js
+27ba9b4 merge job J06: Update uuid to the latest version (gate passed)
+4196d61 job J06: Update uuid to the latest version

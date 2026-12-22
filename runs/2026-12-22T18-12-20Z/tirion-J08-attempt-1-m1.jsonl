@@ -1,0 +1,829 @@
+{"type":"stream_header","data":{"schema_version":1,"session_id":"sess_95a48f027152095d","provider":"openai_compatible","model":"qwen/qwen4-35b-a3b","permission_mode":"allow-and-record","session_mode":"build","effective_configuration":{"requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","served_identity_unavailable_reason":"not_available_before_first_provider_response","wire_protocol":"open_ai_chat_completions","sampling":{"requested":{},"effective":{}},"reasoning":{"summary":"auto","display_reasoning":true},"limits":{"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","effective_output_tokens":32000,"output_limit_unavailable_reason":"no_authoritative_model_output_limit"},"restrictions":{"no_subagents":false,"no_memory_auto_save":false,"offline":false,"output_schema_required":false}},"capabilities":["text_delta","reasoning_delta","tool_events","approval_events","interaction_declined_events","warning_events","cache_waste_details","mcp_status_events","background_drain_events","background_drain_details","todo_list_events","command_events","provider_retry","gateway_response_diagnostics","pricing_status","provider_retry_historical","provider_retry_protocol_fallback","provider_retry_refusal","turn_routed","sandbox_warning","recovery_events","service_recovery_events","subagent_events","subagent_tool_execution_signature","effective_configuration","cost","turn_timing_opt_in","context_compaction_events","session_usage_outcome","steers_deferred","run_outcome","terminal_event"]},"ts_unix_ms":1797967807215}
+{"type":"accepted","ts_unix_ms":1797967807217}
+{"type":"tool_call_started","data":{"call_id":"planner_symbol_overview","name":"symbol_overview","arguments":{"query":". Do not use localeCompare, which depends on the locale and changes the order of mixed-case keys.\nNever add eslint-disable, NOSONAR or any other suppression comment.\nFix the listed issues without changing what the code does for any input. Do not change any existing test, and never edit an expected value in a test to make it pass. Never change a hash, cipher or signature algorithm, key size or encoding that a protocol or a published format requires (                            .0 body hashes and HMAC-SHA1 signatures, or MD5 in HTTP Digest authentication). If the only fix for an issue is to change such an algorithm, leave the code as it is and write \"no safe fix: <rule> in <file> is required by <protocol>\" in your final answer. When adding a compare function to Array.prototype.sort, keep the default order exactly: compare by UTF-16 code units,                   ) => (a < b ? -1 : a > b ? 1 : 0)","max_results":32,"max_references":12}},"ts_unix_ms":1797967807326}
+{"type":"tool_call_started","data":{"call_id":"planner_test_glob","name":"glob","arguments":{"pattern":"**/*{test,Test,spec,Spec}*","max_paths":50}},"ts_unix_ms":1797967807326}
+{"type":"tool_call_completed","data":{"call_id":"planner_test_glob","tool_name":"glob","status":"Success","content":{"paths":["tests/browser/test.js","tests/ssl/test.crt","tests/ssl/test.key","tests/test-agent.js","tests/test-agentOptions.js","tests/test-api.js","tests/test-aws.js","tests/test-baseUrl.js","tests/test-basic-auth.js","tests/test-bearer-auth.js","tests/test-body.js","tests/test-cookies.js","tests/test-defaults.js","tests/test-digest-auth.js","tests/test-emptyBody.js","tests/test-errors.js","tests/test-event-forwarding.js","tests/test-follow-all-303.js","tests/test-follow-all.js","tests/test-form-data-error.js","tests/test-form-data.js","tests/test-form-urlencoded.js","tests/test-form.js","tests/test-gzip.js","tests/test-har.js","tests/test-hawk.js","tests/test-headers.js","tests/test-http-signature.js","tests/test-httpModule.js","tests/test-https.js","tests/test-isUrl.js","tests/test-json-request.js","tests/test-localAddress.js","tests/test-multipart-encoding.js","tests/test-multipart.js","tests/test-node-debug.js","tests/test-oauth.js","tests/test-onelineproxy.js","tests/test-option-reuse.js","tests/test-options-convenience-method.js","tests/test-params.js","tests/test-piped-redirect.js","tests/test-pipes.js","tests/test-pool.js","tests/test-promise.js","tests/test-proxy-connect.js","tests/test-proxy.js","tests/test-qs.js","tests/test-redirect-auth.js","tests/test-redirect-complex.js"],"metadata":{"pattern":"**/*{test,Test,spec,Spec}*","path":".","include_ignored":false,"diff_only":false,"offset":0,"skipped_secret_files":0,"symlinks_not_followed":true,"symlink_skipped_count":0,"walk_errors":0,"dirs_visited":10,"entries_scanned":125,"elapsed_ms":2,"truncated":true,"max_paths":50,"max_scan_entries":100000,"output_byte_cap":20904,"truncation_reasons":["max_paths"],"next_offset":50,"truncated_hint":"the listing stopped at max_paths -- raise it (up to 1000) or page forward with `offset`; more matches may exist","message":null}},"cost_hint":{"files_scanned":112,"bytes_read":0,"matches_returned":50,"output_bytes":1855,"redactions":0,"truncated":true,"tool_execution_attempts":1,"native_progress":"mixed"},"receipt":{"output_sha256":"81e94e6afbb9b93df3184ebaa4a253bc3622d39971d89666b9bba06648b7ce57"}},"ts_unix_ms":1797967807337}
+{"type":"tool_call_completed","data":{"call_id":"planner_symbol_overview","tool_name":"symbol_overview","status":"Success","content":{"tool":"symbol_overview","graph_available":true,"freshness_mode":"watcher","query":". Do not use localeCompare, which depends on the locale and changes the order of mixed-case keys.\nNever add eslint-disable, NOSONAR or any other suppression comment.\nFix the listed issues without changing what the code does for any input. Do not change any existing test, and never edit an expected value in a test to make it pass. Never change a hash, cipher or signature algorithm, key size or encoding that a protocol or a published format requires (                            .0 body hashes and HMAC-SHA1 signatures, or MD5 in HTTP Digest authentication). If the only fix for an issue is to change such an algorithm, leave the code as it is and write \"no safe fix: <rule> in <file> is required by <protocol>\" in your final answer. When adding a compare function to Array.prototype.sort, keep the default order exactly: compare by UTF-16 code units,                   ) => (a < b ? -1 : a > b ? 1 : 0)","symbol_id":null,"diff_baseline":"worktree","diff_only":false,"offset":0,"packets":[],"fallback":{"status":"no_graph_evidence","reason":"no_path_scope","hint":"try a different query, or drop `path`/`language` if either is set; this tool has no `kind` argument","message":"No graph evidence found: try a different query, or drop `path`/`language` if either is set; this tool has no `kind` argument.","next_action":{"tool":"code_body_search","arguments":{"query":". Do not use localeCompare, which depends on the locale and changes the order of mixed-case keys.\nNever add eslint-disable, NOSONAR or any other suppression comment.\nFix the listed issues without changing what the code does for any input. Do not change any existing test, and never edit an expected value in a test to make it pass. Never change a hash, cipher or signature algorithm, key size or encoding that a protocol or a published format requires (                            .0 body hashes and HMAC-SHA1 signatures, or MD5 in HTTP Digest authentication). If the only fix for an issue is to change such an algorithm, leave the code as it is and write \"no safe fix: <rule> in <file> is required by <protocol>\" in your final answer. When adding a compare function to Array.prototype.sort, keep the default order exactly: compare by UTF-16 code units,                   ) => (a < b ? -1 : a > b ? 1 : 0)"},"reason":"Search indexed behavior while preserving the requested path, language and test scope"},"parse_coverage":{"status":"partial","scope_file_count":108,"partial_file_count":1,"partial_files":["tests/test-proxy.js"],"omitted_partial_files":0,"note":"Syntax extraction is partial in these files. Inspect source before treating missing declarations as absent; returned facts retain their own confidence.","next_action":{"tool":"read_slice","arguments":{"path":"tests/test-proxy.js"},"reason":"Inspect the exact source behind known partial parser coverage"}},"path":null,"language":null},"truncated":false,"total_matches":0,"returned_matches":0,"total_matches_exact":true,"matched_span_bytes_total":0,"bytes_returned":3094},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":3094,"redactions":0,"truncated":false,"tool_execution_attempts":1,"native_progress":"no_narrowing","graph_refresh_breakdown":{"queue_and_coordination_ms":0,"build_refresh_ms":0,"discovery_ms":0,"validation_ms":0,"unattributed_ms":0}},"receipt":{"output_sha256":"3f74d654086d0b5c4856cc737d0213c40b9e5038d341a069f281f8927debd435"}},"ts_unix_ms":1797967807348}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797967807396}
+{"type":"started","ts_unix_ms":1797967918878}
+{"type":"reasoning_delta","data":"Let's take ","ts_unix_ms":1797967920162}
+{"type":"reasoning_delta","data":"a look ","ts_unix_ms":1797967920316}
+{"type":"reasoning_delta","data":"at the ","ts_unix_ms":1797967920801}
+{"type":"reasoning_delta","data":"file ","ts_unix_ms":1797967920920}
+{"type":"reasoning_delta","data":"lib/oauth.js, especially line 70.","ts_unix_ms":1797967921941}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797967921943}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-a3948f643e22c763","name":"read_slice","arguments":{"path":"lib/oauth.js","start_line":1,"end_line":120,"limit":120,"pages":"None"}},"ts_unix_ms":1797967921950}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-a3948f643e22c763","tool_name":"read_slice","status":"Error","content":{"error":"invalid tool arguments: Use pages with the PDF path alone. Remove symbol, span, diff, line, byte, padding, offset, limit, whitespace and reveal options.","retry":"correct the arguments to match the tool schema, then retry","retry_kind":"invalid_arguments"},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":266,"redactions":0,"truncated":false,"tool_execution_attempts":1,"graph_refresh_breakdown":{"queue_and_coordination_ms":0,"build_refresh_ms":0,"discovery_ms":0,"validation_ms":0,"unattributed_ms":0}},"receipt":{"output_sha256":"c47801421e8b9f6ed85a33f91c2a7b1703136567f496c9d9f6a0079a7e8e333d"}},"ts_unix_ms":1797967921953}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797967921966}
+{"type":"started","ts_unix_ms":1797968039371}
+{"type":"reasoning_delta","data":"I need ","ts_unix_ms":1797968050110}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797968050128}
+{"type":"reasoning_delta","data":"investigate this ","ts_unix_ms":1797968050145}
+{"type":"reasoning_delta","data":"further. Let ","ts_unix_ms":1797968050165}
+{"type":"reasoning_delta","data":"me ","ts_unix_ms":1797968050188}
+{"type":"reasoning_delta","data":"check ","ts_unix_ms":1797968050313}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968050328}
+{"type":"reasoning_delta","data":"details.\n\n","ts_unix_ms":1797968050350}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797968050366}
+{"type":"reasoning_delta","data":"read_slice call ","ts_unix_ms":1797968050385}
+{"type":"reasoning_delta","data":"failed because ","ts_unix_ms":1797968050403}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797968050424}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797968050441}
+{"type":"reasoning_delta","data":"parameter conflict. ","ts_unix_ms":1797968050460}
+{"type":"reasoning_delta","data":"I'll try ","ts_unix_ms":1797968050480}
+{"type":"reasoning_delta","data":"reading ","ts_unix_ms":1797968050501}
+{"type":"reasoning_delta","data":"the file ","ts_unix_ms":1797968050537}
+{"type":"reasoning_delta","data":"correctly. ","ts_unix_ms":1797968050559}
+{"type":"reasoning_delta","data":"I'll ","ts_unix_ms":1797968050576}
+{"type":"reasoning_delta","data":"read ","ts_unix_ms":1797968050596}
+{"type":"reasoning_delta","data":"around ","ts_unix_ms":1797968050616}
+{"type":"reasoning_delta","data":"line 70 of lib/oauth.js.","ts_unix_ms":1797968051572}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797968051573}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-b8ac6195f3702167","name":"read_slice","arguments":{"path":"lib/oauth.js","start_line":1,"end_line":120,"limit":120,"pages":"1"}},"ts_unix_ms":1797968051576}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-b8ac6195f3702167","tool_name":"read_slice","status":"Error","content":{"error":"invalid tool arguments: Use pages with the PDF path alone. Remove symbol, span, diff, line, byte, padding, offset, limit, whitespace and reveal options.","retry":"correct the arguments to match the tool schema, then retry","retry_kind":"invalid_arguments"},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":266,"redactions":0,"truncated":false,"tool_execution_attempts":1,"graph_refresh_breakdown":{"queue_and_coordination_ms":0,"build_refresh_ms":0,"discovery_ms":0,"validation_ms":0,"unattributed_ms":0}},"receipt":{"output_sha256":"c47801421e8b9f6ed85a33f91c2a7b1703136567f496c9d9f6a0079a7e8e333d"}},"ts_unix_ms":1797968051579}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797968051590}
+{"type":"started","ts_unix_ms":1797968156413}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797968157065}
+{"type":"reasoning_delta","data":"pages parameter ","ts_unix_ms":1797968157084}
+{"type":"reasoning_delta","data":"shouldn't be ","ts_unix_ms":1797968157103}
+{"type":"reasoning_delta","data":"passed at ","ts_unix_ms":1797968157125}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968157142}
+{"type":"reasoning_delta","data":"same ","ts_unix_ms":1797968157161}
+{"type":"reasoning_delta","data":"time ","ts_unix_ms":1797968157180}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797968157200}
+{"type":"reasoning_delta","data":"other ","ts_unix_ms":1797968157220}
+{"type":"reasoning_delta","data":"options. For ","ts_unix_ms":1797968157240}
+{"type":"reasoning_delta","data":"read_slice, let ","ts_unix_ms":1797968157258}
+{"type":"reasoning_delta","data":"me either ","ts_unix_ms":1797968157279}
+{"type":"reasoning_delta","data":"pass ","ts_unix_ms":1797968157298}
+{"type":"reasoning_delta","data":"only the ","ts_unix_ms":1797968157318}
+{"type":"reasoning_delta","data":"necessary fields, ","ts_unix_ms":1797968157336}
+{"type":"reasoning_delta","data":"or ","ts_unix_ms":1797968157375}
+{"type":"reasoning_delta","data":"try ","ts_unix_ms":1797968157397}
+{"type":"reasoning_delta","data":"using ","ts_unix_ms":1797968157513}
+{"type":"reasoning_delta","data":"shell's cat. ","ts_unix_ms":1797968157531}
+{"type":"reasoning_delta","data":"Actually, let ","ts_unix_ms":1797968157552}
+{"type":"reasoning_delta","data":"me try ","ts_unix_ms":1797968157569}
+{"type":"reasoning_delta","data":"passing the ","ts_unix_ms":1797968157588}
+{"type":"reasoning_delta","data":"required fields ","ts_unix_ms":1797968157609}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797968157646}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797968157666}
+{"type":"reasoning_delta","data":"different form—maybe ","ts_unix_ms":1797968157685}
+{"type":"reasoning_delta","data":"pages needs ","ts_unix_ms":1797968157704}
+{"type":"reasoning_delta","data":"to be ","ts_unix_ms":1797968157742}
+{"type":"reasoning_delta","data":"null (rather than \"1\").","ts_unix_ms":1797968159125}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797968159126}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-bf0bf7a5258209a4","name":"read_slice","arguments":{"requests":[{"path":"lib/oauth.js","start_line":1,"end_line":120,"limit":120}]}},"ts_unix_ms":1797968159130}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-bf0bf7a5258209a4","tool_name":"read_slice","status":"Success","content":{"tool":"read_slice","batch":true,"requested":1,"count":1,"succeeded":1,"failed":0,"deferred":0,"results":[{"tool":"read_slice","path":"lib/oauth.js","offset":0,"end_byte":4195,"limit_unit":"lines","requested_line_bounds":{"start_line":1,"end_line":120},"served_line_bounds":{"start_line":1,"end_line":150},"auto_padded":true,"padding_policy":{"kind":"whole_small_file","total_bytes":4195,"reason":"the window already covered most of this small file, so the whole file is served once; later windows of it are already in context"},"start_line":1,"line_numbered":true,"bytes_returned":4195,"total_bytes":4195,"sha256":"3a51f5fc4ae1812255da7f1223816f1dba798c4b5cf06e6aee6df325824b4de0","content":"1\t'use strict'\n2\t\n3\tvar url = require('url')\n4\tvar qs = require('qs')\n5\tvar caseless = require('caseless')\n6\tvar uuid = require('uuid').v4\n7\tvar oauth = require('oauth-sign')\n8\tvar crypto = require('crypto')\n9\tvar Buffer = require('safe-buffer').Buffer\n10\t\n11\tfunction OAuth (request) {\n12\t  this.request = request\n13\t  this.params = null\n14\t}\n15\t\n16\tOAuth.prototype.buildParams = function (_oauth, uri, method, query, form, qsLib) {\n17\t  var oa = {}\n18\t  for (var i in _oauth) {\n19\t    oa['oauth_' + i] = _oauth[i]\n20\t  }\n21\t  if (!oa.oauth_version) {\n22\t    oa.oauth_version = '1.0'\n23\t  }\n24\t  if (!oa.oauth_timestamp) {\n25\t    oa.oauth_timestamp = Math.floor(Date.now() / 1000).toString()\n26\t  }\n27\t  if (!oa.oauth_nonce) {\n28\t    oa.oauth_nonce = uuid().replace(/-/g, '')\n29\t  }\n30\t  if (!oa.oauth_signature_method) {\n31\t    oa.oauth_signature_method = 'HMAC-SHA1'\n32\t  }\n33\t\n34\t  var consumer_secret_or_private_key = oa.oauth_consumer_secret || oa.oauth_private_key // eslint-disable-line camelcase\n35\t  delete oa.oauth_consumer_secret\n36\t  delete oa.oauth_private_key\n37\t\n38\t  var token_secret = oa.oauth_token_secret // eslint-disable-line camelcase\n39\t  delete oa.oauth_token_secret\n40\t\n41\t  var realm = oa.oauth_realm\n42\t  delete oa.oauth_realm\n43\t  delete oa.oauth_transport_method\n44\t\n45\t  var baseurl = uri.protocol + '//' + uri.host + uri.pathname\n46\t  var params = qsLib.parse([].concat(query, form, qsLib.stringify(oa)).join('&'))\n47\t\n48\t  oa.oauth_signature = oauth.sign(\n49\t    oa.oauth_signature_method,\n50\t    method,\n51\t    baseurl,\n52\t    params,\n53\t    consumer_secret_or_private_key, // eslint-disable-line camelcase\n54\t    token_secret // eslint-disable-line camelcase\n55\t  )\n56\t\n57\t  if (realm) {\n58\t    oa.realm = realm\n59\t  }\n60\t\n61\t  return oa\n62\t}\n63\t\n64\tOAuth.prototype.buildBodyHash = function (_oauth, body) {\n65\t  if (['HMAC-SHA1', 'RSA-SHA1'].indexOf(_oauth.signature_method || 'HMAC-SHA1') < 0) {\n66\t    this.request.emit('error', new Error('oauth: ' + _oauth.signature_method +\n67\t      ' signature_method not supported with body_hash signing.'))\n68\t  }\n69\t\n70\t  var shasum = crypto.createHash('sha1')\n71\t  shasum.update(body || '')\n72\t  var sha1 = shasum.digest('hex')\n73\t\n74\t  return Buffer.from(sha1, 'hex').toString('base64')\n75\t}\n76\t\n77\tOAuth.prototype.concatParams = function (oa, sep, wrap) {\n78\t  wrap = wrap || ''\n79\t\n80\t  var params = Object.keys(oa).filter(function (i) {\n81\t    return i !== 'realm' && i !== 'oauth_signature'\n82\t  }).sort(function (a, b) {\n83\t    return a < b ? -1 : a > b ? 1 : 0\n84\t  })\n85\t\n86\t  if (oa.realm) {\n87\t    params.splice(0, 0, 'realm')\n88\t  }\n89\t  params.push('oauth_signature')\n90\t\n91\t  return params.map(function (i) {\n92\t    return i + '=' + wrap + oauth.rfc3986(oa[i]) + wrap\n93\t  }).join(sep)\n94\t}\n95\t\n96\tOAuth.prototype.onRequest = function (_oauth) {\n97\t  var self = this\n98\t  self.params = _oauth\n99\t\n100\t  var uri = self.request.uri || {}\n101\t  var method = self.request.method || ''\n102\t  var headers = caseless(self.request.headers)\n103\t  var body = self.request.body || ''\n104\t  var qsLib = self.request.qsLib || qs\n105\t\n106\t  var form\n107\t  var query\n108\t  var contentType = headers.get('content-type') || ''\n109\t  var formContentType = 'application/x-www-form-urlencoded'\n110\t  var transport = _oauth.transport_method || 'header'\n111\t\n112\t  if (contentType.slice(0, formContentType.length) === formContentType) {\n113\t    contentType = formContentType\n114\t    form = body\n115\t  }\n116\t  if (uri.query) {\n117\t    query = uri.query\n118\t  }\n119\t  if (transport === 'body' && (method !== 'POST' || contentType !== formContentType)) {\n120\t    self.request.emit('error', new Error('oauth: transport_method of body requires POST ' +\n121\t      'and content-type ' + formContentType))\n122\t  }\n123\t\n124\t  if (!form && typeof _oauth.body_hash === 'boolean') {\n125\t    _oauth.body_hash = self.buildBodyHash(_oauth, self.request.body.toString())\n126\t  }\n127\t\n128\t  var oa = self.buildParams(_oauth, uri, method, query, form, qsLib)\n129\t\n130\t  switch (transport) {\n131\t    case 'header':\n132\t      self.request.setHeader('Authorization', 'OAuth ' + self.concatParams(oa, ',', '\"'))\n133\t      break\n134\t\n135\t    case 'query':\n136\t      var href = self.request.uri.href += (query ? '&' : '?') + self.concatParams(oa, '&')\n137\t      self.request.uri = url.parse(href)\n138\t      self.request.path = self.request.uri.path\n139\t      break\n140\t\n141\t    case 'body':\n142\t      self.request.body = (form ? form + '&' : '') + self.concatParams(oa, '&')\n143\t      break\n144\t\n145\t    default:\n146\t      self.request.emit('error', new Error('oauth: transport_method invalid'))\n147\t  }\n148\t}\n149\t\n150\texports.OAuth = OAuth\n","request_index":0}]},"cost_hint":{"files_scanned":0,"bytes_read":4195,"matches_returned":0,"output_bytes":5704,"redactions":0,"truncated":false,"tool_execution_attempts":1,"native_progress":"no_narrowing","graph_refresh_breakdown":{"queue_and_coordination_ms":0,"build_refresh_ms":0,"discovery_ms":0,"validation_ms":0,"unattributed_ms":0}},"receipt":{"output_sha256":"1007282906b83fb45f9efaf19e0d8a349772a366c4dc83a83d487e861bec2a6b"}},"ts_unix_ms":1797968159134}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797968159160}
+{"type":"started","ts_unix_ms":1797968270728}
+{"type":"reasoning_delta","data":"Job ","ts_unix_ms":1797968271266}
+{"type":"reasoning_delta","data":"content: ","ts_unix_ms":1797968271305}
+{"type":"reasoning_delta","data":"Fix ","ts_unix_ms":1797968271324}
+{"type":"reasoning_delta","data":"the SonarQube ","ts_unix_ms":1797968271410}
+{"type":"reasoning_delta","data":"vulnerability ","ts_unix_ms":1797968271423}
+{"type":"reasoning_delta","data":"`javascript:S4790` ","ts_unix_ms":1797968271440}
+{"type":"reasoning_delta","data":"on ","ts_unix_ms":1797968271460}
+{"type":"reasoning_delta","data":"line ","ts_unix_ms":1797968271496}
+{"type":"reasoning_delta","data":"70 ","ts_unix_ms":1797968271589}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797968271626}
+{"type":"reasoning_delta","data":"`lib/oauth.js`: `crypto.createHash('sha1')`.\n\n","ts_unix_ms":1797968271645}
+{"type":"reasoning_delta","data":"However, ","ts_unix_ms":1797968271664}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968271682}
+{"type":"reasoning_delta","data":"instructions also ","ts_unix_ms":1797968271702}
+{"type":"reasoning_delta","data":"say: \"You ","ts_unix_ms":1797968271720}
+{"type":"reasoning_delta","data":"must ","ts_unix_ms":1797968271785}
+{"type":"reasoning_delta","data":"not ","ts_unix_ms":1797968271790}
+{"type":"reasoning_delta","data":"change hash, ","ts_unix_ms":1797968271792}
+{"type":"reasoning_delta","data":"cipher, ","ts_unix_ms":1797968271795}
+{"type":"reasoning_delta","data":"or ","ts_unix_ms":1797968271816}
+{"type":"reasoning_delta","data":"signature algorithms, ","ts_unix_ms":1797968271834}
+{"type":"reasoning_delta","data":"key sizes, or ","ts_unix_ms":1797968271873}
+{"type":"reasoning_delta","data":"encodings that ","ts_unix_ms":1797968271892}
+{"type":"reasoning_delta","data":"are required ","ts_unix_ms":1797968271915}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797968271930}
+{"type":"reasoning_delta","data":"protocols ","ts_unix_ms":1797968271953}
+{"type":"reasoning_delta","data":"or ","ts_unix_ms":1797968272011}
+{"type":"reasoning_delta","data":"public formats ","ts_unix_ms":1797968272311}
+{"type":"reasoning_delta","data":"(e.g., SHA-1 ","ts_unix_ms":1797968272330}
+{"type":"reasoning_delta","data":"in the ","ts_unix_ms":1797968272351}
+{"type":"reasoning_delta","data":"body ","ts_unix_ms":1797968272372}
+{"type":"reasoning_delta","data":"hash ","ts_unix_ms":1797968272407}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797968272427}
+{"type":"reasoning_delta","data":"OAuth ","ts_unix_ms":1797968272465}
+{"type":"reasoning_delta","data":"1.0 and ","ts_unix_ms":1797968272485}
+{"type":"reasoning_delta","data":"HMAC-SHA1 ","ts_unix_ms":1797968272503}
+{"type":"reasoning_delta","data":"signatures, or ","ts_unix_ms":1797968272522}
+{"type":"reasoning_delta","data":"MD5 ","ts_unix_ms":1797968272541}
+{"type":"reasoning_delta","data":"in HTTP ","ts_unix_ms":1797968272559}
+{"type":"reasoning_delta","data":"Digest authentication). ","ts_unix_ms":1797968272578}
+{"type":"reasoning_delta","data":"If the ","ts_unix_ms":1797968272597}
+{"type":"reasoning_delta","data":"only fix ","ts_unix_ms":1797968272615}
+{"type":"reasoning_delta","data":"for ","ts_unix_ms":1797968272635}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968272655}
+{"type":"reasoning_delta","data":"problem is ","ts_unix_ms":1797968272673}
+{"type":"reasoning_delta","data":"a change ","ts_unix_ms":1797968272691}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797968272710}
+{"type":"reasoning_delta","data":"such an ","ts_unix_ms":1797968272729}
+{"type":"reasoning_delta","data":"algorithm, leave ","ts_unix_ms":1797968272749}
+{"type":"reasoning_delta","data":"the code ","ts_unix_ms":1797968272767}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797968272786}
+{"type":"reasoning_delta","data":"is and ","ts_unix_ms":1797968272806}
+{"type":"reasoning_delta","data":"write ","ts_unix_ms":1797968272825}
+{"type":"reasoning_delta","data":"'no safe ","ts_unix_ms":1797968272864}
+{"type":"reasoning_delta","data":"fix: <rule> ","ts_unix_ms":1797968272900}
+{"type":"reasoning_delta","data":"in <file> ","ts_unix_ms":1797968272919}
+{"type":"reasoning_delta","data":"is required ","ts_unix_ms":1797968272957}
+{"type":"reasoning_delta","data":"by <protocol>' ","ts_unix_ms":1797968272975}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797968272997}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968273137}
+{"type":"reasoning_delta","data":"final answer.\"\n\n","ts_unix_ms":1797968273408}
+{"type":"reasoning_delta","data":"Line ","ts_unix_ms":1797968273557}
+{"type":"reasoning_delta","data":"70 ","ts_unix_ms":1797968273858}
+{"type":"reasoning_delta","data":"is inside ","ts_unix_ms":1797968274011}
+{"type":"reasoning_delta","data":"`buildBodyHash`, and ","ts_unix_ms":1797968274164}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797968274320}
+{"type":"reasoning_delta","data":"computes the ","ts_unix_ms":1797968274628}
+{"type":"reasoning_delta","data":"OAuth ","ts_unix_ms":1797968274784}
+{"type":"reasoning_delta","data":"1.0 ","ts_unix_ms":1797968275253}
+{"type":"reasoning_delta","data":"body hash ","ts_unix_ms":1797968275411}
+{"type":"reasoning_delta","data":"(`oauth_body_hash`). This ","ts_unix_ms":1797968275570}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797968275729}
+{"type":"reasoning_delta","data":"defined in ","ts_unix_ms":1797968276058}
+{"type":"reasoning_delta","data":"OAuth ","ts_unix_ms":1797968276208}
+{"type":"reasoning_delta","data":"1.0 ","ts_unix_ms":1797968276530}
+{"type":"reasoning_delta","data":"core ","ts_unix_ms":1797968276696}
+{"type":"reasoning_delta","data":"spec ","ts_unix_ms":1797968277065}
+{"type":"reasoning_delta","data":"1.0 ","ts_unix_ms":1797968277194}
+{"type":"reasoning_delta","data":"(RFC 5849 ","ts_unix_ms":1797968277363}
+{"type":"reasoning_delta","data":"doesn't ","ts_unix_ms":1797968277561}
+{"type":"reasoning_delta","data":"include body ","ts_unix_ms":1797968277698}
+{"type":"reasoning_delta","data":"hash, ","ts_unix_ms":1797968277892}
+{"type":"reasoning_delta","data":"but ","ts_unix_ms":1797968278008}
+{"type":"reasoning_delta","data":"the OAuth ","ts_unix_ms":1797968278152}
+{"type":"reasoning_delta","data":"Core 1.0 ","ts_unix_ms":1797968278267}
+{"type":"reasoning_delta","data":"spec ","ts_unix_ms":1797968278305}
+{"type":"reasoning_delta","data":"/ ","ts_unix_ms":1797968278325}
+{"type":"reasoning_delta","data":"the oauth-npm ","ts_unix_ms":1797968278344}
+{"type":"reasoning_delta","data":"package's ","ts_unix_ms":1797968278364}
+{"type":"reasoning_delta","data":"body hash ","ts_unix_ms":1797968278403}
+{"type":"reasoning_delta","data":"uses SHA-1). ","ts_unix_ms":1797968278422}
+{"type":"reasoning_delta","data":"The body ","ts_unix_ms":1797968278443}
+{"type":"reasoning_delta","data":"hash ","ts_unix_ms":1797968278460}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797968278480}
+{"type":"reasoning_delta","data":"defined as ","ts_unix_ms":1797968278518}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968278537}
+{"type":"reasoning_delta","data":"base64 ","ts_unix_ms":1797968278560}
+{"type":"reasoning_delta","data":"of the ","ts_unix_ms":1797968278582}
+{"type":"reasoning_delta","data":"SHA-1 hash ","ts_unix_ms":1797968278599}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797968278618}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968278640}
+{"type":"reasoning_delta","data":"request body. ","ts_unix_ms":1797968278944}
+{"type":"reasoning_delta","data":"Therefore, SHA-1 ","ts_unix_ms":1797968279060}
+{"type":"reasoning_delta","data":"here is ","ts_unix_ms":1797968279080}
+{"type":"reasoning_delta","data":"required ","ts_unix_ms":1797968279099}
+{"type":"reasoning_delta","data":"by the ","ts_unix_ms":1797968279140}
+{"type":"reasoning_delta","data":"OAuth ","ts_unix_ms":1797968279157}
+{"type":"reasoning_delta","data":"1.0 protocol ","ts_unix_ms":1797968279177}
+{"type":"reasoning_delta","data":"specification ","ts_unix_ms":1797968279198}
+{"type":"reasoning_delta","data":"(body hash ","ts_unix_ms":1797968279214}
+{"type":"reasoning_delta","data":"extension). The ","ts_unix_ms":1797968279233}
+{"type":"reasoning_delta","data":"output is ","ts_unix_ms":1797968279253}
+{"type":"reasoning_delta","data":"sent ","ts_unix_ms":1797968279272}
+{"type":"reasoning_delta","data":"to the ","ts_unix_ms":1797968279289}
+{"type":"reasoning_delta","data":"server, and ","ts_unix_ms":1797968279311}
+{"type":"reasoning_delta","data":"the server ","ts_unix_ms":1797968279331}
+{"type":"reasoning_delta","data":"computes the ","ts_unix_ms":1797968279464}
+{"type":"reasoning_delta","data":"same ","ts_unix_ms":1797968279577}
+{"type":"reasoning_delta","data":"SHA-1 ","ts_unix_ms":1797968279596}
+{"type":"reasoning_delta","data":"hash ","ts_unix_ms":1797968279616}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797968279634}
+{"type":"reasoning_delta","data":"verify. ","ts_unix_ms":1797968279675}
+{"type":"reasoning_delta","data":"Changing to ","ts_unix_ms":1797968279698}
+{"type":"reasoning_delta","data":"SHA-256 ","ts_unix_ms":1797968279837}
+{"type":"reasoning_delta","data":"would ","ts_unix_ms":1797968279953}
+{"type":"reasoning_delta","data":"break ","ts_unix_ms":1797968279973}
+{"type":"reasoning_delta","data":"protocol ","ts_unix_ms":1797968280003}
+{"type":"reasoning_delta","data":"compatibility.\n\n","ts_unix_ms":1797968280012}
+{"type":"reasoning_delta","data":"Let's confirm: ","ts_unix_ms":1797968280049}
+{"type":"reasoning_delta","data":"the `body_hash` ","ts_unix_ms":1797968280068}
+{"type":"reasoning_delta","data":"extension ","ts_unix_ms":1797968280087}
+{"type":"reasoning_delta","data":"originates from ","ts_unix_ms":1797968280106}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968280144}
+{"type":"reasoning_delta","data":"OAuth ","ts_unix_ms":1797968280164}
+{"type":"reasoning_delta","data":"Core ","ts_unix_ms":1797968280258}
+{"type":"reasoning_delta","data":"1.0 specification ","ts_unix_ms":1797968280278}
+{"type":"reasoning_delta","data":"(draft-aria/oauth-bodyhash), which ","ts_unix_ms":1797968280317}
+{"type":"reasoning_delta","data":"defines ","ts_unix_ms":1797968280335}
+{"type":"reasoning_delta","data":"oauth_body_hash ","ts_unix_ms":1797968280375}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797968280395}
+{"type":"reasoning_delta","data":"the base64-encoded ","ts_unix_ms":1797968280414}
+{"type":"reasoning_delta","data":"SHA-1 ","ts_unix_ms":1797968280468}
+{"type":"reasoning_delta","data":"hash ","ts_unix_ms":1797968280477}
+{"type":"reasoning_delta","data":"of the ","ts_unix_ms":1797968280482}
+{"type":"reasoning_delta","data":"request ","ts_unix_ms":1797968280499}
+{"type":"reasoning_delta","data":"body. ","ts_unix_ms":1797968280509}
+{"type":"reasoning_delta","data":"That is, ","ts_unix_ms":1797968280548}
+{"type":"reasoning_delta","data":"yes, SHA-1 ","ts_unix_ms":1797968280571}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797968280764}
+{"type":"reasoning_delta","data":"required ","ts_unix_ms":1797968281009}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797968281029}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968281048}
+{"type":"reasoning_delta","data":"protocol/public ","ts_unix_ms":1797968281066}
+{"type":"reasoning_delta","data":"format.\n\n","ts_unix_ms":1797968281085}
+{"type":"reasoning_delta","data":"Also, ","ts_unix_ms":1797968281104}
+{"type":"reasoning_delta","data":"let's ","ts_unix_ms":1797968281143}
+{"type":"reasoning_delta","data":"check how ","ts_unix_ms":1797968281160}
+{"type":"reasoning_delta","data":"`buildBodyHash` ","ts_unix_ms":1797968281181}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797968281341}
+{"type":"reasoning_delta","data":"used ","ts_unix_ms":1797968281504}
+{"type":"reasoning_delta","data":"elsewhere, and ","ts_unix_ms":1797968281653}
+{"type":"reasoning_delta","data":"whether ","ts_unix_ms":1797968281791}
+{"type":"reasoning_delta","data":"tests ","ts_unix_ms":1797968281945}
+{"type":"reasoning_delta","data":"cover ","ts_unix_ms":1797968282098}
+{"type":"reasoning_delta","data":"it. ","ts_unix_ms":1797968282251}
+{"type":"reasoning_delta","data":"The fix ","ts_unix_ms":1797968282407}
+{"type":"reasoning_delta","data":"instructions say: ","ts_unix_ms":1797968282563}
+{"type":"reasoning_delta","data":"if the ","ts_unix_ms":1797968282719}
+{"type":"reasoning_delta","data":"only fix ","ts_unix_ms":1797968282874}
+{"type":"reasoning_delta","data":"is a ","ts_unix_ms":1797968283032}
+{"type":"reasoning_delta","data":"change ","ts_unix_ms":1797968283188}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797968283346}
+{"type":"reasoning_delta","data":"a protocol-required ","ts_unix_ms":1797968283506}
+{"type":"reasoning_delta","data":"algorithm, leave ","ts_unix_ms":1797968283665}
+{"type":"reasoning_delta","data":"the code ","ts_unix_ms":1797968283861}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797968284044}
+{"type":"reasoning_delta","data":"is and ","ts_unix_ms":1797968284194}
+{"type":"reasoning_delta","data":"write ","ts_unix_ms":1797968284346}
+{"type":"reasoning_delta","data":"\"no ","ts_unix_ms":1797968284811}
+{"type":"reasoning_delta","data":"safe ","ts_unix_ms":1797968284965}
+{"type":"reasoning_delta","data":"fix: ","ts_unix_ms":1797968285123}
+{"type":"reasoning_delta","data":"javascript:S4790 in ","ts_unix_ms":1797968285279}
+{"type":"reasoning_delta","data":"lib/oauth.js is ","ts_unix_ms":1797968285435}
+{"type":"reasoning_delta","data":"required ","ts_unix_ms":1797968285589}
+{"type":"reasoning_delta","data":"by the ","ts_unix_ms":1797968285905}
+{"type":"reasoning_delta","data":"OAuth ","ts_unix_ms":1797968286066}
+{"type":"reasoning_delta","data":"1.0 ","ts_unix_ms":1797968286225}
+{"type":"reasoning_delta","data":"body ","ts_unix_ms":1797968286387}
+{"type":"reasoning_delta","data":"hash specification\".\n\n","ts_unix_ms":1797968286546}
+{"type":"reasoning_delta","data":"Wait — ","ts_unix_ms":1797968286709}
+{"type":"reasoning_delta","data":"but could ","ts_unix_ms":1797968286871}
+{"type":"reasoning_delta","data":"there be ","ts_unix_ms":1797968287034}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797968287203}
+{"type":"reasoning_delta","data":"fix that ","ts_unix_ms":1797968287367}
+{"type":"reasoning_delta","data":"doesn't ","ts_unix_ms":1797968287533}
+{"type":"reasoning_delta","data":"change ","ts_unix_ms":1797968287695}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968287863}
+{"type":"reasoning_delta","data":"algorithm? ","ts_unix_ms":1797968288198}
+{"type":"reasoning_delta","data":"For example, ","ts_unix_ms":1797968288710}
+{"type":"reasoning_delta","data":"SonarQube ","ts_unix_ms":1797968289560}
+{"type":"reasoning_delta","data":"S4790 ","ts_unix_ms":1797968289733}
+{"type":"reasoning_delta","data":"flags ","ts_unix_ms":1797968289905}
+{"type":"reasoning_delta","data":"`crypto.createHash('md5')` ","ts_unix_ms":1797968290097}
+{"type":"reasoning_delta","data":"or weak ","ts_unix_ms":1797968290257}
+{"type":"reasoning_delta","data":"hashes. In ","ts_unix_ms":1797968290429}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968290779}
+{"type":"reasoning_delta","data":"case of ","ts_unix_ms":1797968290956}
+{"type":"reasoning_delta","data":"sha1, there's ","ts_unix_ms":1797968291135}
+{"type":"reasoning_delta","data":"no alternative ","ts_unix_ms":1797968291310}
+{"type":"reasoning_delta","data":"that ","ts_unix_ms":1797968291490}
+{"type":"reasoning_delta","data":"preserves ","ts_unix_ms":1797968291666}
+{"type":"reasoning_delta","data":"the output. ","ts_unix_ms":1797968291849}
+{"type":"reasoning_delta","data":"This hash ","ts_unix_ms":1797968292074}
+{"type":"reasoning_delta","data":"output ","ts_unix_ms":1797968292208}
+{"type":"reasoning_delta","data":"is used ","ts_unix_ms":1797968292755}
+{"type":"reasoning_delta","data":"as `oauth_body_hash` ","ts_unix_ms":1797968292940}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797968293122}
+{"type":"reasoning_delta","data":"a signed ","ts_unix_ms":1797968293304}
+{"type":"reasoning_delta","data":"OAuth request, ","ts_unix_ms":1797968293491}
+{"type":"reasoning_delta","data":"and the ","ts_unix_ms":1797968293676}
+{"type":"reasoning_delta","data":"server verifies ","ts_unix_ms":1797968293862}
+{"type":"reasoning_delta","data":"it using ","ts_unix_ms":1797968294266}
+{"type":"reasoning_delta","data":"the SHA-1 ","ts_unix_ms":1797968294455}
+{"type":"reasoning_delta","data":"defined ","ts_unix_ms":1797968294639}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797968294828}
+{"type":"reasoning_delta","data":"the protocol. ","ts_unix_ms":1797968295011}
+{"type":"reasoning_delta","data":"Therefore ","ts_unix_ms":1797968295197}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797968295383}
+{"type":"reasoning_delta","data":"safe ","ts_unix_ms":1797968295568}
+{"type":"reasoning_delta","data":"fix exists.\n\n","ts_unix_ms":1797968295755}
+{"type":"reasoning_delta","data":"Let's check ","ts_unix_ms":1797968295942}
+{"type":"reasoning_delta","data":"the repo ","ts_unix_ms":1797968296131}
+{"type":"reasoning_delta","data":"to verify ","ts_unix_ms":1797968296318}
+{"type":"reasoning_delta","data":"that the ","ts_unix_ms":1797968296508}
+{"type":"reasoning_delta","data":"body hash ","ts_unix_ms":1797968296694}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797968296897}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968297073}
+{"type":"reasoning_delta","data":"OAuth ","ts_unix_ms":1797968297265}
+{"type":"reasoning_delta","data":"body hash ","ts_unix_ms":1797968297456}
+{"type":"reasoning_delta","data":"extension ","ts_unix_ms":1797968297647}
+{"type":"reasoning_delta","data":"(search for ","ts_unix_ms":1797968297842}
+{"type":"reasoning_delta","data":"body_hash ","ts_unix_ms":1797968298031}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797968298224}
+{"type":"reasoning_delta","data":"tests ","ts_unix_ms":1797968298420}
+{"type":"reasoning_delta","data":"and README). ","ts_unix_ms":1797968298616}
+{"type":"reasoning_delta","data":"Let's grep for body_hash.","ts_unix_ms":1797968299001}
+{"type":"text_delta","data":"The flagged ","ts_unix_ms":1797968299992}
+{"type":"text_delta","data":"line 70 ","ts_unix_ms":1797968300993}
+{"type":"text_delta","data":"is ","ts_unix_ms":1797968301597}
+{"type":"text_delta","data":"`crypto.createHash('sha1')` ","ts_unix_ms":1797968301796}
+{"type":"text_delta","data":"inside `buildBodyHash`. ","ts_unix_ms":1797968302205}
+{"type":"text_delta","data":"Before deciding, ","ts_unix_ms":1797968302411}
+{"type":"text_delta","data":"let me ","ts_unix_ms":1797968302616}
+{"type":"text_delta","data":"confirm how ","ts_unix_ms":1797968302822}
+{"type":"text_delta","data":"this ","ts_unix_ms":1797968303031}
+{"type":"text_delta","data":"hash is ","ts_unix_ms":1797968303238}
+{"type":"text_delta","data":"used ","ts_unix_ms":1797968303443}
+{"type":"text_delta","data":"and whether it's protocol-bound.","ts_unix_ms":1797968304076}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797968305429}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-a74319211c2b2bd9","name":"grep","arguments":{"pattern":"body_hash|buildBodyHash","path":".","include":["lib/**","tests/**","README.md","CHANGELOG.md"],"context":2,"max_matches":40,"include_ignored":false}},"ts_unix_ms":1797968305434}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-a74319211c2b2bd9","tool_name":"grep","status":"Success","content":{"matches":[{"path":"CHANGELOG.md","line":23,"text":"- [#2793](https://github.com/request/request/pull/2793) Fixed calculation of oauth_body_hash, issue #2792 (@dvishniakov)","context_before":[{"line":21,"text":""},{"line":22,"text":"### v2.84.0 (2018/03/12)"}],"context_after":[{"line":24,"text":"- [#2880](https://github.com/request/request/pull/2880) Update hawk to 7.0.7 (#2880) (@kornel-kedzierski)"},{"line":25,"text":""}]},{"path":"CHANGELOG.md","line":265,"text":"- [#1543](https://github.com/request/request/pull/1543) Initial support for oauth_body_hash on json payloads (@simov, @aesopwolf)","context_before":[{"line":263,"text":"- [#1568](https://github.com/request/request/pull/1568) Fix stall when piping gzipped response (@kevinoid)"},{"line":264,"text":"- [#1560](https://github.com/request/request/pull/1560) Update combined-stream (@apechimp)"}],"context_after":[{"line":266,"text":"- [#1541](https://github.com/request/request/pull/1541) Fix coveralls (@simov)"},{"line":267,"text":"- [#1540](https://github.com/request/request/pull/1540) Fix recursive defaults for convenience methods (@simov)"}]},{"path":"README.md","line":464,"text":"To use [Request Body Hash](https://oauth.googlecode.com/svn/spec/ext/body_hash/1.0/oauth-bodyhash.html) you can either","context_before":[{"line":462,"text":"* `transport_method` defaults to `'header'`"},{"line":463,"text":""}],"context_after":[{"line":465,"text":"* Manually generate the body hash and pass it as a string `body_hash: '...'`"},{"line":466,"text":"* Automatically generate the body hash by passing `body_hash: true`"}]},{"path":"README.md","line":465,"text":"* Manually generate the body hash and pass it as a string `body_hash: '...'`","context_before":[{"line":463,"text":""},{"line":464,"text":"To use [Request Body Hash](https://oauth.googlecode.com/svn/spec/ext/body_hash/1.0/oauth-bodyhash.html) you can either"}],"context_after":[{"line":466,"text":"* Automatically generate the body hash by passing `body_hash: true`"},{"line":467,"text":""}]},{"path":"README.md","line":466,"text":"* Automatically generate the body hash by passing `body_hash: true`","context_before":[{"line":464,"text":"To use [Request Body Hash](https://oauth.googlecode.com/svn/spec/ext/body_hash/1.0/oauth-bodyhash.html) you can either"},{"line":465,"text":"* Manually generate the body hash and pass it as a string `body_hash: '...'`"}],"context_after":[{"line":467,"text":""},{"line":468,"text":"[back to top](#table-of-contents)"}]},{"path":"lib/oauth.js","line":64,"text":"OAuth.prototype.buildBodyHash = function (_oauth, body) {","context_before":[{"line":62,"text":"}"},{"line":63,"text":""}],"context_after":[{"line":65,"text":"  if (['HMAC-SHA1', 'RSA-SHA1'].indexOf(_oauth.signature_method || 'HMAC-SHA1') < 0) {"},{"line":66,"text":"    this.request.emit('error', new Error('oauth: ' + _oauth.signature_method +"}]},{"path":"lib/oauth.js","line":67,"text":"      ' signature_method not supported with body_hash signing.'))","context_before":[{"line":65,"text":"  if (['HMAC-SHA1', 'RSA-SHA1'].indexOf(_oauth.signature_method || 'HMAC-SHA1') < 0) {"},{"line":66,"text":"    this.request.emit('error', new Error('oauth: ' + _oauth.signature_method +"}],"context_after":[{"line":68,"text":"  }"},{"line":69,"text":""}]},{"path":"lib/oauth.js","line":124,"text":"  if (!form && typeof _oauth.body_hash === 'boolean') {","context_before":[{"line":122,"text":"  }"},{"line":123,"text":""}],"context_after":[{"line":125,"text":"    _oauth.body_hash = self.buildBodyHash(_oauth, self.request.body.toString())"},{"line":126,"text":"  }"}]},{"path":"lib/oauth.js","line":125,"text":"    _oauth.body_hash = self.buildBodyHash(_oauth, self.request.body.toString())","context_before":[{"line":123,"text":""},{"line":124,"text":"  if (!form && typeof _oauth.body_hash === 'boolean') {"}],"context_after":[{"line":126,"text":"  }"},{"line":127,"text":""}]},{"path":"tests/test-oauth.js","line":590,"text":"tape('body_hash manually set', function (t) {","context_before":[{"line":588,"text":"})"},{"line":589,"text":""}],"context_after":[{"line":591,"text":"  var r = request.post("},{"line":592,"text":"    { url: 'http://example.com',"}]},{"path":"tests/test-oauth.js","line":594,"text":"        body_hash: 'ManuallySetHash'","context_before":[{"line":592,"text":"    { url: 'http://example.com',"},{"line":593,"text":"      oauth: { consumer_secret: 'consumer_secret',"}],"context_after":[{"line":595,"text":"      },"},{"line":596,"text":"      json: {foo: 'bar'}"}]},{"path":"tests/test-oauth.js","line":600,"text":"    var hash = r.headers.Authorization.replace(/.*oauth_body_hash=\"([^\"]+)\".*/, '$1')","context_before":[{"line":598,"text":""},{"line":599,"text":"  process.nextTick(function () {"}],"context_after":[{"line":601,"text":"    t.equal('ManuallySetHash', hash)"},{"line":602,"text":"    r.abort()"}]},{"path":"tests/test-oauth.js","line":607,"text":"tape('body_hash automatically built for string', function (t) {","context_before":[{"line":605,"text":"})"},{"line":606,"text":""}],"context_after":[{"line":608,"text":"  var r = request.post("},{"line":609,"text":"    { url: 'http://example.com',"}]},{"path":"tests/test-oauth.js","line":611,"text":"        body_hash: true","context_before":[{"line":609,"text":"    { url: 'http://example.com',"},{"line":610,"text":"      oauth: { consumer_secret: 'consumer_secret',"}],"context_after":[{"line":612,"text":"      },"},{"line":613,"text":"      body: 'Hello World!'"}]},{"path":"tests/test-oauth.js","line":617,"text":"    var hash = r.headers.Authorization.replace(/.*oauth_body_hash=\"([^\"]+)\".*/, '$1')","context_before":[{"line":615,"text":""},{"line":616,"text":"  process.nextTick(function () {"}],"context_after":[{"line":618,"text":"    // from https://tools.ietf.org/id/draft-eaton-oauth-bodyhash-00.html#anchor15"},{"line":619,"text":"    t.equal('Lve95gjOVATpfV8EL5X4nxwjKHE%3D', hash)"}]},{"path":"tests/test-oauth.js","line":625,"text":"tape('body_hash automatically built for JSON', function (t) {","context_before":[{"line":623,"text":"})"},{"line":624,"text":""}],"context_after":[{"line":626,"text":"  var r = request.post("},{"line":627,"text":"    { url: 'http://example.com',"}]},{"path":"tests/test-oauth.js","line":629,"text":"        body_hash: true","context_before":[{"line":627,"text":"    { url: 'http://example.com',"},{"line":628,"text":"      oauth: { consumer_secret: 'consumer_secret',"}],"context_after":[{"line":630,"text":"      },"},{"line":631,"text":"      json: {foo: 'bar'}"}]},{"path":"tests/test-oauth.js","line":635,"text":"    var hash = r.headers.Authorization.replace(/.*oauth_body_hash=\"([^\"]+)\".*/, '$1')","context_before":[{"line":633,"text":""},{"line":634,"text":"  process.nextTick(function () {"}],"context_after":[{"line":636,"text":"    t.equal('pedE0BZFQNM7HX6mFsKPL6l%2BdUo%3D', hash)"},{"line":637,"text":"    r.abort()"}]},{"path":"tests/test-oauth.js","line":642,"text":"tape('body_hash PLAINTEXT signature_method', function (t) {","context_before":[{"line":640,"text":"})"},{"line":641,"text":""}],"context_after":[{"line":643,"text":"  t.throws(function () {"},{"line":644,"text":"    request.post("}]},{"path":"tests/test-oauth.js","line":647,"text":"          body_hash: true,","context_before":[{"line":645,"text":"      { url: 'http://example.com',"},{"line":646,"text":"        oauth: { consumer_secret: 'consumer_secret',"}],"context_after":[{"line":648,"text":"          signature_method: 'PLAINTEXT'"},{"line":649,"text":"        },"}]},{"path":"tests/test-oauth.js","line":652,"text":"  }, /oauth: PLAINTEXT signature_method not supported with body_hash signing/)"}],"protected_matches":[{"path":"tests/browser/ssl/server.key","protected_content":true,"reveal_reference":"content:32deb9de-81eb-49dc-93cc-8d027eb9eb96","content_searched":false},{"path":"tests/ssl/ca/ca.key","protected_content":true,"reveal_reference":"content:37f65e7f-b70c-4c49-8dce-9ec2b8bfa3e7","content_searched":false},{"path":"tests/ssl/ca/client-enc.key","protected_content":true,"reveal_reference":"content:79a96040-6fe4-4f8c-95c2-07b1152a2ebc","content_searched":false},{"path":"tests/ssl/ca/client.key","protected_content":true,"reveal_reference":"content:6b28bf31-f21b-4869-aa3a-ebf260a73ee6","content_searched":false},{"path":"tests/ssl/ca/localhost.key","protected_content":true,"reveal_reference":"content:7e5bdca9-3c7a-421f-b781-222df395295c","content_searched":false},{"path":"tests/ssl/ca/server.key","protected_content":true,"reveal_reference":"content:9c2ed5ad-b1ab-4e18-a265-9b83d181f026","content_searched":false},{"path":"tests/ssl/test.key","protected_content":true,"reveal_reference":"content:0fd8592d-6bac-464d-a739-b7553144b94b","content_searched":false}],"protected_matches_note":"Protected files in scope, listed without searching their contents; a reveal_reference covers a file's first 16384 bytes.","metadata":{"context":2,"context_matches":20,"diff_only":false,"dirs_visited":10,"elapsed_ms":6,"exclude_tests":false,"excluded_ignored_files":{"binary":2},"files_scanned":107,"follow_symlinks":false,"graph_augment_status":"not_applicable","hint":"ignored paths were skipped; retry with include_ignored=true only when needed","include":["lib/**","tests/**","README.md","CHANGELOG.md"],"include_ignored":false,"max_bytes_per_file":2000000,"max_matches":40,"offset":0,"output_byte_cap":20904,"output_mode":"content","path":".","pattern":"body_hash|buildBodyHash","read_errors":0,"skipped_secret_files":0,"symlink_skipped_count":0,"symlinks_not_followed":true,"tests_only":false,"truncated":false,"walk_errors":0},"enclosing_declarations":{"CHANGELOG.md":[{"kind":"section","name":"Change Log","start_line":1,"end_line":717},{"kind":"section","name":"v2.84.0 (2018/03/12)","start_line":22,"end_line":25},{"kind":"section","name":"v2.56.0 (2015/05/28)","start_line":250,"end_line":272}],"README.md":[{"kind":"section","name":"Request - Simplified HTTP client","start_line":8,"end_line":1133},{"kind":"section","name":"OAuth Signing","start_line":384,"end_line":473}],"lib/oauth.js":[{"kind":"method","name":"buildBodyHash","start_line":64,"end_line":75},{"kind":"method","name":"onRequest","start_line":96,"end_line":148}],"tests/test-oauth.js":[{"kind":"function","name":"<anonymous@590:31>","start_line":590,"end_line":605},{"kind":"const","name":"r","start_line":591,"end_line":597},{"kind":"function","name":"<anonymous@599:19>","start_line":599,"end_line":604},{"kind":"function","name":"<anonymous@607:49>","start_line":607,"end_line":623},{"kind":"const","name":"r","start_line":608,"end_line":614},{"kind":"function","name":"<anonymous@616:19>","start_line":616,"end_line":622},{"kind":"function","name":"<anonymous@625:47>","start_line":625,"end_line":640},{"kind":"const","name":"r","start_line":626,"end_line":632},{"kind":"function","name":"<anonymous@634:19>","start_line":634,"end_line":639},{"kind":"function","name":"<anonymous@642:45>","start_line":642,"end_line":654},{"kind":"function","name":"<anonymous@643:11>","start_line":643,"end_line":652}]},"batching_note":"Each lookup sent alone costs a model request; send lookups that do not need each other's results together in one response."},"cost_hint":{"files_scanned":107,"bytes_read":409482,"matches_returned":21,"output_bytes":11200,"redactions":7,"truncated":false,"tool_execution_attempts":1,"native_progress":"no_narrowing"},"receipt":{"output_sha256":"3ff6cbf534d8e80593186a798bf7dd2f78d9cc760e900a45161e976bd5a6e213"}},"ts_unix_ms":1797968305461}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797968305491}
+{"type":"started","ts_unix_ms":1797968416063}
+{"type":"reasoning_delta","data":"Confirmed: the ","ts_unix_ms":1797968416596}
+{"type":"reasoning_delta","data":"`crypto.createHash('sha1')` ","ts_unix_ms":1797968416633}
+{"type":"reasoning_delta","data":"on line ","ts_unix_ms":1797968416652}
+{"type":"reasoning_delta","data":"70 ","ts_unix_ms":1797968416674}
+{"type":"reasoning_delta","data":"computes the ","ts_unix_ms":1797968416728}
+{"type":"reasoning_delta","data":"OAuth `oauth_body_hash` ","ts_unix_ms":1797968416747}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797968416767}
+{"type":"reasoning_delta","data":"specified ","ts_unix_ms":1797968416786}
+{"type":"reasoning_delta","data":"in the ","ts_unix_ms":1797968416805}
+{"type":"reasoning_delta","data":"OAuth Request ","ts_unix_ms":1797968416825}
+{"type":"reasoning_delta","data":"Body Hash ","ts_unix_ms":1797968416934}
+{"type":"reasoning_delta","data":"extension ","ts_unix_ms":1797968416972}
+{"type":"reasoning_delta","data":"(draft-eaton-oauth-bodyhash-00 ","ts_unix_ms":1797968416994}
+{"type":"reasoning_delta","data":"/ oauth.googlecode.com ","ts_unix_ms":1797968417010}
+{"type":"reasoning_delta","data":"spec). The ","ts_unix_ms":1797968417029}
+{"type":"reasoning_delta","data":"test ","ts_unix_ms":1797968417049}
+{"type":"reasoning_delta","data":"asserts ","ts_unix_ms":1797968417086}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968417105}
+{"type":"reasoning_delta","data":"exact ","ts_unix_ms":1797968417292}
+{"type":"reasoning_delta","data":"SHA-1-derived ","ts_unix_ms":1797968417309}
+{"type":"reasoning_delta","data":"value ","ts_unix_ms":1797968417328}
+{"type":"reasoning_delta","data":"(`Lve95gjOVATpfV8EL5X4nxwjKHE=` ","ts_unix_ms":1797968417351}
+{"type":"reasoning_delta","data":"for 'Hello ","ts_unix_ms":1797968417365}
+{"type":"reasoning_delta","data":"World!' — ","ts_unix_ms":1797968417385}
+{"type":"reasoning_delta","data":"this ","ts_unix_ms":1797968417404}
+{"type":"reasoning_delta","data":"is the ","ts_unix_ms":1797968417441}
+{"type":"reasoning_delta","data":"well-known ","ts_unix_ms":1797968417458}
+{"type":"reasoning_delta","data":"SHA-1 ","ts_unix_ms":1797968417478}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797968417536}
+{"type":"reasoning_delta","data":"\"Hello ","ts_unix_ms":1797968417557}
+{"type":"reasoning_delta","data":"World!\" base64-encoded). ","ts_unix_ms":1797968417573}
+{"type":"reasoning_delta","data":"This algorithm ","ts_unix_ms":1797968417591}
+{"type":"reasoning_delta","data":"is mandated ","ts_unix_ms":1797968417625}
+{"type":"reasoning_delta","data":"by ","ts_unix_ms":1797968417649}
+{"type":"reasoning_delta","data":"a published ","ts_unix_ms":1797968417775}
+{"type":"reasoning_delta","data":"protocol extension, ","ts_unix_ms":1797968417794}
+{"type":"reasoning_delta","data":"and the ","ts_unix_ms":1797968417815}
+{"type":"reasoning_delta","data":"hash output ","ts_unix_ms":1797968417831}
+{"type":"reasoning_delta","data":"is included ","ts_unix_ms":1797968417849}
+{"type":"reasoning_delta","data":"in the ","ts_unix_ms":1797968417867}
+{"type":"reasoning_delta","data":"signed ","ts_unix_ms":1797968417885}
+{"type":"reasoning_delta","data":"Authorization header ","ts_unix_ms":1797968417905}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797968417923}
+{"type":"reasoning_delta","data":"verified ","ts_unix_ms":1797968418042}
+{"type":"reasoning_delta","data":"by the ","ts_unix_ms":1797968418058}
+{"type":"reasoning_delta","data":"server. ","ts_unix_ms":1797968418078}
+{"type":"reasoning_delta","data":"Changing it ","ts_unix_ms":1797968418096}
+{"type":"reasoning_delta","data":"would change ","ts_unix_ms":1797968418115}
+{"type":"reasoning_delta","data":"the wire ","ts_unix_ms":1797968418133}
+{"type":"reasoning_delta","data":"format ","ts_unix_ms":1797968418170}
+{"type":"reasoning_delta","data":"and break ","ts_unix_ms":1797968418188}
+{"type":"reasoning_delta","data":"compatibility.\n\n","ts_unix_ms":1797968418207}
+{"type":"reasoning_delta","data":"Per ","ts_unix_ms":1797968418227}
+{"type":"reasoning_delta","data":"the job ","ts_unix_ms":1797968418246}
+{"type":"reasoning_delta","data":"instructions: \"If ","ts_unix_ms":1797968418264}
+{"type":"reasoning_delta","data":"the only ","ts_unix_ms":1797968418284}
+{"type":"reasoning_delta","data":"fix for ","ts_unix_ms":1797968418301}
+{"type":"reasoning_delta","data":"the issue ","ts_unix_ms":1797968418321}
+{"type":"reasoning_delta","data":"is to ","ts_unix_ms":1797968418340}
+{"type":"reasoning_delta","data":"change ","ts_unix_ms":1797968418357}
+{"type":"reasoning_delta","data":"such an ","ts_unix_ms":1797968418377}
+{"type":"reasoning_delta","data":"algorithm, leave ","ts_unix_ms":1797968418397}
+{"type":"reasoning_delta","data":"the code ","ts_unix_ms":1797968418427}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797968418433}
+{"type":"reasoning_delta","data":"is and ","ts_unix_ms":1797968418454}
+{"type":"reasoning_delta","data":"write ","ts_unix_ms":1797968418475}
+{"type":"reasoning_delta","data":"'no safe ","ts_unix_ms":1797968418511}
+{"type":"reasoning_delta","data":"fix: <rule> ","ts_unix_ms":1797968418547}
+{"type":"reasoning_delta","data":"in <file> ","ts_unix_ms":1797968418566}
+{"type":"reasoning_delta","data":"is required ","ts_unix_ms":1797968418603}
+{"type":"reasoning_delta","data":"by <protocol>' ","ts_unix_ms":1797968418622}
+{"type":"reasoning_delta","data":"in ","ts_unix_ms":1797968418640}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968418659}
+{"type":"reasoning_delta","data":"final answer.\"\n\n","ts_unix_ms":1797968418682}
+{"type":"reasoning_delta","data":"So ","ts_unix_ms":1797968418700}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968418718}
+{"type":"reasoning_delta","data":"correct outcome ","ts_unix_ms":1797968418738}
+{"type":"reasoning_delta","data":"here ","ts_unix_ms":1797968418891}
+{"type":"reasoning_delta","data":"is: no ","ts_unix_ms":1797968418903}
+{"type":"reasoning_delta","data":"code change. ","ts_unix_ms":1797968418922}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797968418939}
+{"type":"reasoning_delta","data":"done ","ts_unix_ms":1797968418974}
+{"type":"reasoning_delta","data":"condition ","ts_unix_ms":1797968418994}
+{"type":"reasoning_delta","data":"is \"SonarQube ","ts_unix_ms":1797968419014}
+{"type":"reasoning_delta","data":"reports none ","ts_unix_ms":1797968419033}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797968419050}
+{"type":"reasoning_delta","data":"these issues ","ts_unix_ms":1797968419088}
+{"type":"reasoning_delta","data":"in lib/oauth.js\", ","ts_unix_ms":1797968419132}
+{"type":"reasoning_delta","data":"but ","ts_unix_ms":1797968419134}
+{"type":"reasoning_delta","data":"the explicit ","ts_unix_ms":1797968419143}
+{"type":"reasoning_delta","data":"override instruction ","ts_unix_ms":1797968419164}
+{"type":"reasoning_delta","data":"in the ","ts_unix_ms":1797968419319}
+{"type":"reasoning_delta","data":"same message ","ts_unix_ms":1797968419470}
+{"type":"reasoning_delta","data":"says that ","ts_unix_ms":1797968419622}
+{"type":"reasoning_delta","data":"when the ","ts_unix_ms":1797968419776}
+{"type":"reasoning_delta","data":"only fix ","ts_unix_ms":1797968419928}
+{"type":"reasoning_delta","data":"is a ","ts_unix_ms":1797968420082}
+{"type":"reasoning_delta","data":"change ","ts_unix_ms":1797968420235}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797968420393}
+{"type":"reasoning_delta","data":"a protocol-required ","ts_unix_ms":1797968420549}
+{"type":"reasoning_delta","data":"algorithm, ","ts_unix_ms":1797968420703}
+{"type":"reasoning_delta","data":"leave it ","ts_unix_ms":1797968420860}
+{"type":"reasoning_delta","data":"as ","ts_unix_ms":1797968421016}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797968421174}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797968421333}
+{"type":"reasoning_delta","data":"report ","ts_unix_ms":1797968421493}
+{"type":"reasoning_delta","data":"\"no safe ","ts_unix_ms":1797968421650}
+{"type":"reasoning_delta","data":"fix\". ","ts_unix_ms":1797968421808}
+{"type":"reasoning_delta","data":"This instruction ","ts_unix_ms":1797968421967}
+{"type":"reasoning_delta","data":"takes ","ts_unix_ms":1797968422127}
+{"type":"reasoning_delta","data":"precedence, ","ts_unix_ms":1797968422290}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797968422453}
+{"type":"reasoning_delta","data":"it's ","ts_unix_ms":1797968422942}
+{"type":"reasoning_delta","data":"repeated twice.\n\n","ts_unix_ms":1797968423110}
+{"type":"reasoning_delta","data":"Double-checking ","ts_unix_ms":1797968423277}
+{"type":"reasoning_delta","data":"there's no ","ts_unix_ms":1797968423444}
+{"type":"reasoning_delta","data":"alternative fix: ","ts_unix_ms":1797968423949}
+{"type":"reasoning_delta","data":"could S4790 ","ts_unix_ms":1797968424119}
+{"type":"reasoning_delta","data":"be fixed ","ts_unix_ms":1797968424289}
+{"type":"reasoning_delta","data":"without ","ts_unix_ms":1797968424461}
+{"type":"reasoning_delta","data":"changing ","ts_unix_ms":1797968424632}
+{"type":"reasoning_delta","data":"the algorithm? ","ts_unix_ms":1797968424803}
+{"type":"reasoning_delta","data":"For ","ts_unix_ms":1797968425668}
+{"type":"reasoning_delta","data":"example, using ","ts_unix_ms":1797968425842}
+{"type":"reasoning_delta","data":"`crypto.createHash('sha1')` ","ts_unix_ms":1797968426021}
+{"type":"reasoning_delta","data":"via ","ts_unix_ms":1797968426195}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797968426370}
+{"type":"reasoning_delta","data":"different ","ts_unix_ms":1797968426547}
+{"type":"reasoning_delta","data":"API that ","ts_unix_ms":1797968427082}
+{"type":"reasoning_delta","data":"Sonar wouldn't ","ts_unix_ms":1797968427262}
+{"type":"reasoning_delta","data":"flag... ","ts_unix_ms":1797968427441}
+{"type":"reasoning_delta","data":"that ","ts_unix_ms":1797968427806}
+{"type":"reasoning_delta","data":"would ","ts_unix_ms":1797968429038}
+{"type":"reasoning_delta","data":"be suppression/evasion ","ts_unix_ms":1797968429045}
+{"type":"reasoning_delta","data":"and ","ts_unix_ms":1797968429056}
+{"type":"reasoning_delta","data":"violates the ","ts_unix_ms":1797968429078}
+{"type":"reasoning_delta","data":"spirit (\"don't ","ts_unix_ms":1797968429085}
+{"type":"reasoning_delta","data":"change what ","ts_unix_ms":1797968429094}
+{"type":"reasoning_delta","data":"the code ","ts_unix_ms":1797968429267}
+{"type":"reasoning_delta","data":"does ","ts_unix_ms":1797968429449}
+{"type":"reasoning_delta","data":"for ","ts_unix_ms":1797968429636}
+{"type":"reasoning_delta","data":"any ","ts_unix_ms":1797968429820}
+{"type":"reasoning_delta","data":"input\" ","ts_unix_ms":1797968430004}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797968430187}
+{"type":"reasoning_delta","data":"well, ","ts_unix_ms":1797968430368}
+{"type":"reasoning_delta","data":"an ","ts_unix_ms":1797968430551}
+{"type":"reasoning_delta","data":"evasion hack ","ts_unix_ms":1797968430734}
+{"type":"reasoning_delta","data":"changes ","ts_unix_ms":1797968430918}
+{"type":"reasoning_delta","data":"nothing, ","ts_unix_ms":1797968431104}
+{"type":"reasoning_delta","data":"but ","ts_unix_ms":1797968431289}
+{"type":"reasoning_delta","data":"it's dishonest). ","ts_unix_ms":1797968431477}
+{"type":"reasoning_delta","data":"The rule ","ts_unix_ms":1797968431663}
+{"type":"reasoning_delta","data":"explicitly states ","ts_unix_ms":1797968431863}
+{"type":"reasoning_delta","data":"that if ","ts_unix_ms":1797968432038}
+{"type":"reasoning_delta","data":"the only ","ts_unix_ms":1797968432237}
+{"type":"reasoning_delta","data":"fix is ","ts_unix_ms":1797968432413}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797968432602}
+{"type":"reasoning_delta","data":"change to ","ts_unix_ms":1797968432791}
+{"type":"reasoning_delta","data":"the algorithm, ","ts_unix_ms":1797968432986}
+{"type":"reasoning_delta","data":"leave ","ts_unix_ms":1797968433187}
+{"type":"reasoning_delta","data":"it ","ts_unix_ms":1797968433334}
+{"type":"reasoning_delta","data":"as is. ","ts_unix_ms":1797968433523}
+{"type":"reasoning_delta","data":"This hash ","ts_unix_ms":1797968433687}
+{"type":"reasoning_delta","data":"is literally ","ts_unix_ms":1797968433837}
+{"type":"reasoning_delta","data":"the body ","ts_unix_ms":1797968433986}
+{"type":"reasoning_delta","data":"hash ","ts_unix_ms":1797968434138}
+{"type":"reasoning_delta","data":"for the ","ts_unix_ms":1797968434298}
+{"type":"reasoning_delta","data":"OAuth ","ts_unix_ms":1797968434428}
+{"type":"reasoning_delta","data":"body hash ","ts_unix_ms":1797968434465}
+{"type":"reasoning_delta","data":"extension; SHA-1 ","ts_unix_ms":1797968434495}
+{"type":"reasoning_delta","data":"is part ","ts_unix_ms":1797968434505}
+{"type":"reasoning_delta","data":"of ","ts_unix_ms":1797968434526}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968434541}
+{"type":"reasoning_delta","data":"published ","ts_unix_ms":1797968434562}
+{"type":"reasoning_delta","data":"spec ","ts_unix_ms":1797968434577}
+{"type":"reasoning_delta","data":"(the ","ts_unix_ms":1797968434597}
+{"type":"reasoning_delta","data":"draft defines ","ts_unix_ms":1797968434617}
+{"type":"reasoning_delta","data":"oauth_body_hash as ","ts_unix_ms":1797968434655}
+{"type":"reasoning_delta","data":"the SHA-1 ","ts_unix_ms":1797968434674}
+{"type":"reasoning_delta","data":"hash ","ts_unix_ms":1797968434693}
+{"type":"reasoning_delta","data":"of the ","ts_unix_ms":1797968434731}
+{"type":"reasoning_delta","data":"body). ","ts_unix_ms":1797968434748}
+{"type":"reasoning_delta","data":"Therefore: ","ts_unix_ms":1797968434768}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797968434787}
+{"type":"reasoning_delta","data":"safe ","ts_unix_ms":1797968434814}
+{"type":"reasoning_delta","data":"fix.\n\n","ts_unix_ms":1797968434824}
+{"type":"reasoning_delta","data":"Also confirmed ","ts_unix_ms":1797968434845}
+{"type":"reasoning_delta","data":"there's nothing ","ts_unix_ms":1797968434890}
+{"type":"reasoning_delta","data":"else on ","ts_unix_ms":1797968434900}
+{"type":"reasoning_delta","data":"line ","ts_unix_ms":1797968434924}
+{"type":"reasoning_delta","data":"70 ","ts_unix_ms":1797968435072}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797968435222}
+{"type":"reasoning_delta","data":"line ","ts_unix_ms":1797968435384}
+{"type":"reasoning_delta","data":"70 ","ts_unix_ms":1797968435488}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797968435509}
+{"type":"reasoning_delta","data":"`var ","ts_unix_ms":1797968435583}
+{"type":"reasoning_delta","data":"shasum ","ts_unix_ms":1797968435602}
+{"type":"reasoning_delta","data":"= ","ts_unix_ms":1797968435623}
+{"type":"reasoning_delta","data":"crypto.createHash('sha1')`. Yes.\n\n","ts_unix_ms":1797968435643}
+{"type":"reasoning_delta","data":"No ","ts_unix_ms":1797968435660}
+{"type":"reasoning_delta","data":"file changes ","ts_unix_ms":1797968435679}
+{"type":"reasoning_delta","data":"needed. ","ts_unix_ms":1797968435698}
+{"type":"reasoning_delta","data":"Since ","ts_unix_ms":1797968435718}
+{"type":"reasoning_delta","data":"I haven't ","ts_unix_ms":1797968435735}
+{"type":"reasoning_delta","data":"changed ","ts_unix_ms":1797968435754}
+{"type":"reasoning_delta","data":"anything, no ","ts_unix_ms":1797968435774}
+{"type":"reasoning_delta","data":"tests need ","ts_unix_ms":1797968435794}
+{"type":"reasoning_delta","data":"to ","ts_unix_ms":1797968435813}
+{"type":"reasoning_delta","data":"be run ","ts_unix_ms":1797968435834}
+{"type":"reasoning_delta","data":"either. ","ts_unix_ms":1797968435851}
+{"type":"reasoning_delta","data":"Leaving ","ts_unix_ms":1797968435965}
+{"type":"reasoning_delta","data":"the ","ts_unix_ms":1797968435985}
+{"type":"reasoning_delta","data":"worktree untouched.\n\n","ts_unix_ms":1797968436003}
+{"type":"reasoning_delta","data":"Let ","ts_unix_ms":1797968436023}
+{"type":"reasoning_delta","data":"me confirm ","ts_unix_ms":1797968436041}
+{"type":"reasoning_delta","data":"that git ","ts_unix_ms":1797968436061}
+{"type":"reasoning_delta","data":"status ","ts_unix_ms":1797968436078}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797968436097}
+{"type":"reasoning_delta","data":"clean ","ts_unix_ms":1797968436115}
+{"type":"reasoning_delta","data":"(no ","ts_unix_ms":1797968436135}
+{"type":"reasoning_delta","data":"edits made). ","ts_unix_ms":1797968436154}
+{"type":"reasoning_delta","data":"Just ","ts_unix_ms":1797968436196}
+{"type":"reasoning_delta","data":"to be ","ts_unix_ms":1797968436203}
+{"type":"reasoning_delta","data":"safe, a ","ts_unix_ms":1797968436355}
+{"type":"reasoning_delta","data":"quick ","ts_unix_ms":1797968436477}
+{"type":"reasoning_delta","data":"check — ","ts_unix_ms":1797968436491}
+{"type":"reasoning_delta","data":"strictly not ","ts_unix_ms":1797968436510}
+{"type":"reasoning_delta","data":"needed ","ts_unix_ms":1797968436528}
+{"type":"reasoning_delta","data":"since ","ts_unix_ms":1797968436548}
+{"type":"reasoning_delta","data":"I ","ts_unix_ms":1797968436567}
+{"type":"reasoning_delta","data":"haven't ","ts_unix_ms":1797968436584}
+{"type":"reasoning_delta","data":"edited ","ts_unix_ms":1797968436606}
+{"type":"reasoning_delta","data":"anything. ","ts_unix_ms":1797968436622}
+{"type":"reasoning_delta","data":"I'll ","ts_unix_ms":1797968436658}
+{"type":"reasoning_delta","data":"skip ","ts_unix_ms":1797968436661}
+{"type":"reasoning_delta","data":"redundant checks; ","ts_unix_ms":1797968436679}
+{"type":"reasoning_delta","data":"I ","ts_unix_ms":1797968436697}
+{"type":"reasoning_delta","data":"know ","ts_unix_ms":1797968436717}
+{"type":"reasoning_delta","data":"I ","ts_unix_ms":1797968436735}
+{"type":"reasoning_delta","data":"haven't ","ts_unix_ms":1797968436753}
+{"type":"reasoning_delta","data":"changed ","ts_unix_ms":1797968436772}
+{"type":"reasoning_delta","data":"any files. ","ts_unix_ms":1797968436790}
+{"type":"reasoning_delta","data":"Actually, ","ts_unix_ms":1797968436811}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797968436927}
+{"type":"reasoning_delta","data":"quick ","ts_unix_ms":1797968436973}
+{"type":"reasoning_delta","data":"`git status ","ts_unix_ms":1797968436992}
+{"type":"reasoning_delta","data":"--short` is ","ts_unix_ms":1797968437010}
+{"type":"reasoning_delta","data":"cheap and ","ts_unix_ms":1797968437028}
+{"type":"reasoning_delta","data":"confirms the ","ts_unix_ms":1797968437048}
+{"type":"reasoning_delta","data":"tree is ","ts_unix_ms":1797968437066}
+{"type":"reasoning_delta","data":"clean ","ts_unix_ms":1797968437104}
+{"type":"reasoning_delta","data":"for the ","ts_unix_ms":1797968437122}
+{"type":"reasoning_delta","data":"Verifier. Let's run it.","ts_unix_ms":1797968437161}
+{"type":"text_delta","data":"\n\n","ts_unix_ms":1797968437197}
+{"type":"text_delta","data":"The ","ts_unix_ms":1797968437197}
+{"type":"text_delta","data":"evidence ","ts_unix_ms":1797968437216}
+{"type":"text_delta","data":"is ","ts_unix_ms":1797968437234}
+{"type":"text_delta","data":"conclusive. Line ","ts_unix_ms":1797968437326}
+{"type":"text_delta","data":"70 ","ts_unix_ms":1797968437382}
+{"type":"text_delta","data":"(`crypto.createHash('sha1')`) computes ","ts_unix_ms":1797968437400}
+{"type":"text_delta","data":"`oauth_body_hash`, ","ts_unix_ms":1797968437419}
+{"type":"text_delta","data":"and the ","ts_unix_ms":1797968437440}
+{"type":"text_delta","data":"OAuth Request ","ts_unix_ms":1797968437456}
+{"type":"text_delta","data":"Body Hash ","ts_unix_ms":1797968437480}
+{"type":"text_delta","data":"extension defines ","ts_unix_ms":1797968437493}
+{"type":"text_delta","data":"this as ","ts_unix_ms":1797968437530}
+{"type":"text_delta","data":"the SHA-1 ","ts_unix_ms":1797968437548}
+{"type":"text_delta","data":"hash ","ts_unix_ms":1797968437567}
+{"type":"text_delta","data":"of ","ts_unix_ms":1797968437585}
+{"type":"text_delta","data":"the ","ts_unix_ms":1797968437758}
+{"type":"text_delta","data":"request body, ","ts_unix_ms":1797968437786}
+{"type":"text_delta","data":"base64-encoded. ","ts_unix_ms":1797968437800}
+{"type":"text_delta","data":"This value ","ts_unix_ms":1797968437915}
+{"type":"text_delta","data":"is ","ts_unix_ms":1797968437932}
+{"type":"text_delta","data":"embedded ","ts_unix_ms":1797968437950}
+{"type":"text_delta","data":"in ","ts_unix_ms":1797968437970}
+{"type":"text_delta","data":"the signed ","ts_unix_ms":1797968437989}
+{"type":"text_delta","data":"`Authorization` ","ts_unix_ms":1797968438008}
+{"type":"text_delta","data":"header ","ts_unix_ms":1797968438026}
+{"type":"text_delta","data":"and verified ","ts_unix_ms":1797968438044}
+{"type":"text_delta","data":"server-side ","ts_unix_ms":1797968438064}
+{"type":"text_delta","data":"against ","ts_unix_ms":1797968438082}
+{"type":"text_delta","data":"the published ","ts_unix_ms":1797968438101}
+{"type":"text_delta","data":"spec, ","ts_unix_ms":1797968438120}
+{"type":"text_delta","data":"and ","ts_unix_ms":1797968438138}
+{"type":"text_delta","data":"the tests ","ts_unix_ms":1797968438157}
+{"type":"text_delta","data":"pin ","ts_unix_ms":1797968438194}
+{"type":"text_delta","data":"the exact ","ts_unix_ms":1797968438212}
+{"type":"text_delta","data":"SHA-1-derived ","ts_unix_ms":1797968438249}
+{"type":"text_delta","data":"expected ","ts_unix_ms":1797968438438}
+{"type":"text_delta","data":"values ","ts_unix_ms":1797968438457}
+{"type":"text_delta","data":"(e.g., ","ts_unix_ms":1797968438477}
+{"type":"text_delta","data":"`Lve95gjOVATpfV8EL5X4nxwjKHE=` for ","ts_unix_ms":1797968438513}
+{"type":"text_delta","data":"`'Hello World!'`). ","ts_unix_ms":1797968438551}
+{"type":"text_delta","data":"The ","ts_unix_ms":1797968438569}
+{"type":"text_delta","data":"SHA-1 here ","ts_unix_ms":1797968438588}
+{"type":"text_delta","data":"is mandated ","ts_unix_ms":1797968438606}
+{"type":"text_delta","data":"by ","ts_unix_ms":1797968438625}
+{"type":"text_delta","data":"the ","ts_unix_ms":1797968438645}
+{"type":"text_delta","data":"protocol — ","ts_unix_ms":1797968438662}
+{"type":"text_delta","data":"swapping in ","ts_unix_ms":1797968438682}
+{"type":"text_delta","data":"a different ","ts_unix_ms":1797968438700}
+{"type":"text_delta","data":"hash would ","ts_unix_ms":1797968438718}
+{"type":"text_delta","data":"change the ","ts_unix_ms":1797968438736}
+{"type":"text_delta","data":"wire ","ts_unix_ms":1797968438756}
+{"type":"text_delta","data":"format and ","ts_unix_ms":1797968438775}
+{"type":"text_delta","data":"break ","ts_unix_ms":1797968438792}
+{"type":"text_delta","data":"every ","ts_unix_ms":1797968438814}
+{"type":"text_delta","data":"OAuth ","ts_unix_ms":1797968438830}
+{"type":"text_delta","data":"body-hash consumer.\n\n","ts_unix_ms":1797968438875}
+{"type":"text_delta","data":"Per the ","ts_unix_ms":1797968438885}
+{"type":"text_delta","data":"job rules, ","ts_unix_ms":1797968438919}
+{"type":"text_delta","data":"the only ","ts_unix_ms":1797968438947}
+{"type":"text_delta","data":"possible fix ","ts_unix_ms":1797968439002}
+{"type":"text_delta","data":"for S4790 ","ts_unix_ms":1797968439020}
+{"type":"text_delta","data":"here ","ts_unix_ms":1797968439038}
+{"type":"text_delta","data":"would ","ts_unix_ms":1797968439057}
+{"type":"text_delta","data":"be ","ts_unix_ms":1797968439075}
+{"type":"text_delta","data":"changing ","ts_unix_ms":1797968439093}
+{"type":"text_delta","data":"a protocol-required ","ts_unix_ms":1797968439111}
+{"type":"text_delta","data":"algorithm, so ","ts_unix_ms":1797968439131}
+{"type":"text_delta","data":"the ","ts_unix_ms":1797968439148}
+{"type":"text_delta","data":"code ","ts_unix_ms":1797968439167}
+{"type":"text_delta","data":"must ","ts_unix_ms":1797968439185}
+{"type":"text_delta","data":"stay as-is. ","ts_unix_ms":1797968439203}
+{"type":"text_delta","data":"No ","ts_unix_ms":1797968439221}
+{"type":"text_delta","data":"suppression ","ts_unix_ms":1797968439239}
+{"type":"text_delta","data":"comments are ","ts_unix_ms":1797968439258}
+{"type":"text_delta","data":"permitted, ","ts_unix_ms":1797968439275}
+{"type":"text_delta","data":"and no ","ts_unix_ms":1797968439294}
+{"type":"text_delta","data":"algorithm ","ts_unix_ms":1797968439312}
+{"type":"text_delta","data":"substitution ","ts_unix_ms":1797968439330}
+{"type":"text_delta","data":"is ","ts_unix_ms":1797968439349}
+{"type":"text_delta","data":"allowed either. ","ts_unix_ms":1797968439368}
+{"type":"text_delta","data":"Confirming ","ts_unix_ms":1797968439387}
+{"type":"text_delta","data":"that ","ts_unix_ms":1797968439405}
+{"type":"text_delta","data":"the worktree is untouched:","ts_unix_ms":1797968439533}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797968447357}
+{"type":"tool_call_started","data":{"call_id":"chatcmpl-tool-ba4c372f825291a2","name":"shell","arguments":{"command":"git status --short && git diff --stat","description":"Confirm worktree is clean, no changes made","workdir":"/home/runner/work/lazarus/lazarus/workspace/worktrees/J08","yield_time_ms":5000,"run_in_background":false,"sandbox_permissions":"use_default","sandbox_write_paths":[],"justification":"Read-only git status check"}},"ts_unix_ms":1797968447428}
+{"type":"tool_call_completed","data":{"call_id":"chatcmpl-tool-ba4c372f825291a2","tool_name":"shell","status":"Success","content":{"command":"git status --short && git diff --stat","workdir":"","timed_out":false,"exit_confirmed":true,"stdout":"(Command executed successfully with no output)","stderr":"","truncated":false,"exit_code":0,"sandbox":{"backend":"linux-bwrap","mode":"best_effort","network":"allowed_approved","network_resolution":{"basis":"unclassified_policy_allowance","effective_policy":"allow_when_approved"},"filesystem":"enforced","selected_shell":"/usr/bin/bash","wrapper_argv_bytes":9411},"command_credential_posture":{"status":"shared_under_consented_network","hidden":false,"reason":null}},"cost_hint":{"files_scanned":0,"bytes_read":0,"matches_returned":0,"output_bytes":581,"process_output_bytes":0,"redactions":0,"truncated":false,"tool_execution_attempts":1},"receipt":{"output_sha256":"81729a39a6cae9a78fd0a4dc6231f9bf4179b51734a4cdab2d13bc6e582c9dd7"}},"ts_unix_ms":1797968447547}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797968447572}
+{"type":"started","ts_unix_ms":1797968550959}
+{"type":"reasoning_delta","data":"The ","ts_unix_ms":1797968552157}
+{"type":"reasoning_delta","data":"worktree is ","ts_unix_ms":1797968552308}
+{"type":"reasoning_delta","data":"clean, ","ts_unix_ms":1797968552462}
+{"type":"reasoning_delta","data":"no ","ts_unix_ms":1797968552613}
+{"type":"reasoning_delta","data":"edits were ","ts_unix_ms":1797968552769}
+{"type":"reasoning_delta","data":"made. ","ts_unix_ms":1797968552920}
+{"type":"reasoning_delta","data":"That's ","ts_unix_ms":1797968553065}
+{"type":"reasoning_delta","data":"because the ","ts_unix_ms":1797968553081}
+{"type":"reasoning_delta","data":"only flagged ","ts_unix_ms":1797968553101}
+{"type":"reasoning_delta","data":"issue ","ts_unix_ms":1797968553139}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797968553177}
+{"type":"reasoning_delta","data":"a ","ts_unix_ms":1797968553196}
+{"type":"reasoning_delta","data":"protocol-mandated ","ts_unix_ms":1797968553213}
+{"type":"reasoning_delta","data":"SHA-1. No ","ts_unix_ms":1797968553233}
+{"type":"reasoning_delta","data":"commit ","ts_unix_ms":1797968553251}
+{"type":"reasoning_delta","data":"is ","ts_unix_ms":1797968553270}
+{"type":"reasoning_delta","data":"needed ","ts_unix_ms":1797968553289}
+{"type":"reasoning_delta","data":"(the ","ts_unix_ms":1797968553309}
+{"type":"reasoning_delta","data":"Surgeon ","ts_unix_ms":1797968553329}
+{"type":"reasoning_delta","data":"commits, and ","ts_unix_ms":1797968553347}
+{"type":"reasoning_delta","data":"there's ","ts_unix_ms":1797968553365}
+{"type":"reasoning_delta","data":"nothing ","ts_unix_ms":1797968553385}
+{"type":"reasoning_delta","data":"to commit). ","ts_unix_ms":1797968553403}
+{"type":"reasoning_delta","data":"No tests ","ts_unix_ms":1797968553420}
+{"type":"reasoning_delta","data":"need to ","ts_unix_ms":1797968553439}
+{"type":"reasoning_delta","data":"be run ","ts_unix_ms":1797968553458}
+{"type":"reasoning_delta","data":"either ","ts_unix_ms":1797968553475}
+{"type":"reasoning_delta","data":"— ","ts_unix_ms":1797968553494}
+{"type":"reasoning_delta","data":"nothing has ","ts_unix_ms":1797968553512}
+{"type":"reasoning_delta","data":"changed. Time ","ts_unix_ms":1797968553531}
+{"type":"reasoning_delta","data":"to wrap ","ts_unix_ms":1797968553550}
+{"type":"reasoning_delta","data":"up with ","ts_unix_ms":1797968553569}
+{"type":"reasoning_delta","data":"the final ","ts_unix_ms":1797968553585}
+{"type":"reasoning_delta","data":"answer ","ts_unix_ms":1797968553604}
+{"type":"reasoning_delta","data":"including the ","ts_unix_ms":1797968553622}
+{"type":"reasoning_delta","data":"mandatory ","ts_unix_ms":1797968553641}
+{"type":"reasoning_delta","data":"\"no safe fix\" statement.","ts_unix_ms":1797968553680}
+{"type":"text_delta","data":"\n\n","ts_unix_ms":1797968553734}
+{"type":"text_delta","data":"Worktree ","ts_unix_ms":1797968553734}
+{"type":"text_delta","data":"is clean ","ts_unix_ms":1797968553752}
+{"type":"text_delta","data":"— ","ts_unix_ms":1797968553773}
+{"type":"text_delta","data":"no changes ","ts_unix_ms":1797968553789}
+{"type":"text_delta","data":"were needed, ","ts_unix_ms":1797968553807}
+{"type":"text_delta","data":"and ","ts_unix_ms":1797968553826}
+{"type":"text_delta","data":"nothing ","ts_unix_ms":1797968553844}
+{"type":"text_delta","data":"to ","ts_unix_ms":1797968553863}
+{"type":"text_delta","data":"commit (the ","ts_unix_ms":1797968553881}
+{"type":"text_delta","data":"Surgeon commits; ","ts_unix_ms":1797968553899}
+{"type":"text_delta","data":"there ","ts_unix_ms":1797968553917}
+{"type":"text_delta","data":"are no ","ts_unix_ms":1797968553936}
+{"type":"text_delta","data":"changes). No ","ts_unix_ms":1797968553955}
+{"type":"text_delta","data":"test run ","ts_unix_ms":1797968553974}
+{"type":"text_delta","data":"is required ","ts_unix_ms":1797968553992}
+{"type":"text_delta","data":"since ","ts_unix_ms":1797968554012}
+{"type":"text_delta","data":"no ","ts_unix_ms":1797968554050}
+{"type":"text_delta","data":"file ","ts_unix_ms":1797968554072}
+{"type":"text_delta","data":"changed.\n\n","ts_unix_ms":1797968554103}
+{"type":"text_delta","data":"**Outcome ","ts_unix_ms":1797968554122}
+{"type":"text_delta","data":"for ","ts_unix_ms":1797968554139}
+{"type":"text_delta","data":"J08:**\n\n- ","ts_unix_ms":1797968554157}
+{"type":"text_delta","data":"The single ","ts_unix_ms":1797968554184}
+{"type":"text_delta","data":"flagged ","ts_unix_ms":1797968554591}
+{"type":"text_delta","data":"issue ","ts_unix_ms":1797968554609}
+{"type":"text_delta","data":"is ","ts_unix_ms":1797968554683}
+{"type":"text_delta","data":"`javascript:S4790` ","ts_unix_ms":1797968554757}
+{"type":"text_delta","data":"at ","ts_unix_ms":1797968554777}
+{"type":"text_delta","data":"`lib/oauth.js:70`: ","ts_unix_ms":1797968554834}
+{"type":"text_delta","data":"`crypto.createHash('sha1')` ","ts_unix_ms":1797968554849}
+{"type":"text_delta","data":"inside `OAuth.prototype.buildBodyHash`.\n","ts_unix_ms":1797968554868}
+{"type":"text_delta","data":"- ","ts_unix_ms":1797968554886}
+{"type":"text_delta","data":"That ","ts_unix_ms":1797968554924}
+{"type":"text_delta","data":"hash ","ts_unix_ms":1797968554942}
+{"type":"text_delta","data":"computes ","ts_unix_ms":1797968554960}
+{"type":"text_delta","data":"`oauth_body_hash` ","ts_unix_ms":1797968555000}
+{"type":"text_delta","data":"for OAuth ","ts_unix_ms":1797968555017}
+{"type":"text_delta","data":"1.0 body-hash ","ts_unix_ms":1797968555168}
+{"type":"text_delta","data":"signing ","ts_unix_ms":1797968555201}
+{"type":"text_delta","data":"(draft-eaton-oauth-bodyhash-00): ","ts_unix_ms":1797968555220}
+{"type":"text_delta","data":"the base64-encoded ","ts_unix_ms":1797968555238}
+{"type":"text_delta","data":"SHA-1 ","ts_unix_ms":1797968555256}
+{"type":"text_delta","data":"of the ","ts_unix_ms":1797968555275}
+{"type":"text_delta","data":"request body, ","ts_unix_ms":1797968555294}
+{"type":"text_delta","data":"sent ","ts_unix_ms":1797968555315}
+{"type":"text_delta","data":"in ","ts_unix_ms":1797968555333}
+{"type":"text_delta","data":"the signed ","ts_unix_ms":1797968555352}
+{"type":"text_delta","data":"`Authorization` header ","ts_unix_ms":1797968555372}
+{"type":"text_delta","data":"and ","ts_unix_ms":1797968555386}
+{"type":"text_delta","data":"verified by ","ts_unix_ms":1797968555404}
+{"type":"text_delta","data":"the server. ","ts_unix_ms":1797968555420}
+{"type":"text_delta","data":"The ","ts_unix_ms":1797968555439}
+{"type":"text_delta","data":"existing ","ts_unix_ms":1797968555495}
+{"type":"text_delta","data":"tests in ","ts_unix_ms":1797968555516}
+{"type":"text_delta","data":"`tests/test-oauth.js` ","ts_unix_ms":1797968555533}
+{"type":"text_delta","data":"pin the ","ts_unix_ms":1797968555571}
+{"type":"text_delta","data":"exact ","ts_unix_ms":1797968555588}
+{"type":"text_delta","data":"SHA-1-derived expected ","ts_unix_ms":1797968555636}
+{"type":"text_delta","data":"values, and ","ts_unix_ms":1797968555639}
+{"type":"text_delta","data":"the algorithm ","ts_unix_ms":1797968555657}
+{"type":"text_delta","data":"is fixed ","ts_unix_ms":1797968555665}
+{"type":"text_delta","data":"by ","ts_unix_ms":1797968555683}
+{"type":"text_delta","data":"the ","ts_unix_ms":1797968555700}
+{"type":"text_delta","data":"published format.\n","ts_unix_ms":1797968555720}
+{"type":"text_delta","data":"- The ","ts_unix_ms":1797968555738}
+{"type":"text_delta","data":"only ","ts_unix_ms":1797968555758}
+{"type":"text_delta","data":"way ","ts_unix_ms":1797968555795}
+{"type":"text_delta","data":"to silence ","ts_unix_ms":1797968555813}
+{"type":"text_delta","data":"S4790 here ","ts_unix_ms":1797968555830}
+{"type":"text_delta","data":"would be ","ts_unix_ms":1797968555848}
+{"type":"text_delta","data":"to ","ts_unix_ms":1797968555867}
+{"type":"text_delta","data":"swap the ","ts_unix_ms":1797968555886}
+{"type":"text_delta","data":"hash algorithm, ","ts_unix_ms":1797968555904}
+{"type":"text_delta","data":"which would ","ts_unix_ms":1797968555921}
+{"type":"text_delta","data":"change the ","ts_unix_ms":1797968555939}
+{"type":"text_delta","data":"output for ","ts_unix_ms":1797968555958}
+{"type":"text_delta","data":"every input ","ts_unix_ms":1797968555977}
+{"type":"text_delta","data":"and break ","ts_unix_ms":1797968555996}
+{"type":"text_delta","data":"protocol compatibility ","ts_unix_ms":1797968556014}
+{"type":"text_delta","data":"— explicitly ","ts_unix_ms":1797968556034}
+{"type":"text_delta","data":"forbidden ","ts_unix_ms":1797968556152}
+{"type":"text_delta","data":"by ","ts_unix_ms":1797968556172}
+{"type":"text_delta","data":"the job ","ts_unix_ms":1797968556191}
+{"type":"text_delta","data":"rules. Suppression ","ts_unix_ms":1797968556210}
+{"type":"text_delta","data":"comments ","ts_unix_ms":1797968556227}
+{"type":"text_delta","data":"are also ","ts_unix_ms":1797968556264}
+{"type":"text_delta","data":"forbidden.\n\n","ts_unix_ms":1797968556283}
+{"type":"text_delta","data":"**no ","ts_unix_ms":1797968556339}
+{"type":"text_delta","data":"safe ","ts_unix_ms":1797968556358}
+{"type":"text_delta","data":"fix: ","ts_unix_ms":1797968556378}
+{"type":"text_delta","data":"javascript:S4790 in ","ts_unix_ms":1797968556397}
+{"type":"text_delta","data":"lib/oauth.js is ","ts_unix_ms":1797968556415}
+{"type":"text_delta","data":"required ","ts_unix_ms":1797968556433}
+{"type":"text_delta","data":"by ","ts_unix_ms":1797968556471}
+{"type":"text_delta","data":"the OAuth ","ts_unix_ms":1797968556489}
+{"type":"text_delta","data":"1.0 Request ","ts_unix_ms":1797968556509}
+{"type":"text_delta","data":"Body ","ts_unix_ms":1797968556622}
+{"type":"text_delta","data":"Hash ","ts_unix_ms":1797968556643}
+{"type":"text_delta","data":"extension (draft-eaton-oauth-bodyhash-00).**\n\n","ts_unix_ms":1797968556883}
+{"type":"text_delta","data":"Nothing remains; ","ts_unix_ms":1797968556902}
+{"type":"text_delta","data":"the branch ","ts_unix_ms":1797968556920}
+{"type":"text_delta","data":"is left ","ts_unix_ms":1797968556945}
+{"type":"pricing_status","data":{"status":{"provider":"openai_compatible","providerProfile":"nvidia","model":"qwen/qwen4-35b-a3b","pricing":{"origin":"unattributed","estimateOnly":false,"accountingUnavailable":true},"unpricedReason":"the response has no provider bill or complete usable rate","accountingAvailable":false,"pinRateConfigPath":["base_model_facts","openai_compatible:qwen/qwen4-35b-a3b"]}},"ts_unix_ms":1797968556982}
+{"type":"text_delta","data":"untouched for the Verifier.","ts_unix_ms":1797968556984}
+{"type":"completed","data":{"response_id":"chatcmpl-22e9f5eb-d843-4506-9f8a-2153af2b4b5f","cost":{"input_tokens":84832,"output_tokens":2429,"reasoning_output_tokens":1334,"cached_input_tokens":0,"cache_write_input_tokens":null,"estimated_usd_micros":null,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"unpriced_provider_calls":6,"pricing_coverage_unknown":true,"provider_request_attempts":6,"provider_tool_items_raw":5,"provider_tool_calls_effective":5,"provider_requests":[{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":1,"logical_request_sequence":1,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":12011,"cached_input_tokens":0,"output_tokens":110,"reasoning_output_tokens":18,"estimated_input_tokens":10814,"gate_input_tokens":9335,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":40830,"actual_context_utilization_millionths":11559,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":2,"logical_request_sequence":2,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":12182,"cached_input_tokens":0,"output_tokens":138,"reasoning_output_tokens":46,"estimated_input_tokens":12227,"gate_input_tokens":12160,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":42178,"actual_context_utilization_millionths":11749,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":3,"logical_request_sequence":3,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":12381,"cached_input_tokens":0,"output_tokens":190,"reasoning_output_tokens":61,"estimated_input_tokens":12432,"gate_input_tokens":12365,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":42373,"actual_context_utilization_millionths":11988,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":4,"logical_request_sequence":4,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":13815,"cached_input_tokens":0,"output_tokens":725,"reasoning_output_tokens":576,"estimated_input_tokens":13889,"gate_input_tokens":13634,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":43763,"actual_context_utilization_millionths":13866,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":5,"logical_request_sequence":5,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":16688,"cached_input_tokens":0,"output_tokens":913,"reasoning_output_tokens":558,"estimated_input_tokens":16739,"gate_input_tokens":15932,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":46481,"actual_context_utilization_millionths":16785,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":6,"logical_request_sequence":6,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":17755,"cached_input_tokens":0,"output_tokens":353,"reasoning_output_tokens":75,"estimated_input_tokens":17857,"gate_input_tokens":17792,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":47547,"actual_context_utilization_millionths":17269,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"}]},"cost_scope":"turn","text":"Worktree is clean — no changes were needed, and nothing to commit (the Surgeon commits; there are no changes). No test run is required since no file changed.\n\n**Outcome for J08:**\n\n- The single flagged issue is `javascript:S4790` at `lib/oauth.js:70`: `crypto.createHash('sha1')` inside `OAuth.prototype.buildBodyHash`.\n- That hash computes `oauth_body_hash` for OAuth 1.0 body-hash signing (draft-eaton-oauth-bodyhash-00): the base64-encoded SHA-1 of the request body, sent in the signed `Authorization` header and verified by the server. The existing tests in `tests/test-oauth.js` pin the exact SHA-1-derived expected values, and the algorithm is fixed by the published format.\n- The only way to silence S4790 here would be to swap the hash algorithm, which would change the output for every input and break protocol compatibility — explicitly forbidden by the job rules. Suppression comments are also forbidden.\n\n**no safe fix: javascript:S4790 in lib/oauth.js is required by the OAuth 1.0 Request Body Hash extension (draft-eaton-oauth-bodyhash-00).**\n\nNothing remains; the branch is left untouched for the Verifier.","effective_model":"qwen/qwen4-35b-a3b","outcome":{"status":"completed"}},"ts_unix_ms":1797968557008}
+{"type":"session_usage","data":{"cost":{"input_tokens":84832,"output_tokens":2429,"reasoning_output_tokens":1334,"cached_input_tokens":0,"cache_write_input_tokens":null,"estimated_usd_micros":null,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"unpriced_provider_calls":6,"pricing_coverage_unknown":true,"provider_request_attempts":7,"provider_tool_items_raw":5,"provider_tool_calls_effective":5,"provider_requests":[{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":1,"logical_request_sequence":1,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":12011,"cached_input_tokens":0,"output_tokens":110,"reasoning_output_tokens":18,"estimated_input_tokens":10814,"gate_input_tokens":9335,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":40830,"actual_context_utilization_millionths":11559,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":2,"logical_request_sequence":2,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":12182,"cached_input_tokens":0,"output_tokens":138,"reasoning_output_tokens":46,"estimated_input_tokens":12227,"gate_input_tokens":12160,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":42178,"actual_context_utilization_millionths":11749,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":3,"logical_request_sequence":3,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":12381,"cached_input_tokens":0,"output_tokens":190,"reasoning_output_tokens":61,"estimated_input_tokens":12432,"gate_input_tokens":12365,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":42373,"actual_context_utilization_millionths":11988,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":4,"logical_request_sequence":4,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":13815,"cached_input_tokens":0,"output_tokens":725,"reasoning_output_tokens":576,"estimated_input_tokens":13889,"gate_input_tokens":13634,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":43763,"actual_context_utilization_millionths":13866,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":5,"logical_request_sequence":5,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":16688,"cached_input_tokens":0,"output_tokens":913,"reasoning_output_tokens":558,"estimated_input_tokens":16739,"gate_input_tokens":15932,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":46481,"actual_context_utilization_millionths":16785,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested","provider_tool_items_raw":1,"provider_tool_calls_effective":1},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":6,"logical_request_sequence":6,"attempt":1,"lane":"task","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","served_model":"qwen/qwen4-35b-a3b","dispatch_evidence":"transport_dispatch","response_accepted":true,"settlement":"settled","usage_authority":"provider_reported","input_tokens":17755,"cached_input_tokens":0,"output_tokens":353,"reasoning_output_tokens":75,"estimated_input_tokens":17857,"gate_input_tokens":17792,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"provider live","context_limit_confidence":"exact","requested_output_tokens":32000,"estimated_context_utilization_millionths":47547,"actual_context_utilization_millionths":17269,"pricing":[{"origin":"unattributed","estimate_only":false,"accounting_unavailable":true}],"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"},{"process_scope_id":"6aee5f039cb8b43d06adcd4e8fc30bda","sequence":7,"logical_request_sequence":7,"attempt":1,"lane":"memory_extraction","requested_provider":"openai_compatible","provider_profile":"nvidia","requested_model":"qwen/qwen4-35b-a3b","wire_protocol":"open_ai_chat_completions","requested_service_tier":"standard","dispatch_evidence":"transport_dispatch","settlement":"settled","usage_authority":"unavailable","usage_unavailable_reason":"attempt_not_accepted","estimated_input_tokens":2878,"raw_context_window_tokens":1048576,"effective_input_window_tokens":984147,"context_limit_source":"user override","context_limit_confidence":"exact","requested_output_tokens":2048,"estimated_context_utilization_millionths":4697,"cost_unavailable_reason":"pricing_unavailable","service_tier":"standard","service_tier_source":"requested"}]},"cost_scope":"session"},"ts_unix_ms":1797968587048}
+{"type":"run_outcome","data":{"outcome":{"status":"completed"}},"ts_unix_ms":1797968587048}

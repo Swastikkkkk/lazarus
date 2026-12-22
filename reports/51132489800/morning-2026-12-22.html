@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">
+<title>Lazarus chart: request</title>
+<style>:root {
+  --bg: #f5f6f4;
+  --panel: #ffffff;
+  --ink: #2b2f33;
+  --muted: #6b7280;
+  --line: #d4d7db;
+  --accent: #3d5a52;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Poppins, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.chart {
+  max-width: 880px;
+  margin: 24px auto 48px;
+  padding: 0 16px;
+}
+.patient, .block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.ward {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.attribution {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; }
+h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.admission { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 24px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+table.vitals { width: 100%; border-collapse: collapse; }
+table.vitals th, table.vitals td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; font-size: 14px; }
+table.vitals thead th { background: #eef0ee; font-weight: 600; }
+table.vitals tbody th { font-weight: 500; }
+.arrow { display: inline-block; min-width: 1.2em; color: var(--muted); }
+pre.timeline {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.block ul { margin: 0; padding-left: 20px; }
+.block li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.kind {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.treatment-title { font-weight: 600; }
+.commit-message { color: var(--muted); font-size: 13px; }
+.monitor {
+  background: #0d0f10;
+  color: #e6e8e6;
+  border: 1px solid #23272a;
+  border-radius: 12px;
+  padding: 20px;
+}
+.monitor h2 {
+  color: #9aa0a6;
+  border-bottom: none;
+}
+.monitor-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+@media (max-width: 700px) {
+  .monitor-tiles { grid-template-columns: repeat(2, 1fr); }
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid #23272a;
+  border-radius: 10px;
+  padding: 12px;
+}
+.tile-label { display: block; font-size: 12px; color: #9aa0a6; }
+.tile-value { display: block; font-size: 26px; font-weight: 600; line-height: 1.1; }
+.tile-change { display: block; font-size: 12px; color: #9aa0a6; }
+.tile-trend { display: block; font-size: 12px; font-weight: 500; }
+.tile-trend-better { color: #8fd6a6; }
+.tile-trend-worse { color: #d6c38f; }
+table.conditions { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; font-size: 13px; }
+table.conditions th, table.conditions td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.conditions thead th { background: #eef0ee; font-weight: 600; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+@media print {
+  body { background: #ffffff; }
+  .patient, .block { border-color: #c8ccd0; }
+}</style>
+</head>
+<body>
+<main class="chart">
+<header class="patient">
+<p class="ward">Lazarus night crew &middot; patient chart</p>
+<h1>request</h1>
+<dl class="admission"><div class="fact"><dt>Admitted</dt><dd>2026-12-22T18:12:21.339Z</dd></div><div class="fact"><dt>Discharged</dt><dd>still on shift (no night.finished in the log)</dd></div><div class="fact"><dt>Hours on shift</dt><dd>unknown</dd></div><div class="fact"><dt>Restarts survived</dt><dd><a href="../../runs/2026-12-22T18-12-20Z.jsonl">0</a></dd></div><div class="fact"><dt>Planner</dt><dd>trace trace_066e5cd8-28c9-44bb-9b0f-e2702179277c, path agent</dd></div><div class="fact"><dt>Chart source</dt><dd><a href="../../runs/2026-12-22T18-12-20Z.jsonl">2026-12-22T18-12-20Z.jsonl</a></dd></div></dl>
+</header>
+<section class="monitor">
+<h2>Patient monitor</h2>
+<svg class="monitor-svg" viewBox="0 0 1000 180" preserveAspectRatio="none" width="100%" height="180">
+<path class="trace" d="M 0 110 L -6 110 L 0 128 L 6 110 L 12 110 L 16 102 L 20 110 L 22 120 L 24 25 L 27 135 L 30 110 L 36 100 L 42 110 L 48 110 L 54 98 L 60 110 L 66 110 L 72 98 L 78 110 L 84 110 L 88 102 L 92 110 L 94 120 L 96 25 L 99 135 L 102 110 L 108 100 L 114 110 L 120 110 L 126 128 L 132 110 L 138 110 L 142 102 L 146 110 L 148 120 L 150 25 L 153 135 L 156 110 L 162 100 L 168 110 L 174 110 L 180 128 L 186 110 L 192 110 L 196 102 L 200 110 L 202 120 L 204 25 L 207 135 L 210 110 L 216 100 L 222 110 L 228 110 L 232 102 L 236 110 L 238 120 L 240 25 L 243 135 L 246 110 L 252 100 L 258 110 L 264 110 L 268 102 L 272 110 L 274 120 L 276 25 L 279 135 L 282 110 L 288 100 L 294 110 L 300 110 L 304 102 L 308 110 L 310 120 L 312 25 L 315 135 L 318 110 L 324 100 L 330 110 L 336 110 L 340 102 L 344 110 L 346 120 L 348 25 L 351 135 L 354 110 L 360 100 L 366 110 L 372 110 L 376 102 L 380 110 L 382 120 L 384 25 L 387 135 L 390 110 L 396 100 L 402 110 L 1000 110" fill="none" stroke="#8fd6a6" stroke-width="2"/>
+<text class="beat-label" x="0" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J05</text>
+<text class="beat-label" x="24" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J06</text>
+<text class="beat-label" x="54" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J07</text>
+<text class="beat-label" x="72" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J08</text>
+<text class="beat-label" x="96" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J01</text>
+<text class="beat-label" x="126" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J02</text>
+<text class="beat-label" x="150" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J03</text>
+<text class="beat-label" x="180" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J04</text>
+<text class="beat-label" x="204" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J09</text>
+<text class="beat-label" x="240" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J10</text>
+<text class="beat-label" x="276" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J11</text>
+<text class="beat-label" x="312" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J12</text>
+<text class="beat-label" x="348" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J13</text>
+<text class="beat-label" x="384" y="172" fill="#9aa0a6" font-size="11" text-anchor="middle">J14</text>
+</svg>
+<div class="monitor-tiles"><div class="tile"><span class="tile-label">Critical warnings</span><span class="tile-value">0</span><span class="tile-change">before 0 after 0</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">High warnings</span><span class="tile-value">0</span><span class="tile-change">before 0 after 0</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">All warnings</span><span class="tile-value">8</span><span class="tile-change">before 8 after 8</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">Merged</span><span class="tile-value">9</span></div><div class="tile"><span class="tile-label">No safe fix</span><span class="tile-value">2</span></div><div class="tile"><span class="tile-label">Needs a person</span><span class="tile-value">3</span></div><div class="tile"><span class="tile-label">Hours on shift</span><span class="tile-value">unknown</span></div><div class="tile"><span class="tile-label">Shift handovers</span><span class="tile-value">0</span></div></div>
+</section>
+<section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
+<p class="attribution">(written without the model: model output was not valid JSON)</p>
+<p><strong>Headline:</strong> Night stopped early: 9 merged, 0 rejected, 3 need a human, 2 no safe fix</p>
+<strong>Notes:</strong>
+<ul>
+<li>npm run test-cov has 6 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, query t</li>
+<li>Tirion ran out of time before changing anything</li>
+<li>Tirion ran out of time before changing anything</li>
+<li>Tirion ran out of time before changing anything</li>
+<li>Tirion ran out of time before changing anything</li>
+</ul>
+<strong>Next night:</strong>
+<ul>
+<li>Investigate surgeon failures</li>
+<li>Investigate unknown failures</li>
+<li>Investigate verification failures</li>
+</ul></section>
+<section class="block"><h2>Vitals before and after</h2><table class="vitals">
+<thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+<tbody><tr><th scope="row">Build</th><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">passing</a></td><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Tests passing</th><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">1476</a></td><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.6%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">npm audit findings</th><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">8</a></td><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr>
+<tr><th scope="row">Outdated dependencies</th><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">2</a></td><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">unknown</a></td><td><span class="arrow">–</span></td></tr></tbody>
+</table></section>
+<section class="block"><h2>Timeline</h2><pre class="timeline">18:12:21 night    night.started night opened for master
+18:12:21 triage   triage.step.started [triage] admission step install started
+18:12:33 triage   triage.step.finished [triage] admission step install done
+18:12:33 triage   triage.step.started [triage] admission step build started
+18:12:33 triage   triage.step.finished [triage] admission step build done
+18:12:33 triage   triage.step.started [triage] admission step tests started
+18:12:38 triage   triage.step.finished [triage] admission step tests done
+18:12:38 triage   triage.step.started [triage] admission step audit started
+18:12:40 triage   triage.step.finished [triage] admission step audit done
+18:12:40 triage   triage.step.started [triage] admission step outdated started
+18:12:40 triage   triage.step.finished [triage] admission step outdated done
+18:12:40 triage   triage.step.started [triage] admission step sonar started
+18:12:41 triage   triage.step.finished [triage] admission step sonar done
+18:12:41 triage   triage.vitals [triage] vitals recorded: build passing, tests 1476 passed / 34 failed, audit 8 findings, 2 outdated deps
+18:12:52 triage   triage.diagnosis {&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model diagnosis accepted&quot;,&quot;summary&quot;:&quot;The package installs successfully, yet 34 tests fail p...
+18:13:54 planner  planner.lessons {&quot;count&quot;:1,&quot;demoted&quot;:[]}
+18:13:54 planner  planner.path {&quot;mode&quot;:&quot;agent&quot;,&quot;path&quot;:&quot;agent&quot;,&quot;reason&quot;:&quot;model plan accepted&quot;,&quot;model&quot;:&quot;nvidia/nemotron-3.5-lightning-30b-a3b&quot;,&quot;droppe...
+18:13:54 planner  planner.plan {&quot;jobs&quot;:[{&quot;id&quot;:&quot;J05&quot;,&quot;title&quot;:&quot;Update tape to the latest version&quot;,&quot;concern&quot;:&quot;deps&quot;,&quot;doneCondition&quot;:&quot;npm outdated no lo...
+18:13:56 night    job.started [J05] started: Update tape to the latest version
+18:13:56 surgeon  surgeon.started [J05] worktree on branch lazarus/job-J05
+18:13:59 surgeon  surgeon.prepared [J05] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+18:33:42 surgeon  tirion.finished [J05] Tirion finished in 1182s
+18:33:42 surgeon  surgeon.committed [J05] {&quot;commitSha&quot;:&quot;4de8768597965b9714c36fda9178ccc009da5265&quot;}
+18:33:48 verifier verifier.tests.retry [J05] {&quot;firstRunFailed&quot;:40,&quot;newFailures&quot;:6}
+18:33:52 verifier verifier.tests.retry [J05] {&quot;secondRunFailed&quot;:40,&quot;newFailures&quot;:6}
+18:33:52 verifier verifier.flaky_tests [J05] {&quot;names&quot;:[&quot;body transport_method + form option + url params &gt; should be deeply equivalent&quot;,&quot;body transport_method &gt; s...
+18:33:53 verifier tests.result [J05] tests FAILED: npm run test-cov has 6 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, query transport_method + form option + url params &gt; should be deeply equivalent, query transport_method + qs option + url params &gt; should be deeply equivalent, query transport_method &gt; should be deeply equivalent, request.pipefilter is called correctly &gt; .end() already called: should be strictly equal
+18:33:53 verifier job.rejected [J05] REJECTED at verification: npm run test-cov has 6 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, query transport_method + form option + url params &gt; should be deeply equivalent, query transport_method + qs option + url params &gt; should be deeply equivalent, query transport_method &gt; should be deeply equivalent, request.pipefilter is called correctly &gt; .end() already called: should be strictly equal
+18:33:53 surgeon  surgeon.started [J05] worktree on branch lazarus/job-J05
+18:53:54 surgeon  tirion.finished [J05] CRASH: Tirion exited with code 1
+18:53:54 night    job.rejected [J05] REJECTED at surgeon: Tirion ran out of time before changing anything
+18:53:54 night    job.needs_human [J05] NEEDS HUMAN after 2 attempts: Tirion ran out of time before changing anything
+18:53:55 night    job.started [J06] started: Update uuid to the latest version
+18:53:55 surgeon  surgeon.started [J06] worktree on branch lazarus/job-J06
+18:53:58 surgeon  surgeon.prepared [J06] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:3}
+19:14:00 surgeon  tirion.finished [J06] CRASH: Tirion exited with code 1
+19:14:00 surgeon  tirion.incomplete [J06] {&quot;exitCode&quot;:1,&quot;reason&quot;:null}
+19:14:00 surgeon  surgeon.committed [J06] {&quot;commitSha&quot;:&quot;4196d6110447f32853ce00e0aff9354ba8eeccda&quot;}
+19:14:06 verifier tests.result [J06] tests passed: 1476 passed, 34 failed, coverage 92.97%
+19:14:41 gate     gate.result [J06] quality gate OK
+19:14:41 merge    job.merged [J06] merged as 4196d61104
+19:14:41 night    job.started [J07] started: Fix 1 SonarQube vulnerability in lib/helpers.js
+19:14:41 surgeon  surgeon.started [J07] worktree on branch lazarus/job-J07
+19:14:46 surgeon  surgeon.prepared [J07] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+19:30:02 surgeon  tirion.finished [J07] Tirion finished in 916s
+19:30:02 surgeon  surgeon.no_change [J07] {&quot;commitSha&quot;:null}
+19:30:02 night    job.no_safe_fix [J07] {&quot;jobId&quot;:&quot;J07&quot;,&quot;reason&quot;:&quot;no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication (R...
+19:30:02 night    job.started [J08] started: Fix 1 SonarQube vulnerability in lib/oauth.js
+19:30:02 surgeon  surgeon.started [J08] worktree on branch lazarus/job-J08
+19:30:06 surgeon  surgeon.prepared [J08] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+19:43:07 surgeon  tirion.finished [J08] Tirion finished in 780s
+19:43:07 surgeon  surgeon.no_change [J08] {&quot;commitSha&quot;:null}
+19:43:07 night    job.no_safe_fix [J08] {&quot;jobId&quot;:&quot;J08&quot;,&quot;reason&quot;:&quot;no safe fix: javascript:S4790 in lib/oauth.js is required by the OAuth 1.0 Request Body Hash...
+19:43:11 night    job.started [J01] started: Fix the 2 failing tests in tests/test-agentOptions.js
+19:43:11 surgeon  surgeon.started [J01] worktree on branch lazarus/job-J01
+19:43:15 surgeon  surgeon.prepared [J01] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+20:03:16 surgeon  tirion.finished [J01] CRASH: Tirion exited with code 1
+20:03:16 surgeon  tirion.incomplete [J01] {&quot;exitCode&quot;:1,&quot;reason&quot;:null}
+20:03:16 surgeon  surgeon.committed [J01] {&quot;commitSha&quot;:&quot;6545914191aa3d6107c1688b17a9cfef31628a5e&quot;}
+20:03:22 verifier tests.result [J01] tests passed: 1478 passed, 32 failed, coverage 92.97%
+20:03:47 gate     gate.result [J01] quality gate OK
+20:03:47 merge    job.merged [J01] merged as 6545914191
+20:03:52 night    job.started [J02] started: Fix the 2 failing tests in tests/test-form-data.js
+20:03:52 surgeon  surgeon.started [J02] worktree on branch lazarus/job-J02
+20:03:56 surgeon  surgeon.prepared [J02] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+20:23:57 surgeon  tirion.finished [J02] CRASH: Tirion exited with code 1
+20:23:57 night    job.rejected [J02] REJECTED at surgeon: Tirion ran out of time before changing anything
+20:23:57 surgeon  surgeon.started [J02] worktree on branch lazarus/job-J02
+20:43:58 surgeon  tirion.finished [J02] CRASH: Tirion exited with code 1
+20:43:58 night    job.rejected [J02] REJECTED at surgeon: Tirion ran out of time before changing anything
+20:43:58 night    job.needs_human [J02] NEEDS HUMAN after 2 attempts: Tirion ran out of time before changing anything
+20:44:03 night    job.started [J03] started: Fix the 10 failing tests in tests/test-https.js
+20:44:03 surgeon  surgeon.started [J03] worktree on branch lazarus/job-J03
+20:44:07 surgeon  surgeon.prepared [J03] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+21:04:08 surgeon  tirion.finished [J03] CRASH: Tirion exited with code 1
+21:04:08 night    job.rejected [J03] REJECTED at surgeon: Tirion ran out of time before changing anything
+21:04:08 surgeon  surgeon.started [J03] worktree on branch lazarus/job-J03
+21:24:05 surgeon  tirion.finished [J03] Tirion finished in 1197s
+21:24:05 surgeon  surgeon.committed [J03] {&quot;commitSha&quot;:&quot;c372992985b1fedd1e5eb6caa694ee7262f41884&quot;}
+21:24:10 verifier tests.result [J03] tests passed: 1504 passed, 6 failed, coverage 92.97%
+21:24:37 gate     gate.result [J03] quality gate OK
+21:24:37 merge    job.merged [J03] merged as c372992985
+21:24:43 night    job.started [J04] started: Fix the 20 failing tests in tests/test-tunnel.js
+21:24:43 surgeon  surgeon.started [J04] worktree on branch lazarus/job-J04
+21:24:47 surgeon  surgeon.prepared [J04] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+21:44:49 surgeon  tirion.finished [J04] CRASH: Tirion exited with code 1
+21:44:49 night    job.rejected [J04] REJECTED at surgeon: Tirion ran out of time before changing anything
+21:44:49 surgeon  surgeon.started [J04] worktree on branch lazarus/job-J04
+22:04:49 surgeon  tirion.finished [J04] CRASH: Tirion exited with code 1
+22:04:49 night    job.rejected [J04] REJECTED at surgeon: Tirion ran out of time before changing anything
+22:04:49 night    job.needs_human [J04] NEEDS HUMAN after 2 attempts: Tirion ran out of time before changing anything
+22:04:49 night    job.started [J09] started: Add a test for 1 untested line in lib/auth.js (line 23)
+22:04:49 surgeon  surgeon.started [J09] worktree on branch lazarus/job-J09
+22:04:53 surgeon  surgeon.prepared [J09] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+22:24:55 surgeon  tirion.finished [J09] CRASH: Tirion exited with code 1
+22:24:55 surgeon  tirion.incomplete [J09] {&quot;exitCode&quot;:1,&quot;reason&quot;:null}
+22:24:55 surgeon  surgeon.committed [J09] {&quot;commitSha&quot;:&quot;12d3949f32a6c2157b22471ec43a6d9efb725e00&quot;}
+22:25:00 verifier tests.result [J09] tests passed: 1508 passed, 6 failed, coverage 93.03%
+22:25:29 gate     gate.result [J09] quality gate OK
+22:25:29 merge    job.merged [J09] merged as 12d3949f32
+22:25:29 night    job.started [J10] started: Add a test for 1 untested line in lib/getProxyFromURI.js (line 76)
+22:25:29 surgeon  surgeon.started [J10] worktree on branch lazarus/job-J10
+22:25:33 surgeon  surgeon.prepared [J10] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+22:29:55 surgeon  surgeon.model_throttled [J10] {&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;profile&quot;:&quot;nvidia&quot;,&quot;afterSeconds&quot;:261,&quot;reason&quot;:&quot;rate_limit&quot;}
+22:41:47 surgeon  tirion.finished [J10] Tirion finished in 713s
+22:41:47 surgeon  surgeon.committed [J10] {&quot;commitSha&quot;:&quot;b52c1513088749e0687c5771ea55cda102f8bedb&quot;}
+22:41:53 verifier tests.result [J10] tests passed: 1514 passed, 6 failed, coverage 93.16%
+22:42:19 gate     gate.result [J10] quality gate OK
+22:42:19 merge    job.merged [J10] merged as b52c151308
+22:42:19 night    job.started [J11] started: Add a test for 1 untested line in lib/helpers.js (line 25)
+22:42:19 surgeon  surgeon.started [J11] worktree on branch lazarus/job-J11
+22:42:23 surgeon  surgeon.prepared [J11] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+22:46:41 surgeon  surgeon.model_throttled [J11] {&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;profile&quot;:&quot;nvidia&quot;,&quot;afterSeconds&quot;:258,&quot;reason&quot;:&quot;rate_limit&quot;}
+22:51:25 surgeon  surgeon.kept_partial_work [J11] {&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;profile&quot;:&quot;nvidia2&quot;,&quot;afterSeconds&quot;:284,&quot;reason&quot;:&quot;recovery_exhausted&quot;}
+22:51:25 surgeon  tirion.finished [J11] CRASH: Tirion exited with code 1
+22:51:25 surgeon  tirion.incomplete [J11] {&quot;exitCode&quot;:1,&quot;reason&quot;:&quot;recovery_exhausted&quot;}
+22:51:25 surgeon  surgeon.committed [J11] {&quot;commitSha&quot;:&quot;7d0e31e16689f34907c76ecfe0261eadabf3bdaf&quot;}
+22:51:30 verifier tests.result [J11] tests passed: 1519 passed, 6 failed, coverage 93.23%
+22:51:56 gate     gate.result [J11] quality gate OK
+22:51:56 merge    job.merged [J11] merged as 7d0e31e166
+22:51:56 night    job.started [J12] started: Add tests for 2 untested lines in index.js (lines 44 to 130)
+22:51:56 surgeon  surgeon.started [J12] worktree on branch lazarus/job-J12
+22:51:59 surgeon  surgeon.prepared [J12] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+22:56:11 surgeon  surgeon.model_throttled [J12] {&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;profile&quot;:&quot;nvidia&quot;,&quot;afterSeconds&quot;:251,&quot;reason&quot;:&quot;rate_limit&quot;}
+23:06:36 surgeon  tirion.finished [J12] CRASH: Tirion exited with code 1
+23:06:36 surgeon  tirion.incomplete [J12] {&quot;exitCode&quot;:1,&quot;reason&quot;:&quot;recovery_exhausted&quot;}
+23:06:36 surgeon  surgeon.committed [J12] {&quot;commitSha&quot;:&quot;5dab6e427b32bc3571d1df840fc3f07b20c4faa5&quot;}
+23:06:41 verifier tests.result [J12] tests passed: 1528 passed, 2 failed, coverage 93.36%
+23:07:07 gate     gate.result [J12] quality gate OK
+23:07:07 merge    job.merged [J12] merged as 5dab6e427b
+23:07:07 night    job.started [J13] started: Add tests for 2 untested lines in lib/cookies.js (lines 10 to 13)
+23:07:07 surgeon  surgeon.started [J13] worktree on branch lazarus/job-J13
+23:07:11 surgeon  surgeon.prepared [J13] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+23:11:25 surgeon  surgeon.model_throttled [J13] {&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;profile&quot;:&quot;nvidia&quot;,&quot;afterSeconds&quot;:254,&quot;reason&quot;:&quot;rate_limit&quot;}
+23:19:51 surgeon  surgeon.kept_partial_work [J13] {&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;profile&quot;:&quot;nvidia2&quot;,&quot;afterSeconds&quot;:506,&quot;reason&quot;:&quot;recovery_exhausted&quot;}
+23:19:51 surgeon  tirion.finished [J13] CRASH: Tirion exited with code 1
+23:19:51 surgeon  tirion.incomplete [J13] {&quot;exitCode&quot;:1,&quot;reason&quot;:&quot;recovery_exhausted&quot;}
+23:19:51 surgeon  surgeon.committed [J13] {&quot;commitSha&quot;:&quot;08e8fd2a6a04c5599a32a091d857c1555534bb23&quot;}
+23:19:56 verifier tests.result [J13] tests passed: 1531 passed, 2 failed, coverage 93.49%
+23:20:21 gate     gate.result [J13] quality gate OK
+23:20:21 merge    job.merged [J13] merged as 08e8fd2a6a
+23:20:21 night    job.started [J14] started: Add tests for 2 untested lines in lib/tunnel.js (lines 42 to 149)
+23:20:21 surgeon  surgeon.started [J14] worktree on branch lazarus/job-J14
+23:20:24 surgeon  surgeon.prepared [J14] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}
+23:25:37 surgeon  surgeon.model_throttled [J14] {&quot;model&quot;:&quot;qwen/qwen4-35b-a3b&quot;,&quot;profile&quot;:&quot;nvidia&quot;,&quot;afterSeconds&quot;:313,&quot;reason&quot;:&quot;rate_limit&quot;}
+23:37:32 surgeon  tirion.finished [J14] CRASH: Tirion exited with code 1
+23:37:32 surgeon  tirion.incomplete [J14] {&quot;exitCode&quot;:1,&quot;reason&quot;:&quot;recovery_exhausted&quot;}
+23:37:32 surgeon  surgeon.committed [J14] {&quot;commitSha&quot;:&quot;d761d1eff3e2e8ae774be423f4d42d3c31fd38d2&quot;}
+23:37:37 verifier tests.result [J14] tests passed: 1541 passed, 2 failed, coverage 93.62%
+23:38:01 gate     gate.result [J14] quality gate OK
+23:38:02 merge    job.merged [J14] merged as d761d1eff3
+23:38:02 night    job.started [J15] started: Add tests for 3 untested lines in lib/redirect.js (lines 23 to 99)
+23:38:02 surgeon  surgeon.started [J15] worktree on branch lazarus/job-J15
+23:38:05 surgeon  surgeon.prepared [J15] {&quot;command&quot;:&quot;npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund&quot;,&quot;exitCode&quot;:0,&quot;ok&quot;:true,&quot;seconds&quot;:4}</pre></section>
+<section class="block"><h2>Treatment log</h2><ul><li><span class="treatment-title">J01 Fix the 2 failing tests in tests/test-agentOptions.js</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/6545914191aa3d6107c1688b17a9cfef31628a5e">6545914191</a> <span class="commit-message">merge job J01: Fix the 2 failing tests in tests/test-agentOptions.js (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_bc55b7be-03b4-49b2-8971-db7fe1cd0080, trace_86b11cbc-7944-448c-818a-c813e6c1b5e9
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J03 Fix the 10 failing tests in tests/test-https.js</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/c372992985b1fedd1e5eb6caa694ee7262f41884">c372992985</a> <span class="commit-message">merge job J03: Fix the 10 failing tests in tests/test-https.js (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_87db94b8-b33d-442a-ad5b-976bebd1e3a9, trace_18793b9e-5d1d-4074-aa3b-8703009c2182, trace_b332f734-ff86-4f98-97df-41140e14bf97
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J06 Update uuid to the latest version</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/4196d6110447f32853ce00e0aff9354ba8eeccda">4196d61104</a> <span class="commit-message">merge job J06: Update uuid to the latest version (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_f9785266-e268-40fe-a65a-858c4ceb4d18, trace_bacb8d3e-7fcc-4fd5-ae51-aa4296427270
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J09 Add a test for 1 untested line in lib/auth.js (line 23)</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/12d3949f32a6c2157b22471ec43a6d9efb725e00">12d3949f32</a> <span class="commit-message">merge job J09: Add a test for 1 untested line in lib/auth.js (line 23) (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_32191988-2c6e-483c-b450-e5dca3cebc30, trace_cf6cc7ce-5da7-4690-8431-66ba24e8232b
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J10 Add a test for 1 untested line in lib/getProxyFromURI.js (line 76)</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/b52c1513088749e0687c5771ea55cda102f8bedb">b52c151308</a> <span class="commit-message">merge job J10: Add a test for 1 untested line in lib/getProxyFromURI.js (line 76) (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_7d8cb829-12eb-490b-a5a2-cc2e805df270, trace_fa264178-21a3-444a-afda-3ef971f7e18f
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J11 Add a test for 1 untested line in lib/helpers.js (line 25)</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/7d0e31e16689f34907c76ecfe0261eadabf3bdaf">7d0e31e166</a> <span class="commit-message">merge job J11: Add a test for 1 untested line in lib/helpers.js (line 25) (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_6db26b2e-a370-4bf6-8ad2-d343b5f3fb69, trace_448a4081-329e-4c11-aa00-dac75a567b77
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J12 Add tests for 2 untested lines in index.js (lines 44 to 130)</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/5dab6e427b32bc3571d1df840fc3f07b20c4faa5">5dab6e427b</a> <span class="commit-message">merge job J12: Add tests for 2 untested lines in index.js (lines 44 to 130) (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_37ba2e86-2d94-451a-a6b7-6559ef87bd4f, trace_2a905d7d-7263-41e3-84ac-fb2d62771e10
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J13 Add tests for 2 untested lines in lib/cookies.js (lines 10 to 13)</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/08e8fd2a6a04c5599a32a091d857c1555534bb23">08e8fd2a6a</a> <span class="commit-message">merge job J13: Add tests for 2 untested lines in lib/cookies.js (lines 10 to 13) (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_7be7d8b8-6344-43c9-aa73-6e12a1067775, trace_64c6305e-0b2b-4990-940f-e0114bd0c999
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li>
+<li><span class="treatment-title">J14 Add tests for 2 untested lines in lib/tunnel.js (lines 42 to 149)</span> &mdash; merged in commit <a href="https://github.com/Swastikkkkk/request/commit/d761d1eff3e2e8ae774be423f4d42d3c31fd38d2">d761d1eff3</a> <span class="commit-message">merge job J14: Add tests for 2 untested lines in lib/tunnel.js (lines 42 to 149) (gate passed)</span> &middot; no Tirion session recorded &middot; gate <a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request&amp;branch=master">OK</a> &middot; traces trace_45162cac-81dc-46d3-915a-018d74cfe3ca, trace_8093f892-37cf-4acc-b9ea-5861e3ea586b
+<table class="conditions">
+<thead><tr><th>Metric</th><th>Status</th><th>Actual Value</th><th>Error Threshold</th></tr></thead>
+<tbody><tr><td>new_reliability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_security_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_maintainability_rating</td><td>OK</td><td>1</td><td>1</td></tr><tr><td>new_duplicated_lines_density</td><td>OK</td><td>0.0</td><td>3</td></tr><tr><td>new_security_hotspots_reviewed</td><td>OK</td><td>100.0</td><td>100</td></tr></tbody>
+</table></li></ul></section>
+<section class="block"><h2>Complications</h2><ul><li><span class="kind">rejected fix</span> J05 was rejected at verification: npm run test-cov has 6 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, query transport_method + form option + url params &gt; should be deeply equivalent, query transport_method + qs option + url params &gt; should be deeply equivalent, query transport_method &gt; should be deeply equivalent, request.pipefilter is called correctly &gt; .end() already called: should be strictly equal</li>
+<li><span class="kind">rejected fix</span> J05 was rejected at surgeon: Tirion ran out of time before changing anything</li>
+<li><span class="kind">rejected fix</span> J02 was rejected at surgeon (after 2 attempts): Tirion ran out of time before changing anything</li>
+<li><span class="kind">rejected fix</span> J03 was rejected at surgeon: Tirion ran out of time before changing anything</li>
+<li><span class="kind">rejected fix</span> J04 was rejected at surgeon (after 2 attempts): Tirion ran out of time before changing anything</li>
+<li><span class="kind">needs a human</span> J05 needs a human after 2 attempts: Tirion ran out of time before changing anything</li>
+<li><span class="kind">needs a human</span> J02 needs a human after 2 attempts: Tirion ran out of time before changing anything</li>
+<li><span class="kind">needs a human</span> J04 needs a human after 2 attempts: Tirion ran out of time before changing anything</li>
+<li><span class="kind">crash</span> J05: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J06: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J01: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J02: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J02: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J03: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J04: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J04: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J09: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J11: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J12: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J13: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> J14: Tirion exited with code 1</li>
+<li><span class="kind">crash</span> the log ends without night.finished: the night never closed cleanly</li></ul></section>
+<section class="block"><h2>No safe fix</h2><ul><li><strong>J07 (Fix 1 SonarQube vulnerability in lib/helpers.js)</strong>: no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication (RFC 7616, MD5/MD5-sess challenge algorithms)</li>
+<li><strong>J08 (Fix 1 SonarQube vulnerability in lib/oauth.js)</strong>: no safe fix: javascript:S4790 in lib/oauth.js is required by the OAuth 1.0 Request Body Hash extension (draft-eaton-oauth-bodyhash-00).</li></ul></section>
+
+<section class="block"><h2>Known, no safe fix</h2><ul><li><strong>lib/helpers.js</strong> (javascript:S4790): no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication (RFC 7616, MD5/MD5-sess challenge algorithms) (night night-51132489800)</li>
+<li><strong>lib/oauth.js</strong> (javascript:S4790): no safe fix: javascript:S4790 in lib/oauth.js is required by the OAuth 1.0 Request Body Hash extension (draft-eaton-oauth-bodyhash-00). (night night-51132489800)</li></ul></section>
+<section id="futureagi">
+<h2>Checked by Future AGI</h2>
+<p>Future AGI: 15 of 19 offline checks passed, cloud scores off (no Future AGI keys)</p>
+<table>
+<tr><th>Check</th><th>Metric</th><th>Score</th><th>Result</th></tr>
+<tr><td>handover</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J01</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J01</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J03</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J03</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J06</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J06</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J09</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J09</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J10</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J10</td><td>length_less_than</td><td>0.00</td><td>failed</td></tr>
+<tr><td>ticket:J11</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J11</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J12</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J12</td><td>length_less_than</td><td>0.00</td><td>failed</td></tr>
+<tr><td>ticket:J13</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J13</td><td>length_less_than</td><td>0.00</td><td>failed</td></tr>
+<tr><td>ticket:J14</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
+<tr><td>ticket:J14</td><td>length_less_than</td><td>0.00</td><td>failed</td></tr>
+</table>
+</section>
+</main>
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script>
+window.addEventListener("DOMContentLoaded", function () {
+  if (!window.gsap) {
+    return;
+  }
+  var trace = document.querySelector(".monitor .trace");
+  if (trace) {
+    var length = trace.getTotalLength();
+    trace.style.strokeDasharray = String(length);
+    trace.style.strokeDashoffset = String(length);
+    window.gsap.to(trace, { strokeDashoffset: 0, duration: 3.5, ease: "none" });
+  }
+  window.gsap.from(".monitor .beat-label", { opacity: 0, duration: 0.6, stagger: 0.05 });
+  window.gsap.from(".monitor .tile", { y: 12, opacity: 0, duration: 0.5, stagger: 0.06 });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+[
+  {
+    "file": "lib/helpers.js",
+    "rule": "javascript:S4790",
+    "lineHash": "49b38b4b384bf5ed0c29b0d1500d05a5b8515d9043a20b2f2b08ee35e5f2b255",
+    "reason": "no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication (RFC 7616, MD5/MD5-sess challenge algorithms)",
+    "nightId": "night-51132489800"
+  },
+  {
+    "file": "lib/oauth.js",
+    "rule": "javascript:S4790",
+    "lineHash": "0d2f3f1346f649093d507f6ae5add84ccef812eef8a2139505e5bbf514b9f862",
+    "reason": "no safe fix: javascript:S4790 in lib/oauth.js is required by the OAuth 1.0 Request Body Hash extension (draft-eaton-oauth-bodyhash-00).",
+    "nightId": "night-51132489800"
+  }
+]
