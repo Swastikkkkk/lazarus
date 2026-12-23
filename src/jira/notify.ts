@@ -5,8 +5,9 @@
  * SLACK_WEBHOOK_URL from the environment: it returns null unless chat updates
  * are switched on with JIRA_CHAT_UPDATES="1" and at least one webhook URL is
  * set, so callers can skip posting entirely. notify posts one line to each
- * configured webhook — Discord wants { content }, Slack wants { text } — on
- * one promise chain per webhook: a webhook's posts run one at a time, in the
+ * configured webhook — Discord gets { content, flags }, Slack gets { text,
+ * unfurl_links, unfurl_media } — on one promise chain per webhook: a webhook's
+ * posts run one at a time, in the
  * order notify was called, while Slack and Discord never wait for each other.
  *
  * A post answered with 429 or a 5xx, or that fails or times out, is tried
@@ -19,6 +20,8 @@
  * (defaulting to the global fetch) and the sleep between tries is injectable
  * too, so tests run without any network and without waiting.
  */
+
+import { link, toDiscord, toSlack } from "../handover/links.js";
 
 /** Options for {@link createJiraNotifier}. */
 export interface JiraNotifierOptions {
@@ -48,8 +51,8 @@ export interface JiraNotifier {
 /** Per-request timeout: a webhook that does not answer in time is aborted. */
 const REQUEST_TIMEOUT_MS = 10_000;
 
-/** The longest line a chat post may carry, in code points. */
-const MAX_LINE_LENGTH = 200;
+/** The longest a ticket title may grow in a chat line, "..." included. */
+const TITLE_MAX_LENGTH = 60;
 
 /** How many times one post is tried in total before it gives up. */
 const MAX_POST_TRIES = 3;
@@ -124,17 +127,15 @@ export interface JiraLineInput {
   summary: string;
   /** The status the ticket moved to; only used for "moved" lines. */
   status?: string;
-  /** The crew role behind the line; only used for "moved" lines. */
+  /** The crew role behind the event; the chat line no longer names it. */
   agent: JiraLineAgent;
+  /** The GitHub issue of the ticket; the title links to it when set. */
+  url?: string;
+  /** The Jira ticket's browse url; the title and the key link to it. */
+  ticketUrl?: string;
+  /** The merged commit's url; the "merged" words of a Done line link to it. */
+  commitUrl?: string;
 }
-
-/** The display name each crew role is posted under. */
-const AGENT_DISPLAY_NAMES: Record<JiraLineAgent, string> = {
-  omega: "Omega",
-  tirion: "Tirion",
-  sonarqube: "SonarQube",
-  human: "a person",
-};
 
 /**
  * Builds the Jira chat notifier, or null when chat updates are switched off
@@ -212,12 +213,20 @@ export function createJiraNotifier(
     async notify(line: string): Promise<boolean> {
       const results: Promise<boolean>[] = [];
       if (discordUrl) {
-        const run = discordChain.then(() => postWithRetries("Discord", discordUrl, { content: line }));
+        const run = discordChain.then(() =>
+          postWithRetries("Discord", discordUrl, { content: toDiscord(line), flags: 4 }),
+        );
         discordChain = run;
         results.push(run);
       }
       if (slackUrl) {
-        const run = slackChain.then(() => postWithRetries("Slack", slackUrl, { text: line }));
+        const run = slackChain.then(() =>
+          postWithRetries("Slack", slackUrl, {
+            text: toSlack(line),
+            unfurl_links: false,
+            unfurl_media: false,
+          }),
+        );
         slackChain = run;
         results.push(run);
       }
@@ -235,33 +244,50 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-/** Cuts to the chat limit by code points, so no emoji is cut in half. */
-function cutToLimit(line: string): string {
-  const chars = Array.from(line);
-  return chars.length <= MAX_LINE_LENGTH
-    ? line
-    : chars.slice(0, MAX_LINE_LENGTH).join("");
+/** A trailing job id in a ticket summary, like the " (J06)" of "Fix x (J06)". */
+const TRAILING_JOB_ID = /\s*\(J\d+\)\s*$/;
+
+/** Cuts the title to TITLE_MAX_LENGTH characters, marked with "..." when cut. */
+function cutTitle(title: string): string {
+  return title.length <= TITLE_MAX_LENGTH
+    ? title
+    : `${title.slice(0, TITLE_MAX_LENGTH - 3)}...`;
 }
 
+/** The emoji and the words one status posts with, keyed by the lowercased status. */
+const STATUS_LINES: Record<string, { emoji: string; words: (input: JiraLineInput) => string }> = {
+  "in progress": { emoji: "🔧", words: () => "Tirion is on it" },
+  gate: { emoji: "🔍", words: () => "SonarQube is checking" },
+  done: { emoji: "✅", words: (input) => link("merged", input.commitUrl) },
+  "needs a person": { emoji: "🙋", words: () => "needs you" },
+  "no safe fix": { emoji: "🛑", words: () => "no safe fix, left alone" },
+};
+
 /**
- * Formats the one short line posted for a ticket event.
+ * Formats the one short line posted for a ticket event:
+ * "${emoji} ${title} · ${words} · ${key}".
  *
- * A moved ticket: "🎫 LAZ-7 Fix the login → In Progress · Tirion". A new
- * ticket: "🆕 LAZ-7 Fix the login · planned by Omega" — its wording is fixed
- * and ignores status and agent. The line is always one line and never longer
- * than 200 characters; a moved line without a status leaves out the arrow.
+ * A created ticket always posts 🆕 "Omega planned it", whatever its status and
+ * agent. A moved ticket takes emoji and words from the status table, compared
+ * without case; an unknown status posts 🎫 with the status text itself, and an
+ * empty status leaves the words and one " · " out. The title is the summary on
+ * one line, without its trailing job id, cut to 60 characters with "..." when
+ * longer; it links to the GitHub issue or, without one, to the Jira ticket,
+ * and the key links to the Jira ticket.
  */
 export function formatLine(
   kind: "created" | "moved",
   input: JiraLineInput,
 ): string {
-  const key = oneLine(input.key);
-  const summary = oneLine(input.summary);
+  const title = cutTitle(oneLine(input.summary).replace(TRAILING_JOB_ID, ""));
+  const titlePart = link(title, input.url || input.ticketUrl);
+  const key = link(input.key, input.ticketUrl);
   if (kind === "created") {
-    return cutToLimit(`🆕 ${key} ${summary} · planned by Omega`);
+    return `🆕 ${titlePart} · Omega planned it · ${key}`;
   }
   const status = oneLine(input.status ?? "");
-  const statusPart = status === "" ? "" : ` → ${status}`;
-  const agent = AGENT_DISPLAY_NAMES[input.agent] ?? input.agent;
-  return cutToLimit(`🎫 ${key} ${summary}${statusPart} · ${agent}`);
+  const style = STATUS_LINES[status.toLowerCase()];
+  const words = style === undefined ? status : style.words(input);
+  const wordsPart = words === "" ? "" : ` · ${words}`;
+  return `${style?.emoji ?? "🎫"} ${titlePart}${wordsPart} · ${key}`;
 }

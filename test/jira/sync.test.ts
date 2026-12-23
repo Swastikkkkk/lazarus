@@ -560,10 +560,10 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     await sync.onEvent({ agent: "merge", event: "job.merged", job: "J01", detail: { commitSha: "abc1234def5678" } });
     expect(warns).toEqual([]);
     expect(chat.lines).toEqual([
-      "🆕 LAZ-1 Make the build pass again (J01) · planned by Omega",
-      "🎫 LAZ-1 Make the build pass again (J01) → In Progress · Tirion",
-      "🎫 LAZ-1 Make the build pass again (J01) → Gate · SonarQube",
-      "🎫 LAZ-1 Make the build pass again (J01) → Done · Omega",
+      "🆕 Make the build pass again · Omega planned it · LAZ-1",
+      "🔧 Make the build pass again · Tirion is on it · LAZ-1",
+      "🔍 Make the build pass again · SonarQube is checking · LAZ-1",
+      "✅ Make the build pass again · merged · LAZ-1",
     ]);
     expect(tracker.calls).toEqual([
       `findmarker ${LABEL_J01}`,
@@ -612,8 +612,8 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     expect(chat.lines).toEqual(linesAfterFirst);
     expect(tracker.calls).toEqual(trackerCallsAfterFirst);
     expect(linesAfterFirst).toEqual([
-      "🆕 LAZ-1 Make the build pass again (J01) · planned by Omega",
-      "🎫 LAZ-1 Make the build pass again (J01) → In Progress · Tirion",
+      "🆕 Make the build pass again · Omega planned it · LAZ-1",
+      "🔧 Make the build pass again · Tirion is on it · LAZ-1",
     ]);
   });
 
@@ -630,7 +630,7 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     await sync.onEvent(planEvent([J01]));
     await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
     await sync.onEvent({ agent: "night", event: "job.needs_human", job: "J01", detail: { reasons: ["gate failed twice"] } });
-    expect(chat.lines[2]).toBe("🎫 LAZ-1 Make the build pass again (J01) → Needs a person · a person");
+    expect(chat.lines[2]).toBe("🙋 Make the build pass again · needs you · LAZ-1");
     expect(tracker.calls).toEqual([
       `findmarker ${LABEL_J01}`,
       "open Make the build pass again (J01)",
@@ -660,7 +660,7 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     expect(tracker.calls.filter((call) => call.startsWith("open"))).toEqual([]);
     expect(calls.filter((call) => call.startsWith("remotelink"))).toEqual([]);
     expect(calls.filter((call) => call.startsWith(`comment LAZ-1 "GitHub issue:`))).toEqual([]);
-    expect(chat.lines).toEqual(["🎫 LAZ-1 Make the build pass again (J01) → In Progress · Tirion"]);
+    expect(chat.lines).toEqual(["🔧 Make the build pass again · Tirion is on it · LAZ-1"]);
     expect(tracker.calls).toContain(`ghcomment #41 ${JSON.stringify("In Progress · Tirion")}`);
   });
 
@@ -738,8 +738,8 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     await sync.onEvent({ agent: "night", event: "job.started", job: "J01", detail: { title: J01.title } });
     // Discord got both lines even though Slack never answers.
     expect(discordLines).toEqual([
-      "🆕 LAZ-1 Make the build pass again (J01) · planned by Omega",
-      "🎫 LAZ-1 Make the build pass again (J01) → In Progress · Tirion",
+      "🆕 Make the build pass again · Omega planned it · LAZ-1",
+      "🔧 Make the build pass again · Tirion is on it · LAZ-1",
     ]);
     // Slack's 500 fails three tries per line and warns once; no URL rides along.
     expect(warns).toEqual(["Slack post failed with status 500 after 3 tries"]);
@@ -904,7 +904,7 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
       `comment LAZ-1 "GitHub issue: https://github.com/lazarus/repo/issues/1"`,
       `comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`,
     ]);
-    expect(chat.lines).toEqual(["🆕 LAZ-1 Make the build pass again (J01) · planned by Omega"]);
+    expect(chat.lines).toEqual(["🆕 Make the build pass again · Omega planned it · LAZ-1"]);
     expect(tracker.calls).toEqual([
       `findmarker ${LABEL_J01}`,
       "open Make the build pass again (J01)",
@@ -948,8 +948,8 @@ describe("createJiraSync with chat and GitHub issue wiring", () => {
     ]);
     // The partial event posted nothing new to chat and moved nothing.
     expect(chat.lines).toEqual([
-      "🆕 LAZ-1 Make the build pass again (J01) · planned by Omega",
-      "🎫 LAZ-1 Make the build pass again (J01) → Done · Omega",
+      "🆕 Make the build pass again · Omega planned it · LAZ-1",
+      "✅ Make the build pass again · merged · LAZ-1",
     ]);
     expect(calls).toContain(`comment LAZ-1 "Partly fixed: fixed 8 of 10 target tests; 2 still fail"`);
   });

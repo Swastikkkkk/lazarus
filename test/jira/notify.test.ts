@@ -120,7 +120,8 @@ describe("createJiraNotifier.notify", () => {
     const fake = fakeFetch([{ status: 200 }, { status: 200 }]);
     const notifier = createJiraNotifier({ env: ENV, fetch: fake.fetch });
     expect(notifier).not.toBeNull();
-    const line = "🎫 LAZ-7 Fix the flaky test → In Progress · Tirion";
+    const line =
+      "🔧 [Fix the flaky test](https://g.h/7) · Tirion is on it · [LAZ-7](https://j.k/LAZ-7)";
     await expect(notifier?.notify(line)).resolves.toBe(true);
 
     expect(fake.requests).toHaveLength(2);
@@ -128,10 +129,18 @@ describe("createJiraNotifier.notify", () => {
     expect(discordRequest?.url).toBe(DISCORD_URL);
     expect(discordRequest?.method).toBe("POST");
     expect(discordRequest?.headers["Content-Type"]).toBe("application/json");
-    expect(JSON.parse(discordRequest?.body ?? "{}")).toEqual({ content: line });
+    expect(JSON.parse(discordRequest?.body ?? "{}")).toEqual({
+      content:
+        "🔧 [Fix the flaky test](<https://g.h/7>) · Tirion is on it · [LAZ-7](<https://j.k/LAZ-7>)",
+      flags: 4,
+    });
     expect(slackRequest?.url).toBe(SLACK_URL);
     expect(slackRequest?.method).toBe("POST");
-    expect(JSON.parse(slackRequest?.body ?? "{}")).toEqual({ text: line });
+    expect(JSON.parse(slackRequest?.body ?? "{}")).toEqual({
+      text: "🔧 <https://g.h/7|Fix the flaky test> · Tirion is on it · <https://j.k/LAZ-7|LAZ-7>",
+      unfurl_links: false,
+      unfurl_media: false,
+    });
   });
 
   it("returns false when one webhook fails and still posts to the other", async () => {
@@ -377,39 +386,100 @@ describe("createJiraNotifier retries and order", () => {
 });
 
 describe("formatLine", () => {
-  it("gives the exact move line", () => {
+  it("gives the exact created line with the GitHub issue and ticket links", () => {
+    expect(
+      formatLine("created", {
+        key: "KAN-34",
+        summary: "Upgrade uuid safely (J06)",
+        agent: "omega",
+        url: "https://g.h/18",
+        ticketUrl: "https://j.k/KAN-34",
+      }),
+    ).toBe(
+      "🆕 [Upgrade uuid safely](https://g.h/18) · Omega planned it · [KAN-34](https://j.k/KAN-34)",
+    );
+  });
+
+  it("gives the exact Done line with the merged link", () => {
     expect(
       formatLine("moved", {
-        key: "LAZ-7",
-        summary: "Fix the flaky test",
+        key: "KAN-34",
+        summary: "Upgrade uuid safely (J06)",
+        status: "Done",
+        agent: "omega",
+        url: "https://g.h/18",
+        ticketUrl: "https://j.k/KAN-34",
+        commitUrl: "https://g.h/c/1",
+      }),
+    ).toBe(
+      "✅ [Upgrade uuid safely](https://g.h/18) · [merged](https://g.h/c/1) · [KAN-34](https://j.k/KAN-34)",
+    );
+  });
+
+  it("gives the exact line with no url at all", () => {
+    expect(
+      formatLine("moved", {
+        key: "KAN-34",
+        summary: "Upgrade uuid safely (J06)",
         status: "In Progress",
         agent: "tirion",
       }),
-    ).toBe("🎫 LAZ-7 Fix the flaky test → In Progress · Tirion");
+    ).toBe("🔧 Upgrade uuid safely · Tirion is on it · KAN-34");
   });
 
-  it("gives the exact creation line", () => {
+  it("maps every status to its emoji and words, compared without case", () => {
+    const cases: Array<[string, string, string]> = [
+      ["In Progress", "🔧", "Tirion is on it"],
+      ["Gate", "🔍", "SonarQube is checking"],
+      ["Done", "✅", "merged"],
+      ["Needs a person", "🙋", "needs you"],
+      ["No safe fix", "🛑", "no safe fix, left alone"],
+    ];
+    for (const [status, emoji, words] of cases) {
+      expect(
+        formatLine("moved", { key: "LAZ-1", summary: "Do the thing", status, agent: "tirion" }),
+      ).toBe(`${emoji} Do the thing · ${words} · LAZ-1`);
+      expect(
+        formatLine("moved", {
+          key: "LAZ-1",
+          summary: "Do the thing",
+          status: status.toLowerCase(),
+          agent: "tirion",
+        }),
+      ).toBe(`${emoji} Do the thing · ${words} · LAZ-1`);
+    }
+  });
+
+  it("links the merged words only when a commit url is set", () => {
     expect(
-      formatLine("created", {
-        key: "LAZ-7",
-        summary: "Fix the flaky test",
+      formatLine("moved", {
+        key: "KAN-34",
+        summary: "Upgrade uuid safely",
+        status: "done",
+        agent: "omega",
+        commitUrl: "https://g.h/c/1",
+      }),
+    ).toBe("✅ Upgrade uuid safely · [merged](https://g.h/c/1) · KAN-34");
+  });
+
+  it("posts 🎫 and the status text itself for an unknown status", () => {
+    expect(
+      formatLine("moved", {
+        key: "LAZ-1",
+        summary: "Do the thing",
+        status: "To Do",
         agent: "omega",
       }),
-    ).toBe("🆕 LAZ-7 Fix the flaky test · planned by Omega");
+    ).toBe("🎫 Do the thing · To Do · LAZ-1");
   });
 
-  it("maps every agent to its display name", () => {
-    const cases: Array<["omega" | "tirion" | "sonarqube" | "human", string]> = [
-      ["omega", "Omega"],
-      ["tirion", "Tirion"],
-      ["sonarqube", "SonarQube"],
-      ["human", "a person"],
-    ];
-    for (const [agent, display] of cases) {
-      expect(
-        formatLine("moved", { key: "LAZ-1", summary: "Do the thing", status: "Done", agent }),
-      ).toBe(`🎫 LAZ-1 Do the thing → Done · ${display}`);
-    }
+  it("leaves the words and one separator out when the status is empty", () => {
+    expect(
+      formatLine("moved", { key: "LAZ-1", summary: "Do the thing", status: "", agent: "omega" }),
+    ).toBe("🎫 Do the thing · LAZ-1");
+    expect(
+      formatLine("moved", { key: "LAZ-1", summary: "Do the thing", agent: "omega" }),
+    ).toBe("🎫 Do the thing · LAZ-1");
   });
 
   it("ignores status and agent on creation lines", () => {
@@ -420,13 +490,48 @@ describe("formatLine", () => {
         status: "Done",
         agent: "human",
       }),
-    ).toBe("🆕 LAZ-7 Fix the flaky test · planned by Omega");
+    ).toBe("🆕 Fix the flaky test · Omega planned it · LAZ-7");
   });
 
-  it("leaves out the arrow when a moved line has no status", () => {
+  it("drops only a trailing job id from the title", () => {
     expect(
-      formatLine("moved", { key: "LAZ-7", summary: "Fix the flaky test", agent: "omega" }),
-    ).toBe("🎫 LAZ-7 Fix the flaky test · Omega");
+      formatLine("moved", {
+        key: "LAZ-1",
+        summary: "Upgrade uuid safely (J06) and keep the rest",
+        status: "Done",
+        agent: "omega",
+      }),
+    ).toBe("✅ Upgrade uuid safely (J06) and keep the rest · merged · LAZ-1");
+    expect(
+      formatLine("moved", {
+        key: "LAZ-1",
+        summary: "Fix the bug (J07)",
+        status: "Done",
+        agent: "omega",
+      }),
+    ).toBe("✅ Fix the bug · merged · LAZ-1");
+  });
+
+  it("cuts the title to 60 characters with ... when it is longer", () => {
+    const line = formatLine("moved", {
+      key: "LAZ-1",
+      summary: "x".repeat(70),
+      status: "Done",
+      agent: "sonarqube",
+    });
+    expect(line).toBe(`✅ ${"x".repeat(57)}... · merged · LAZ-1`);
+    const title = line.slice("✅ ".length, line.indexOf(" · merged"));
+    expect(Array.from(title).length).toBe(60);
+  });
+
+  it("keeps a title of exactly 60 characters uncut", () => {
+    const line = formatLine("moved", {
+      key: "LAZ-1",
+      summary: "y".repeat(60),
+      status: "Done",
+      agent: "sonarqube",
+    });
+    expect(line).toBe(`✅ ${"y".repeat(60)} · merged · LAZ-1`);
   });
 
   it("keeps the line to a single line", () => {
@@ -436,20 +541,36 @@ describe("formatLine", () => {
       status: "In\nProgress",
       agent: "tirion",
     });
-    expect(line).toBe("🎫 LAZ-7 Fix the flaky test → In Progress · Tirion");
+    expect(line).toBe("🔧 Fix the flaky test · Tirion is on it · LAZ-7");
     expect(line).not.toMatch(/[\n\r]/);
   });
 
-  it("cuts the line to at most 200 characters", () => {
-    const line = formatLine("moved", {
-      key: "LAZ-7",
-      summary: "x".repeat(500),
-      status: "Done",
-      agent: "sonarqube",
-    });
-    const chars = Array.from(line);
-    expect(chars.length).toBeLessThanOrEqual(200);
-    expect(chars.length).toBe(200);
-    expect(line.startsWith("🎫 LAZ-7 ")).toBe(true);
+  it("links the title to the ticket url when there is no GitHub issue url", () => {
+    expect(
+      formatLine("moved", {
+        key: "LAZ-1",
+        summary: "Do the thing",
+        status: "Gate",
+        agent: "sonarqube",
+        ticketUrl: "https://j.k/LAZ-1",
+      }),
+    ).toBe(
+      "🔍 [Do the thing](https://j.k/LAZ-1) · SonarQube is checking · [LAZ-1](https://j.k/LAZ-1)",
+    );
+  });
+
+  it("prefers the GitHub issue url over the ticket url for the title", () => {
+    expect(
+      formatLine("moved", {
+        key: "LAZ-1",
+        summary: "Do the thing",
+        status: "Gate",
+        agent: "sonarqube",
+        url: "https://g.h/1",
+        ticketUrl: "https://j.k/LAZ-1",
+      }),
+    ).toBe(
+      "🔍 [Do the thing](https://g.h/1) · SonarQube is checking · [LAZ-1](https://j.k/LAZ-1)",
+    );
   });
 });
