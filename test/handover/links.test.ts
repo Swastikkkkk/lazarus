@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { link, toSlack, toDiscord, toPlain } from "../../src/handover/links.js";
+import { link, toSlack, toDiscord, toPlain, trimTrailingSlashes } from "../../src/handover/links.js";
 
 describe("link", () => {
   it("renders [label](url) for an http or https url", () => {
@@ -152,5 +152,24 @@ describe("malformed link syntax stays as it is", () => {
     expect(toSlack("[unclosed label")).toBe("[unclosed label");
     expect(toDiscord("[a]x(b)")).toBe("[a]x(b)");
     expect(toPlain("[a](unclosed")).toBe("[a](unclosed");
+  });
+});
+
+describe("trimTrailingSlashes", () => {
+  it("keeps a url without trailing slashes as it is", () => {
+    expect(trimTrailingSlashes("https://a.b")).toBe("https://a.b");
+  });
+
+  it("drops every trailing slash", () => {
+    expect(trimTrailingSlashes("https://a.b/")).toBe("https://a.b");
+    expect(trimTrailingSlashes("https://a.b///")).toBe("https://a.b");
+  });
+
+  it("keeps an empty string empty", () => {
+    expect(trimTrailingSlashes("")).toBe("");
+  });
+
+  it("reduces a slash-only url to an empty string", () => {
+    expect(trimTrailingSlashes("///")).toBe("");
   });
 });

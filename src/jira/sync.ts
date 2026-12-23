@@ -33,6 +33,7 @@ import type { JiraClient } from "./client.js";
 import type { IssueTracker, TrackedIssue } from "./issues.js";
 import { formatLine, type JiraLineAgent, type JiraNotifier } from "./notify.js";
 import { ticketDescription, ticketSummary } from "./titles.js";
+import { trimTrailingSlashes } from "../handover/links.js";
 
 /** The label every night-crew ticket carries. */
 const CREW_LABEL = "lazarus";
@@ -349,7 +350,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   const notifier = options.notifier ?? null;
   const issues = options.issues ?? null;
   const jiraBaseUrl = options.jiraBaseUrl ?? "";
-  const patientRepoUrl = (options.patientRepoUrl ?? "").trim().replace(/\/+$/, "");
+  const patientRepoUrl = trimTrailingSlashes((options.patientRepoUrl ?? "").trim());
   const maxTickets = options.maxTickets ?? DEFAULT_MAX_TICKETS;
   /** The night id from night.started or night.resumed; job events before it are ignored. */
   let nightId = "";

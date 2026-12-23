@@ -93,3 +93,12 @@ export function toPlain(text: string): string {
   }
   return out.replace(/\*\*([^*]+)\*\*/g, "$1");
 }
+
+/** Returns the url without its trailing "/" characters, walking back from
+ * the end with a loop, no regular expression: "https://a.b/" and
+ * "https://a.b///" become "https://a.b", "" stays "" and "///" becomes "". */
+export function trimTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end -= 1;
+  return url.slice(0, end);
+}
