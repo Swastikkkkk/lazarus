@@ -1,0 +1,161 @@
+{
+  "local": [
+    {
+      "name": "handover",
+      "metric": "length_less_than",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J01",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J01",
+      "metric": "length_less_than",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J03",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J03",
+      "metric": "length_less_than",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J06",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J06",
+      "metric": "length_less_than",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J09",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J09",
+      "metric": "length_less_than",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J10",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J10",
+      "metric": "length_less_than",
+      "score": 0,
+      "passed": false
+    },
+    {
+      "name": "ticket:J11",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J11",
+      "metric": "length_less_than",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J12",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J12",
+      "metric": "length_less_than",
+      "score": 0,
+      "passed": false
+    },
+    {
+      "name": "ticket:J13",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J13",
+      "metric": "length_less_than",
+      "score": 0,
+      "passed": false
+    },
+    {
+      "name": "ticket:J14",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J14",
+      "metric": "length_less_than",
+      "score": 0,
+      "passed": false
+    },
+    {
+      "name": "ticket:J15",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J15",
+      "metric": "length_less_than",
+      "score": 0,
+      "passed": false
+    },
+    {
+      "name": "ticket:J16",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J16",
+      "metric": "length_less_than",
+      "score": 0,
+      "passed": false
+    },
+    {
+      "name": "ticket:J17",
+      "metric": "one_line",
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "ticket:J17",
+      "metric": "length_less_than",
+      "score": 0,
+      "passed": false
+    }
+  ],
+  "cloud": [],
+  "summary": {
+    "scored": 0,
+    "passed": 18,
+    "lowest": null,
+    "text": "Future AGI: 18 of 25 offline checks passed, cloud scores off (no Future AGI keys)"
+  }
+}
