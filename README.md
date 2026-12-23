@@ -12,7 +12,7 @@
 
 [Website](https://lazarus-nightshift.vercel.app) · [Watch the night](https://lazarus-nightshift.vercel.app/comeback/2026-12-22T18-12-20Z) · [See everything](https://lazarus-nightshift.vercel.app/proof) · [Try your own repo](https://lazarus-nightshift.vercel.app/#scan) · [6-hour log](runs/2026-12-22T18-12-20Z.jsonl)
 
-Built by team **7mod3** for the WeMakeDevs Night Shift hackathon, December 17 to 23, 2026
+Built by team **7mod3** (Swastik Dutt, Tejas Mehra, Suryansh Pratap Singh, Dhruv Honwad) for the WeMakeDevs Night Shift hackathon, December 17 to 23, 2026
 
 </div>
 
