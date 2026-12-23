@@ -1,4 +1,8 @@
+<img src="docs/logo.png" alt="Lazarus" width="110">
+
 # Lazarus
+
+**[Watch the night](https://lazarus-nightshift.vercel.app/comeback)** · **[See everything: results, tickets, code, logs](https://lazarus-nightshift.vercel.app/proof)** · **[Try your own repo](https://lazarus-nightshift.vercel.app/#scan)**
 
 **Your company runs on code nobody maintains. Lazarus brings it back overnight.**
 
@@ -7,6 +11,23 @@
 Every company has its own version of this: the internal service nobody touched in years, the library everyone depends on and nobody owns.
 
 Lazarus is a night crew of AI agents. You point it at an abandoned repo before you go to bed. By morning the patient builds again on current Node, its vulnerable dependencies are replaced, it has tests, and SonarQube shows the drop in issues. Every change is written by Tirion and nothing is merged until SonarQube passes it.
+
+## The 6-hour night
+
+On the night of December 22 the crew worked on `request` for **6 hours 21 minutes** with nobody watching.
+
+| | Before | After |
+|---|---|---|
+| Failing tests | 34 | 2 |
+| Passing tests | 1,476 | 1,592 |
+| Code covered by tests | 90.6% | 92.8% |
+
+- **12 fixes merged.** Each one passed SonarQube's quality gate first.
+- **2 jobs left alone** on purpose: the weak hash SonarQube flags there is required by HTTP Digest and OAuth 1.0.
+- **3 jobs ran out of time.** One of them, the tunnel tests, was cured by another fix before morning. Updating tape and 2 form-data tests still need a person.
+- GitHub stops one step after 330 minutes, so the night moved to a second machine by itself. The log says `resumed at job 15 of 24, 107 steps skipped`.
+
+Proof: [the full log with timestamps](runs/2026-12-22T18-12-20Z.jsonl), [the morning report](reports/51200456566/morning-2026-12-22.md), run [part 1](https://github.com/Swastikkkkk/lazarus/actions/runs/51132489800) (GitHub marks it failed because it hit that time limit) and [part 2](https://github.com/Swastikkkkk/lazarus/actions/runs/51200456566). The night ran with `push_patient=false`, so the fixes are in the git bundle next to the report, and their code is [on the site](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z).
 
 ## The crew
 
@@ -39,9 +60,10 @@ Lazarus doesn't ask anyone to learn a new tool. The night shows up in the ones a
 
 | Where | What you see |
 |---|---|
-| **Jira** | Omega plans at most four jobs a night, and each becomes a ticket with a plain name, like "Upgrade tape safely" or "Get the test suite passing". The ticket is assigned to whoever holds it: Tirion while the fix is written, SonarQube at the gate, Omega when it merges, and you only if the crew gets stuck. It moves on its own through To Do, In Progress, Gate, and then Done, No safe fix or Needs a person. |
+| **Jira** | Omega plans the jobs, and each becomes a ticket with a plain name, like "Upgrade tape safely" or "Get the test suite passing". The ticket is assigned to whoever holds it: Tirion while the fix is written, SonarQube at the gate, Omega when it merges, and you only if the crew gets stuck. It moves on its own through To Do, In Progress, Gate, and then Done, No safe fix or Needs a person. |
 | **GitHub** | Every ticket opens an issue on this repo that explains the job, linked both ways. Each move adds a comment, Done closes it, and Needs a person labels it. |
 | **Slack and Discord** | One short line per new ticket and per move, like `🎫 KAN-16 Upgrade tape safely (J02) → Gate · SonarQube`, and a short card in the morning. `/lazarus status`, `report`, `goodnight 6` and `wakeup` work from both. |
+| **The Comeback** | The night played back as a short story with a voice, on [the website](https://lazarus-nightshift.vercel.app/comeback). Every card opens the real fix, log or ticket behind it. |
 | **The morning report** | An ICU-style monitor of the night, what merged, what needs you, and Future AGI checks of the report's own claims against the night's log. |
 
 You can set it up with your own accounts in about 45 minutes: [docs/SETUP.md](docs/SETUP.md).
@@ -100,16 +122,17 @@ A hospital-style chart for the repo: build red to green, coverage before and aft
 
 ## Status
 
-Being built for the WeMakeDevs Night Shift hackathon (Dec 17 to 23, 2026). See [docs/PLAN.md](docs/PLAN.md).
+Built for the WeMakeDevs Night Shift hackathon (Dec 17 to 23, 2026). See [docs/PLAN.md](docs/PLAN.md).
 
-Dry runs on [our fork of request](https://github.com/Swastikkkkk/request), 3 jobs each, on a laptop runner:
+Some of the runs on [our fork of request](https://github.com/Swastikkkkk/request). Every log is in [runs/](runs):
 
 | Night | Time | Merged through the Sonar gate | Needs a human | Report |
 |---|---|---|---|---|
+| **The 6-hour night, Dec 22** | **6.4 h** | **12** | 3, plus 2 correctly left as no safe fix | [morning report](reports/51200456566/morning-2026-12-22.md) |
 | 2 | 43 min | 2 (karma, braces) | 1 | [morning report](reports/50186106401/morning-2026-12-17.md) |
 | 3 | 22 min | 2 (karma-phantomjs-launcher, taper) | 1 | [morning report](reports/50201848233/morning-2026-12-18.md) |
 | 4 | 37 min | 2 (nyc, taper) | 1 | [morning report](reports/50207681896/morning-2026-12-18.md) |
-| Night of Dec 22 (planned for 6 h) | 4.9 h | 1 (uuid) | 2, plus 2 correctly left as no safe fix | [morning report](reports/50917252223/morning-2026-12-21.md) |
+| Night of Dec 21 (planned for 6 h, stopped early) | 4.9 h | 1 (uuid) | 2, plus 2 correctly left as no safe fix | [morning report](reports/50917252223/morning-2026-12-21.md) |
 | Test night 1, Dec 22 | 0.6 h | 0 | 1, plus 2 correctly left as no safe fix | [morning report](reports/51030467705/) |
 | Test night 2, Dec 22 | 0.5 h | 1 (16 of 20 tunnel tests), 1 already done by that fix | 1 | [morning report](reports/51045079602/) |
 | Pull the plug, Dec 22 | 1.2 h, killed and resumed | 2 (tunnel tests, agentOptions tests), 1 already done | 0 | [morning report](reports/51064787286/) |
@@ -126,7 +149,7 @@ Night 3 cut npm audit findings on the patient from 72 to 63. Each "needs a human
 - Future AGI evaluation SDK: checks each morning report against the night's log.
 - Jira, GitHub issues, Slack and Discord: where the team follows the night.
 
-Other AI tools besides Tirion: Claude (Anthropic) helped plan the work, write the Tirion prompts, the GitHub workflows and the docs, and review what Tirion wrote. The TypeScript in `src/` and `test/` is written by Tirion; every run's log is in `tirion/logs/`.
+Other AI tools besides Tirion: Claude (Anthropic) helped plan the work, write the Tirion prompts, the GitHub workflows and the docs, and review what Tirion wrote. It also built the [website](https://github.com/Swastikkkkk/lazarus-site) and the demo video, whose voice is the open Kokoro model. The TypeScript in `src/` and `test/` is written by Tirion; every run's log is in `tirion/logs/`.
 
 ## License
 
