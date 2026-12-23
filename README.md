@@ -16,6 +16,10 @@ Built by team **7mod3** (Swastik Dutt, Tejas Mehra, Suryansh Pratap Singh, Dhruv
 
 </div>
 
+[![Watch the demo video, 2 min 47 s](docs/img/video.jpg)](https://youtu.be/I4l5vtG_IlE)
+
+**[Watch the demo video](https://youtu.be/I4l5vtG_IlE)** (2 min 47 s)
+
 ## The problem
 
 [`request`](https://www.npmjs.com/package/request) is an npm library with about **14 million downloads a week**. It has been abandoned since 2020. When we first checked it, it had **72 known security holes**, and nobody was going to fix them.
@@ -169,6 +173,7 @@ On GitHub: cancel a running `night` workflow, then start it again with `prev_run
 | What | Where |
 |---|---|
 | Website | [lazarus-nightshift.vercel.app](https://lazarus-nightshift.vercel.app) |
+| Demo video | [youtu.be/I4l5vtG_IlE](https://youtu.be/I4l5vtG_IlE) |
 | Every result in one place | [See everything](https://lazarus-nightshift.vercel.app/proof) |
 | The 6-hour log | [runs/2026-12-22T18-12-20Z.jsonl](runs/2026-12-22T18-12-20Z.jsonl) |
 | Every log, good and bad | [runs/](runs) |
