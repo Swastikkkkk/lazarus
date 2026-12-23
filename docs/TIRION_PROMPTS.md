@@ -194,6 +194,13 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 173 | The Discord length limit is tested | built (7d8edfd); 1765 tests, 97.46% lines |
 | 172 | Surgeon retry tests; the patient's install no longer sees model keys; the suite hint uses the measured seconds | built (7f75607); 1772 tests, 97.83% lines |
 | 174 | Benched models come back after 30 minutes | not built: two runs were stopped before they finished |
+| 175 | Short ticket lines, first try | dropped: a small backup model answered, got Slack's link format backwards and left the ticket lines alone |
+| 177 | Links for Slack, Discord and plain text, written again | built (df87748) |
+| 178 | One short line per ticket move, with an emoji and links | built (f56d940); 1803 tests |
+| 179 | Ticket lines link to the GitHub issue and Jira; already fixed is not called merged | built (23c38e9); 1811 tests |
+| 176 | The morning card with buttons | built (1e8e624); 1836 tests |
+| 180 | Plain words on the card, every line links to its fix, cured jobs drop out | built (70d9cce); 1864 tests |
+| 181 | A bracket in a title broke its link, found by trying the card on a real night | built (7496034) |
 
 ## Standing rules
 

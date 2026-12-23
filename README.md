@@ -62,7 +62,7 @@ Lazarus doesn't ask anyone to learn a new tool. The night shows up in the ones a
 |---|---|
 | **Jira** | Omega plans the jobs, and each becomes a ticket with a plain name, like "Upgrade tape safely" or "Get the test suite passing". The ticket is assigned to whoever holds it: Tirion while the fix is written, SonarQube at the gate, Omega when it merges, and you only if the crew gets stuck. It moves on its own through To Do, In Progress, Gate, and then Done, No safe fix or Needs a person. |
 | **GitHub** | Every ticket opens an issue on this repo that explains the job, linked both ways. Each move adds a comment, Done closes it, and Needs a person labels it. |
-| **Slack and Discord** | One short line per new ticket and per move, like `🎫 KAN-16 Upgrade tape safely (J02) → Gate · SonarQube`, and a short card in the morning. `/lazarus status`, `report`, `goodnight 6` and `wakeup` work from both. |
+| **Slack and Discord** | One short line per new ticket and per move, like `✅ Upgrade uuid safely · merged · KAN-34`, with links to the issue and the ticket. In the morning, a short card with buttons: Watch your night, Report, Tickets, See everything. `/lazarus status`, `report`, `goodnight 6` and `wakeup` work from both. |
 | **The Comeback** | The night played back as a short story with a voice, on [the website](https://lazarus-nightshift.vercel.app/comeback). Every card opens the real fix, log or ticket behind it. |
 | **The morning report** | An ICU-style monitor of the night, what merged, what needs you, and Future AGI checks of the report's own claims against the night's log. |
 
