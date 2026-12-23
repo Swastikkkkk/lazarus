@@ -3,8 +3,8 @@
     {
       "name": "handover",
       "metric": "length_less_than",
-      "score": 1,
-      "passed": true
+      "score": 0,
+      "passed": false
     },
     {
       "name": "ticket:J01",
@@ -154,8 +154,8 @@
   "cloud": [],
   "summary": {
     "scored": 0,
-    "passed": 18,
+    "passed": 17,
     "lowest": null,
-    "text": "Future AGI: 18 of 25 offline checks passed, cloud scores off (no Future AGI keys)"
+    "text": "Future AGI: 17 of 25 offline checks passed, cloud scores off (no Future AGI keys)"
   }
 }

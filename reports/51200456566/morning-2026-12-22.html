@@ -175,30 +175,31 @@ code {
 <div class="monitor-tiles"><div class="tile"><span class="tile-label">Critical warnings</span><span class="tile-value">0</span><span class="tile-change">before 0 after 0</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">High warnings</span><span class="tile-value">0</span><span class="tile-change">before 0 after 0</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">All warnings</span><span class="tile-value">8</span><span class="tile-change">before 8 after 8</span><span class="tile-trend tile-trend-same">same</span></div><div class="tile"><span class="tile-label">Merged</span><span class="tile-value">12</span></div><div class="tile"><span class="tile-label">No safe fix</span><span class="tile-value">2</span></div><div class="tile"><span class="tile-label">Needs a person</span><span class="tile-value">3</span></div><div class="tile"><span class="tile-label">Hours on shift</span><span class="tile-value">6.4</span></div><div class="tile"><span class="tile-label">Shift handovers</span><span class="tile-value">1</span></div></div>
 </section>
 <section class="block"><h2>Nurse&#39;s note</h2><h2>Nurse's note</h2>
-<p class="attribution">(written by the model)</p>
-<p><strong>Headline:</strong> Night summary: 12 merges, 2 no safe fix left unchanged, 3 pending human actions.</p>
+<p class="attribution">(written without the model: model runner failed: Model provider nvidia-planner failed: 429 {&quot;status&quot;:429,&quot;title&quot;:&quot;Too Many Requests&quot;})</p>
+<p><strong>Headline:</strong> Night closed: 12 merged, 0 rejected, 3 need a human, 2 no safe fix, 1 skipped for time</p>
 <strong>Notes:</strong>
 <ul>
-<li>12 jobs merged successfully; all reliability, security, maintainability, duplication, and hotspot metrics passed.</li>
-<li>J07 and J08 no safe fix jobs were correctly left unchanged per protocol.</li>
-<li>3 jobs need human follow up: J02 J04 J05.</li>
-<li>Skipped job J18 due to insufficient time.</li>
+<li>npm run test-cov has 6 new failing test(s) not in baseline: body transport_method + form option + url params &gt; should be deeply equivalent, body transport_method &gt; should be deeply equivalent, query t</li>
+<li>Tirion ran out of time before changing anything</li>
+<li>Tirion ran out of time before changing anything</li>
+<li>Tirion ran out of time before changing anything</li>
+<li>Tirion ran out of time before changing anything</li>
 </ul>
 <strong>Next night:</strong>
 <ul>
-<li>Prioritize the three needs human jobs J02 J04 J05 for morning triage.</li>
-<li>Review the two no safe fix jobs J07 J08 for possible safe remediation.</li>
-<li>Run the merged jobs&#39; tests to confirm stability before deployment.</li>
+<li>Investigate surgeon failures</li>
+<li>Investigate unknown failures</li>
+<li>Investigate verification failures</li>
 </ul></section>
 <section class="block"><h2>Vitals before and after</h2><table class="vitals">
 <thead><tr><th>Vital</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
 <tbody><tr><th scope="row">Build</th><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">passing</a></td><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">passing</a></td><td><span class="arrow">→</span></td></tr>
 <tr><th scope="row">Tests passing</th><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">1476</a></td><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">1592</a></td><td><span class="arrow">↑</span></td></tr>
-<tr><th scope="row">Line coverage</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">90.6%</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">92.8%</a></td><td><span class="arrow">↑</span></td></tr>
-<tr><th scope="row">Sonar bugs</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">→</span></td></tr>
-<tr><th scope="row">Vulnerabilities</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">2</a></td><td><span class="arrow">→</span></td></tr>
-<tr><th scope="row">Security hotspots</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">→</span></td></tr>
-<tr><th scope="row">Code smells</th><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><a href="https://sonarcloud.io/dashboard?id=Swastikkkkk_request">0</a></td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Line coverage</th><td>90.6%</td><td>92.8%</td><td><span class="arrow">↑</span></td></tr>
+<tr><th scope="row">Sonar bugs</th><td>0</td><td>0</td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Vulnerabilities</th><td>2</td><td>2</td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Security hotspots</th><td>0</td><td>0</td><td><span class="arrow">→</span></td></tr>
+<tr><th scope="row">Code smells</th><td>0</td><td>0</td><td><span class="arrow">→</span></td></tr>
 <tr><th scope="row">npm audit findings</th><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">8</a></td><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">8</a></td><td><span class="arrow">→</span></td></tr>
 <tr><th scope="row">Outdated dependencies</th><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">2</a></td><td><a href="../../runs/2026-12-22T18-12-20Z.jsonl">1</a></td><td><span class="arrow">↓</span></td></tr></tbody>
 </table></section>
@@ -493,14 +494,13 @@ code {
 <section class="block"><h2>No safe fix</h2><ul><li><strong>J07 (Fix 1 SonarQube vulnerability in lib/helpers.js)</strong>: no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication (RFC 7616, MD5/MD5-sess challenge algorithms)</li>
 <li><strong>J08 (Fix 1 SonarQube vulnerability in lib/oauth.js)</strong>: no safe fix: javascript:S4790 in lib/oauth.js is required by the OAuth 1.0 Request Body Hash extension (draft-eaton-oauth-bodyhash-00).</li></ul></section>
 
-<section class="block"><h2>Known, no safe fix</h2><ul><li><strong>lib/helpers.js</strong> (javascript:S4790): no safe fix: javascript:S4790 in lib/helpers.js is required by HTTP Digest authentication (RFC 7616, MD5/MD5-sess challenge algorithms) (night night-51132489800)</li>
-<li><strong>lib/oauth.js</strong> (javascript:S4790): no safe fix: javascript:S4790 in lib/oauth.js is required by the OAuth 1.0 Request Body Hash extension (draft-eaton-oauth-bodyhash-00). (night night-51132489800)</li></ul></section>
+
 <section id="futureagi">
 <h2>Checked by Future AGI</h2>
-<p>Future AGI: 18 of 25 offline checks passed, cloud scores off (no Future AGI keys)</p>
+<p>Future AGI: 17 of 25 offline checks passed, cloud scores off (no Future AGI keys)</p>
 <table>
 <tr><th>Check</th><th>Metric</th><th>Score</th><th>Result</th></tr>
-<tr><td>handover</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
+<tr><td>handover</td><td>length_less_than</td><td>0.00</td><td>failed</td></tr>
 <tr><td>ticket:J01</td><td>one_line</td><td>1.00</td><td>passed</td></tr>
 <tr><td>ticket:J01</td><td>length_less_than</td><td>1.00</td><td>passed</td></tr>
 <tr><td>ticket:J03</td><td>one_line</td><td>1.00</td><td>passed</td></tr>

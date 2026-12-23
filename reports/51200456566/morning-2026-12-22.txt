@@ -1,23 +1,17 @@
-🫀 Lazarus night on request
-⏱ 6.4 h on shift · 🔁 1 handover
-✅ 12 merged · 🛑 2 no safe fix · 🙋 3 need you
-🩺 Warnings 8 → 8
-🧠 2 known findings with no safe fix, unchanged
+☀️ 12 fixes merged on request
+⏱ 6.4 h on shift · 🔌 stopped once, carried on
 
-✅ Merged
-• J01 Fix the 2 failing tests in tests/test-agentOptions.js
-• J03 Fix the 10 failing tests in tests/test-https.js
-• J06 Update uuid to the latest version
-• J09 Add a test for 1 untested line in lib/auth.js (line 23)
-+8 more
-🙋 Needs you
-• J05 Tirion ran out of time before changing anything
-• J02 Tirion ran out of time before changing anything
-• J04 Tirion ran out of time before changing anything
-🛑 No safe fix
-• J07 Fix 1 SonarQube vulnerability in lib/helpers.js
-• J08 Fix 1 SonarQube vulnerability in lib/oauth.js
+✅ 2 failing tests fixed in test-agentOptions.js: https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J01
+✅ 10 failing tests fixed in test-https.js: https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J03
+✅ uuid updated: https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J06
+✅ and 9 more: https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z#fixes
+🙋 tape is out of date: https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J05
+🙋 2 failing tests in test-form-data.js: https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J02
+🛑 weak spot in helpers.js: https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J07 · no safe fix
+🛑 weak spot in oauth.js: https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J08 · no safe fix
 
-📄 Report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/51200456566
-🔗 Run: https://github.com/Swastikkkkk/lazarus/actions/runs/51200456566
-Future AGI: 18 of 25 offline checks passed, cloud scores off (no Future AGI keys)
+Watch your night: https://lazarus-nightshift.vercel.app/comeback/2026-12-22T18-12-20Z
+Report: https://github.com/Swastikkkkk/lazarus/tree/main/reports/51200456566
+Tickets: https://github.com/Swastikkkkk/lazarus/issues?q=label%3Anight-job
+See everything: https://lazarus-nightshift.vercel.app/proof
+Future AGI: 17 of 25 offline checks passed, cloud scores off (no Future AGI keys)
