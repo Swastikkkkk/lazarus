@@ -201,6 +201,7 @@ All code in this repo is written by Tirion, run from the repo root. Each prompt 
 | 176 | The morning card with buttons | built (1e8e624); 1836 tests |
 | 180 | Plain words on the card, every line links to its fix, cured jobs drop out | built (70d9cce); 1864 tests |
 | 181 | A bracket in a title broke its link, found by trying the card on a real night | built (7496034) |
+| 182 | Four slow patterns SonarQube flagged | built (2e3249c) |
 
 ## Standing rules
 
