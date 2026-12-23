@@ -42,15 +42,13 @@ flowchart LR
 - **[Tirion](https://www.tirioncode.com/) is the hands.** It writes every fix. It also wrote the code of Lazarus itself.
 - **[SonarQube](https://www.sonarsource.com/products/sonarqube/cloud/) is the gate.** No pass, no merge.
 
-Five agents share the work:
-
-| Agent | What it does | Runs on |
+| Step | Who | What happens |
 |---|---|---|
-| Triage | Installs the library, runs its tests, finds the security holes | Omega |
-| Planner | Turns that into small jobs, each with a clear finish line | Omega |
-| Surgeon | Fixes one job at a time, on its own branch | Tirion |
-| Verifier | Runs the tests again, then asks SonarQube | SonarQube |
-| Nurse | Logs every step and writes the morning report | Omega |
+| 1 | Omega | Installs the library, runs its tests and finds the security holes |
+| 2 | Omega | Turns that into small jobs, each with a clear finish line |
+| 3 | Tirion | Fixes one job at a time, on its own branch |
+| 4 | SonarQube | Checks the fix, after the tests have run again. No pass, no merge |
+| 5 | Omega | Writes the morning report |
 
 Every rule and setting is in [How it works, in detail](docs/HOW_IT_WORKS.md).
 
@@ -84,11 +82,11 @@ On December 22, Lazarus worked on `request` for **6 hours 21 minutes** with nobo
 - The job for the tunnel tests also ran out of time, but another fix had already cured them by morning.
 - 2 SonarQube warnings were left alone on purpose. They are about a weak hash that HTTP Digest and OAuth 1.0 require.
 
-**Check it yourself:** [full log with timestamps](runs/2026-12-22T18-12-20Z.jsonl) · [written report](reports/51200456566/morning-2026-12-22.md) · GitHub run [part 1](https://github.com/Swastikkkkk/lazarus/actions/runs/51132489800) and [part 2](https://github.com/Swastikkkkk/lazarus/actions/runs/51200456566)
+**Check it yourself:** [full log with timestamps](runs/2026-12-22T18-12-20Z.jsonl) · GitHub run [part 1](https://github.com/Swastikkkkk/lazarus/actions/runs/51132489800) and [part 2](https://github.com/Swastikkkkk/lazarus/actions/runs/51200456566)
 
 > Part 1 is marked failed on GitHub because it reached our 330-minute limit. The night then moved to a second machine by itself and went on at job 15, with 107 steps skipped.
 >
-> This night kept its fixes in a git bundle next to the report instead of pushing them to `request`.
+> This night kept its fixes in a [git bundle](reports/51200456566) instead of pushing them to `request`.
 
 **Across our nights:** critical and high security holes went from [13 to 0 in one night](https://lazarus-nightshift.vercel.app/nights/2026-12-20T05-04-03Z), and all known holes from 72 to 8.
 
@@ -125,7 +123,7 @@ If the crew gets stuck, the ticket is assigned to you. In Slack and Discord you 
 
 Nobody wants to read a report at 8 AM. So your night plays back as a short story with a voice: how long the crew worked, what merged, what passed, and what still needs you. For each job that is left, it gives you a prompt to finish it.
 
-A card lands in Slack and Discord every morning. **[Watch it with sound](https://lazarus-nightshift.vercel.app/comeback/2026-12-22T18-12-20Z)**, or read the [written version](reports/51200456566/morning-2026-12-22.md).
+A card lands in Slack and Discord every morning. **[Watch it with sound](https://lazarus-nightshift.vercel.app/comeback/2026-12-22T18-12-20Z)**.
 
 ## How Tirion built Lazarus
 
@@ -152,7 +150,7 @@ Jira, Slack and Discord are optional. [The setup guide](docs/SETUP.md) covers ea
 |---|---|
 | `target_repo_url`, `target_branch` | The repo to fix |
 | `sonar_project_key` | Its SonarQube Cloud project |
-| `max_jobs`, `minutes`, `surgeon_minutes` | How long the crew may work |
+| `max_jobs`, `minutes` | How long the crew may work |
 | `plan_concerns` | What to work on, like `security,deps` |
 | `push_patient` | `false` keeps the fixes out of your repo, to try it safely |
 | `fresh` | Start a new night instead of carrying on with the last one |
@@ -161,7 +159,7 @@ Jira, Slack and Discord are optional. [The setup guide](docs/SETUP.md) covers ea
 
 1. Copy `.env.example` to `.env`, fill it in, and set `LAZARUS_RUN_ID=plug-test`.
 2. Start it: `npm ci && npm run build && set -a && . ./.env && set +a && npm run night`
-3. When the log shows `surgeon.started`, press Ctrl+C.
+3. When the log shows `job.started`, wait a minute and press Ctrl+C.
 4. Run the same command again. It carries on in the same log with `night.resumed`.
 
 On GitHub: cancel a running `night` workflow, then start it again with `prev_run` and `night_id` set to the cancelled run's id.
