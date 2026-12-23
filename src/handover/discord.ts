@@ -7,6 +7,8 @@
 
 import type { MorningModel } from "../nurse/chart.js";
 import type { VitalsRow } from "../nurse/vitals.js";
+import { cutAtLineEnd, type CardButton } from "./card.js";
+import { toDiscord } from "./links.js";
 
 /** A Discord embed field. */
 export interface DiscordField {
@@ -22,10 +24,62 @@ export interface DiscordEmbed {
   fields?: DiscordField[];
 }
 
+/** A Discord button inside an action row. */
+export interface DiscordButtonComponent {
+  type: 2;
+  style: 5;
+  label: string;
+  emoji: { name: string };
+  url: string;
+}
+
+/** One Discord action row of buttons. */
+export interface DiscordActionRow {
+  type: 1;
+  components: DiscordButtonComponent[];
+}
+
 /** A Discord message payload. */
 export interface DiscordMessage {
   content: string;
   embeds: DiscordEmbed[];
+  /** Message flag 4 marks a message that carries components. */
+  flags?: number;
+  /** The button row of a card message; left out when there are no buttons. */
+  components?: DiscordActionRow[];
+}
+
+/** The longest the content of a card message may be. */
+const MAX_CARD_CONTENT_CHARS = 1990;
+
+/**
+ * The Discord message for one chat card: the neutral text as Discord
+ * markdown, cut at a line end to 1990 characters, with one button per URL in
+ * a single action row. Components are left out when there are no buttons.
+ */
+export function cardDiscordMessage(text: string, buttons: readonly CardButton[]): DiscordMessage {
+  const message: DiscordMessage = {
+    content: cutAtLineEnd(toDiscord(text), MAX_CARD_CONTENT_CHARS),
+    embeds: [],
+    flags: 4,
+  };
+  if (buttons.length > 0) {
+    message.components = [
+      {
+        type: 1,
+        components: buttons.map(
+          (button): DiscordButtonComponent => ({
+            type: 2,
+            style: 5,
+            label: button.label,
+            emoji: { name: button.emoji },
+            url: button.url,
+          }),
+        ),
+      },
+    ];
+  }
+  return message;
 }
 
 /** Trims a string to a maximum length, adding an ellipsis if trimmed. */
@@ -202,6 +256,10 @@ export async function postDiscordMessage(
   } else if (webhookUrl && webhookUrl.startsWith("https://discord.com/api/webhooks/")) {
     mode = "webhook";
     url = `${webhookUrl}?wait=true`;
+    // Webhooks need the with_components query flag to send button components.
+    if (message.components !== undefined && message.components.length > 0) {
+      url += "&with_components=true";
+    }
   } else {
     return { posted: false, mode: "none", reason: "no Discord settings" };
   }

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildDiscordMessage, postDiscordMessage, type DiscordMessage, type PostDiscordOptions } from "../../src/handover/discord.js";
+import { buildDiscordMessage, cardDiscordMessage, postDiscordMessage, type DiscordMessage, type PostDiscordOptions } from "../../src/handover/discord.js";
+import type { CardButton } from "../../src/handover/card.js";
+import { toDiscord } from "../../src/handover/links.js";
 import type { MorningModel, VitalsRow } from "../../src/nurse/chart.js";
 
 function makeModel(overrides: Partial<MorningModel> = {}): MorningModel {
@@ -358,6 +360,40 @@ describe("postDiscordMessage", () => {
     expect(capturedUrl).toBe("https://discord.com/api/webhooks/123/abc?wait=true");
   });
 
+  it("adds with_components=true to the webhook URL when the message has components", async () => {
+    let capturedUrl = "";
+    const mockFetch = vi.fn(async (url: string) => {
+      capturedUrl = url;
+      return new Response(JSON.stringify({ id: "msg-457" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    const result = await postDiscordMessage({
+      message: cardDiscordMessage("☀️ card", [{ label: "Report", emoji: "📄", url: "https://example.com/report" }]),
+      env: { DISCORD_WEBHOOK_URL: "https://discord.com/api/webhooks/123/abc" },
+      fetch: mockFetch,
+    });
+
+    expect(result.posted).toBe(true);
+    expect(capturedUrl).toBe("https://discord.com/api/webhooks/123/abc?wait=true&with_components=true");
+  });
+
+  it("leaves the webhook URL alone when the message has an empty components list", async () => {
+    let capturedUrl = "";
+    const mockFetch = vi.fn(async (url: string) => {
+      capturedUrl = url;
+      return new Response(JSON.stringify({ id: "msg-458" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    const result = await postDiscordMessage({
+      message: { content: "test", embeds: [], components: [] },
+      env: { DISCORD_WEBHOOK_URL: "https://discord.com/api/webhooks/123/abc" },
+      fetch: mockFetch,
+    });
+
+    expect(result.posted).toBe(true);
+    expect(capturedUrl).toBe("https://discord.com/api/webhooks/123/abc?wait=true");
+  });
+
   it("attaches video file under 10 MB as multipart", async () => {
     let capturedBody: FormData | null = null;
     const mockFetch = vi.fn(async (_url: string, init: RequestInit) => {
@@ -477,6 +513,57 @@ describe("postDiscordMessage", () => {
       fetch: mockFetch,
     });
     expect(webhookResult.reason).not.toContain("secret/path");
+  });
+});
+
+describe("cardDiscordMessage", () => {
+  const buttons: CardButton[] = [
+    { label: "Watch your night", emoji: "▶️", url: "https://site.example/comeback/stamp" },
+    { label: "Report", emoji: "📄", url: "https://example.com/report" },
+  ];
+
+  it("builds the card message with one button per URL and flags 4", () => {
+    const text = "☀️ **2 fixes** · [Report](https://r.example/x)";
+    const message = cardDiscordMessage(text, buttons);
+    expect(message).toEqual({
+      content: toDiscord(text),
+      embeds: [],
+      flags: 4,
+      components: [
+        {
+          type: 1,
+          components: [
+            { type: 2, style: 5, label: "Watch your night", emoji: { name: "▶️" }, url: "https://site.example/comeback/stamp" },
+            { type: 2, style: 5, label: "Report", emoji: { name: "📄" }, url: "https://example.com/report" },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("leaves components out when there are no buttons", () => {
+    const message = cardDiscordMessage("☀️ card", []);
+    expect(message.content).toBe("☀️ card");
+    expect(message.embeds).toEqual([]);
+    expect(message.flags).toBe(4);
+    expect(message.components).toBeUndefined();
+  });
+
+  it("cuts the content at a line end to 1990 characters", () => {
+    const long = `${"a".repeat(100)}\n`.repeat(25); // 2525 characters, a line end at 1918
+    const message = cardDiscordMessage(long, []);
+    expect(message.content.length).toBe(1918);
+    expect(message.content.split("\n")).toHaveLength(19);
+  });
+
+  it("cuts at the budget when no line end is near", () => {
+    const message = cardDiscordMessage("x".repeat(2500), []);
+    expect(message.content).toBe("x".repeat(1990));
+  });
+
+  it("keeps content under the limit when it already fits", () => {
+    const message = cardDiscordMessage("☀️ short", []);
+    expect(message.content).toBe("☀️ short");
   });
 });
 

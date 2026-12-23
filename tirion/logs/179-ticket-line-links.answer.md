@@ -1,0 +1,10 @@
+All checks pass. Done — summary:
+
+**Changed (only the four allowed files):**
+- `src/jira/notify.ts` — `JiraLineInput` gains `alreadyDone?: boolean`; a Done line says "already fixed" in place of "merged" with it; `TRAILING_JOB_ID` is now `/ \(J\d+\)$/` (the summary is trimmed by `oneLine` first).
+- `src/jira/sync.ts` — `notifyCreated` and `mirrorMove` now pass `url: ticket.issue?.url` and `ticketUrl: ticketUrl(ticket.key)`; `EventAction` gains `commitSha`, `pushed` and `alreadyDone` (filled from `detail.commitSha`/`detail.pushed` on `job.merged`, `alreadyDone: true` on `job.already_done`); `mirrorMove` passes `commitUrl` and `alreadyDone` through; the created line is posted after `ensureLinked`, so it carries the GitHub issue — and is still posted once, with the Jira link, when linking fails or no tracker is set.
+- `test/jira/notify.test.ts`, `test/jira/sync.test.ts` — new tests for every listed case (already-fixed line, created line with both links posted after the issue exists, posted once when the issue cannot be opened, move with both links, pushed-true commit link vs pushed-false without), plus the existing expected lines updated to the new link format; no test skipped, weakened or deleted.
+
+**Assumption (the one open choice):** the patient repo's https URL is not reachable from `sync.ts` today — no option, no event detail carries it, `LAZARUS_ISSUES_REPO` points at the lazarus repo, and new env vars are forbidden while `night.ts` is out of scope. So the commit URL is wired through a new **optional `patientRepoUrl` option** on `JiraSyncOptions`; when it is absent (as in the current `night.ts` call) the commit link stays `undefined`, exactly as the task's fallback requires.
+
+**Verification:** `npx vitest run test/jira` 154/154 passed → `npm run build` clean → `npm run test:coverage` **1811 passed, 0 skipped**, thresholds met → `npx tsc --noEmit` clean. Coverage of touched files: `src/jira/notify.ts` 100% lines / 97.1% branches, `src/jira/sync.ts` 99.61% lines / 87.14% branches (the only uncovered spots are pre-existing branches, not new code). Nothing committed — the workflow does that.

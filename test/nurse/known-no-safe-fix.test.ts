@@ -117,12 +117,16 @@ describe("the known no-safe-fix section", () => {
     expect(renderChartHtml(modelWith())).not.toContain("Known, no safe fix");
   });
 
-  it("puts at most one card line for the known findings, and none when there are none", () => {
+  it("keeps the known findings out of the short chat card, which never grows a line for them", () => {
     const two = buildChatCard(modelWith([KNOWN_MD5, KNOWN_SHA1]));
-    expect(two.text).toContain("🧠 2 known findings with no safe fix, unchanged");
+    expect(two.text).not.toContain("🧠");
+    expect(two.text).not.toContain("known findings");
+    expect(two.text).not.toContain("unchanged");
     const one = buildChatCard(modelWith([KNOWN_MD5]));
-    expect(one.text).toContain("🧠 1 known finding with no safe fix, unchanged");
+    expect(one.text).not.toContain("🧠");
     const none = buildChatCard(modelWith());
-    expect(none.text).not.toContain("with no safe fix, unchanged");
+    expect(none.text).not.toContain("🧠");
+    // The findings still reach the reports; only the chat card stays silent about them.
+    expect(renderMorningMarkdown(modelWith([KNOWN_MD5]))).toContain("## Known, no safe fix");
   });
 });

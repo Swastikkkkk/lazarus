@@ -96,6 +96,14 @@ export interface MorningModel {
   skippedNoSafeFix: SkippedNoSafeFixEntry[];
   /** Jobs the Surgeon refused as unsafe (job.no_safe_fix events): honest refusals, not failures. */
   jobNoSafeFix?: JobNoSafeFixEntry[];
+  /**
+   * The test files the night's last triage.vitals measurement still lists as
+   * failing, when that measurement came after the night's last job. Absent
+   * when the night logged no measurement after its last job, or no job at
+   * all: the card then cannot tell which failing-tests jobs another fix
+   * already cured. The reports do not read it.
+   */
+  stillFailingFiles?: string[];
   /** Findings the crew remembers as having no safe fix (from no-safe-fix.json). */
   knownNoSafeFix: KnownNoSafeFixEntry[];
   /** The ICU monitor view's numbers for the night: its beats and its tiles. */
@@ -230,6 +238,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
   const restarts = countRestarts(ordered);
   const restartsDown = restartsDownSeconds(ordered);
   const monitor = buildMonitor(ordered, { admittedAt, dischargedAt, hoursOnShift, restarts });
+  const stillFailingFiles = stillFailingTestFiles(ordered);
 
   return {
     patientName: patientName(input.env),
@@ -251,6 +260,7 @@ export function buildMorningModel(input: ChartInput): MorningModel {
     noSafeFix,
     skippedNoSafeFix,
     jobNoSafeFix: jobNoSafeFixEntries(ordered),
+    ...(stillFailingFiles === undefined ? {} : { stillFailingFiles }),
     knownNoSafeFix: [...(input.knownNoSafeFix ?? [])],
     monitor,
   };
@@ -288,6 +298,46 @@ export function vitalsBeforeAndAfter(ordered: readonly NightEvent[]): VitalsPair
     lastMerge === undefined ? [] : vitalsEvents.filter((event) => event.ts > lastMerge.ts);
   const after = afterEvents.length === 0 ? undefined : toVitalsSnapshot(afterEvents.at(-1)!.detail);
   return { before, after };
+}
+
+/**
+ * The test files of the night's last triage.vitals measurement, but only when
+ * that event comes after the night's last job: a job that needed a human
+ * while another fix already brought its tests back must not stay on the card
+ * as "needs a human". "The last job" is the last logged event that belongs to
+ * one: any event with a job, the triage measurements themselves excepted.
+ * Undefined when the night logged no measurement after its last job, or no
+ * job at all.
+ */
+export function stillFailingTestFiles(ordered: readonly NightEvent[]): string[] | undefined {
+  let lastVitals = -1;
+  let lastJob = -1;
+  for (let index = ordered.length - 1; index >= 0; index -= 1) {
+    const event = ordered[index];
+    if (lastVitals === -1 && event.event === "triage.vitals") {
+      lastVitals = index;
+    }
+    if (lastJob === -1 && event.job !== undefined && event.event !== "triage.vitals") {
+      lastJob = index;
+    }
+    if (lastVitals !== -1 && lastJob !== -1) {
+      break;
+    }
+  }
+  if (lastVitals === -1 || lastJob === -1 || lastVitals <= lastJob) {
+    return undefined;
+  }
+  const detail = asRecord(ordered[lastVitals].detail);
+  const tests = asRecord(detail?.tests);
+  const groups = Array.isArray(tests?.failedGroups) ? tests.failedGroups : [];
+  const files: string[] = [];
+  for (const group of groups) {
+    const file = asRecord(group)?.file;
+    if (typeof file === "string" && !files.includes(file)) {
+      files.push(file);
+    }
+  }
+  return files;
 }
 
 interface MergedJob {

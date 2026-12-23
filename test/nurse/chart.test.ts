@@ -328,3 +328,80 @@ describe("the partial text of merged jobs", () => {
     ]);
   });
 });
+
+describe("the still-failing test files of the model", () => {
+  function modelWith(...lines: string[]) {
+    return buildMorningModel({
+      events: parseNightEvents(lines.join("\n")),
+      checkpointRecords: [],
+      sessionIds: new Map(),
+      env: {},
+      jsonlPath: null,
+      runStamp: null,
+    });
+  }
+
+  /** One triage.vitals line whose tests carry the given failedGroups. */
+  function vitalsLine(offsetSeconds: number, failedGroups: unknown): string {
+    return line(t(offsetSeconds), "triage", "triage.vitals", { job: "triage-after", detail: { tests: { failedGroups } } });
+  }
+
+  it("carries the failedGroups files of the last measurement when it comes after the last job", () => {
+    const model = modelWith(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      line(t(1), "night", "job.started", { job: "J01", detail: { title: "Fix the 3 failing tests in tests/a.test.js" } }),
+      vitalsLine(2, [{ file: "tests/a.test.js", names: ["x"], errors: [] }]),
+      line(t(3), "merge", "job.merged", { job: "J01", detail: { commitSha: "a".repeat(40) } }),
+      vitalsLine(4, [
+        { file: "tests/b.test.js", names: ["y"], errors: [] },
+        { file: "tests/a.test.js", names: ["z"], errors: [] },
+        { file: "tests/b.test.js", names: ["w"], errors: [] },
+      ]),
+    );
+    // The last measurement's groups, in order, deduplicated.
+    expect(model.stillFailingFiles).toEqual(["tests/b.test.js", "tests/a.test.js"]);
+  });
+
+  it("carries an empty list when the measurement after the last job lists no failing file", () => {
+    const model = modelWith(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      line(t(1), "night", "job.merged", { job: "J01", detail: { commitSha: "a".repeat(40) } }),
+      vitalsLine(2, []),
+    );
+    expect(model.stillFailingFiles).toEqual([]);
+  });
+
+  it("reads nothing from a torn measurement and keeps the empty list", () => {
+    const model = modelWith(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      line(t(1), "night", "job.merged", { job: "J01", detail: { commitSha: "a".repeat(40) } }),
+      line(t(2), "triage", "triage.vitals", { job: "triage-after", detail: "not an object" }),
+    );
+    expect(model.stillFailingFiles).toEqual([]);
+  });
+
+  it("stays absent when the last measurement came before the last job", () => {
+    const model = modelWith(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      vitalsLine(1, [{ file: "tests/a.test.js", names: ["x"], errors: [] }]),
+      line(t(2), "night", "job.started", { job: "J02", detail: { title: "Fix the 1 failing test in tests/b.test.js" } }),
+    );
+    expect(model.stillFailingFiles).toBeUndefined();
+  });
+
+  it("stays absent when the night logged no measurement at all", () => {
+    const model = modelWith(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      line(t(1), "night", "job.merged", { job: "J01", detail: { commitSha: "a".repeat(40) } }),
+    );
+    expect(model.stillFailingFiles).toBeUndefined();
+  });
+
+  it("stays absent when the night logged no job, however late the measurement", () => {
+    const model = modelWith(
+      line(t(0), "night", "night.started", { detail: { runId: "night-1" } }),
+      vitalsLine(1, [{ file: "tests/a.test.js", names: ["x"], errors: [] }]),
+    );
+    expect(model.stillFailingFiles).toBeUndefined();
+  });
+});
