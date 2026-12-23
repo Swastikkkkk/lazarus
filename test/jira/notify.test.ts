@@ -462,6 +462,27 @@ describe("formatLine", () => {
     ).toBe("✅ Upgrade uuid safely · [merged](https://g.h/c/1) · KAN-34");
   });
 
+  it("says already fixed in place of merged when the ticket was already done", () => {
+    expect(
+      formatLine("moved", {
+        key: "KAN-34",
+        summary: "Upgrade uuid safely",
+        status: "Done",
+        agent: "omega",
+        alreadyDone: true,
+      }),
+    ).toBe("✅ Upgrade uuid safely · already fixed · KAN-34");
+    expect(
+      formatLine("moved", {
+        key: "KAN-34",
+        summary: "Upgrade uuid safely",
+        status: "Done",
+        agent: "omega",
+        alreadyDone: false,
+      }),
+    ).toBe("✅ Upgrade uuid safely · merged · KAN-34");
+  });
+
   it("posts 🎫 and the status text itself for an unknown status", () => {
     expect(
       formatLine("moved", {
@@ -506,6 +527,15 @@ describe("formatLine", () => {
       formatLine("moved", {
         key: "LAZ-1",
         summary: "Fix the bug (J07)",
+        status: "Done",
+        agent: "omega",
+      }),
+    ).toBe("✅ Fix the bug · merged · LAZ-1");
+    // The summary is trimmed before the job id is cut, so trailing spaces go with it.
+    expect(
+      formatLine("moved", {
+        key: "LAZ-1",
+        summary: "Fix the bug (J07)  ",
         status: "Done",
         agent: "omega",
       }),

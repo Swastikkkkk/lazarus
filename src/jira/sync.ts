@@ -104,6 +104,12 @@ export interface JiraSyncOptions {
   issues?: IssueTracker | null;
   /** The Jira site's base URL, for the ticket link inside a GitHub issue body. */
   jiraBaseUrl?: string;
+  /**
+   * The patient repo's GitHub https URL. A merged job's chat line links its
+   * "merged" words to the commit only when this is set and the merge was
+   * pushed; without it the commit is not public and stays unlinked.
+   */
+  patientRepoUrl?: string;
   /** Most tickets the night files; absent or nullish uses {@link DEFAULT_MAX_TICKETS}. */
   maxTickets?: number;
 }
@@ -148,6 +154,12 @@ interface EventAction {
   comment?: string;
   /** True when the event's comment also goes to the ticket's GitHub issue, on the shared issue chain, with no status move and no chat line. */
   issueComment?: boolean;
+  /** The sha of a merged job's commit, set on job.merged events. */
+  commitSha?: string;
+  /** True when the merged commit was pushed to the patient repo, so it is public on GitHub. */
+  pushed?: boolean;
+  /** True when the job reached Done without a merge, because it was already done. */
+  alreadyDone?: boolean;
 }
 
 /** Lowercases and replaces every character outside a-z 0-9 - with a dash. */
@@ -218,6 +230,12 @@ function detailFirstReason(detail: unknown): string {
   return typeof first === "string" ? first : "";
 }
 
+/** Reads a boolean field from an unknown detail object. */
+function detailBoolean(detail: unknown, field: string): boolean {
+  if (typeof detail !== "object" || detail === null) return false;
+  return (detail as Record<string, unknown>)[field] === true;
+}
+
 /** Reads the plan's jobs from a planner.plan detail, skipping broken entries. */
 function planJobs(detail: unknown): PlanJob[] {
   if (typeof detail !== "object" || detail === null) return [];
@@ -244,6 +262,16 @@ function mergeSha(detail: unknown): string {
   return sha === "" ? "unknown" : sha.slice(0, 7);
 }
 
+/**
+ * The GitHub commit url of a merged job, or undefined when the commit is not
+ * public: only a merge that was pushed to the patient repo gets one, and only
+ * when the repo's https URL is known to the sync.
+ */
+function commitUrlFor(action: EventAction, patientRepoUrl: string): string | undefined {
+  if (action.commitSha === undefined || action.pushed !== true || patientRepoUrl === "") return undefined;
+  return `${patientRepoUrl}/commit/${action.commitSha}`;
+}
+
 /** Maps one job event to what it does to its ticket; null for events to ignore. */
 function actionFor(event: LogEvent): EventAction | null {
   switch (event.event) {
@@ -253,10 +281,18 @@ function actionFor(event: LogEvent): EventAction | null {
     case "tests.result":
     case "gate.result":
       return { agentLabel: AGENT_SONARQUBE, status: "Gate" };
-    case "job.merged":
-      return { agentLabel: AGENT_OMEGA, status: STATUS_DONE, comment: `Merged: ${mergeSha(event.detail)}` };
+    case "job.merged": {
+      const sha = detailString(event.detail, "commitSha").trim();
+      return {
+        agentLabel: AGENT_OMEGA,
+        status: STATUS_DONE,
+        comment: `Merged: ${mergeSha(event.detail)}`,
+        commitSha: sha === "" ? undefined : sha,
+        pushed: detailBoolean(event.detail, "pushed"),
+      };
+    }
     case "job.already_done":
-      return { agentLabel: AGENT_OMEGA, status: STATUS_DONE, comment: "Already done" };
+      return { agentLabel: AGENT_OMEGA, status: STATUS_DONE, comment: "Already done", alreadyDone: true };
     case "job.no_safe_fix":
       return { agentLabel: AGENT_OMEGA, status: STATUS_NO_SAFE_FIX, comment: detailString(event.detail, "reason") };
     case "job.needs_human":
@@ -313,6 +349,7 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
   const notifier = options.notifier ?? null;
   const issues = options.issues ?? null;
   const jiraBaseUrl = options.jiraBaseUrl ?? "";
+  const patientRepoUrl = (options.patientRepoUrl ?? "").trim().replace(/\/+$/, "");
   const maxTickets = options.maxTickets ?? DEFAULT_MAX_TICKETS;
   /** The night id from night.started or night.resumed; job events before it are ignored. */
   let nightId = "";
@@ -383,7 +420,13 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
     if (notifier === null) return;
     try {
       const ok = await notifier.notify(
-        formatLine("created", { key: ticket.key, summary: ticket.summary, agent: "omega" }),
+        formatLine("created", {
+          key: ticket.key,
+          summary: ticket.summary,
+          agent: "omega",
+          url: ticket.issue?.url,
+          ticketUrl: ticketUrl(ticket.key),
+        }),
       );
       if (!ok) drainNotifyFailures(notifier);
     } catch (error) {
@@ -505,6 +548,9 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
       description: input.description,
     };
     tickets.set(jobId, ticket);
+    // The created line carries the ticket's GitHub issue, so the link runs
+    // first; a failed link still posts the line once, with the Jira link.
+    await ensureLinked(ticket);
     await notifyCreated(ticket);
     await assignAgent(ticket, input.agentLabel);
     return ticket;
@@ -540,6 +586,10 @@ export function createJiraSync(client: JiraClient, options: JiraSyncOptions): Ji
             summary: ticket.summary,
             status,
             agent: agentNameFor(action.agentLabel),
+            url: ticket.issue?.url,
+            ticketUrl: ticketUrl(ticket.key),
+            commitUrl: commitUrlFor(action, patientRepoUrl),
+            alreadyDone: action.alreadyDone,
           }),
         );
         if (!ok) drainNotifyFailures(notifier);

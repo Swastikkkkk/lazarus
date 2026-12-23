@@ -135,6 +135,8 @@ export interface JiraLineInput {
   ticketUrl?: string;
   /** The merged commit's url; the "merged" words of a Done line link to it. */
   commitUrl?: string;
+  /** True when the ticket reached Done without a merge; the Done line then says "already fixed" in place of "merged". */
+  alreadyDone?: boolean;
 }
 
 /**
@@ -244,8 +246,8 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-/** A trailing job id in a ticket summary, like the " (J06)" of "Fix x (J06)". */
-const TRAILING_JOB_ID = /\s*\(J\d+\)\s*$/;
+/** A trailing job id in a ticket summary, like the " (J06)" of "Fix x (J06)"; the summary is already trimmed. */
+const TRAILING_JOB_ID = / \(J\d+\)$/;
 
 /** Cuts the title to TITLE_MAX_LENGTH characters, marked with "..." when cut. */
 function cutTitle(title: string): string {
@@ -258,7 +260,7 @@ function cutTitle(title: string): string {
 const STATUS_LINES: Record<string, { emoji: string; words: (input: JiraLineInput) => string }> = {
   "in progress": { emoji: "🔧", words: () => "Tirion is on it" },
   gate: { emoji: "🔍", words: () => "SonarQube is checking" },
-  done: { emoji: "✅", words: (input) => link("merged", input.commitUrl) },
+  done: { emoji: "✅", words: (input) => link(input.alreadyDone === true ? "already fixed" : "merged", input.commitUrl) },
   "needs a person": { emoji: "🙋", words: () => "needs you" },
   "no safe fix": { emoji: "🛑", words: () => "no safe fix, left alone" },
 };
@@ -270,7 +272,8 @@ const STATUS_LINES: Record<string, { emoji: string; words: (input: JiraLineInput
  * A created ticket always posts 🆕 "Omega planned it", whatever its status and
  * agent. A moved ticket takes emoji and words from the status table, compared
  * without case; an unknown status posts 🎫 with the status text itself, and an
- * empty status leaves the words and one " · " out. The title is the summary on
+ * empty status leaves the words and one " · " out. A Done line says "merged",
+ * or "already fixed" when the input is alreadyDone. The title is the summary on
  * one line, without its trailing job id, cut to 60 characters with "..." when
  * longer; it links to the GitHub issue or, without one, to the Jira ticket,
  * and the key links to the Jira ticket.
