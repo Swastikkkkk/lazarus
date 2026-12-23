@@ -104,7 +104,7 @@ This works because every finished step is saved to disk before the next one star
 
 ![One ticket, shown in Jira, GitHub, Slack and Discord at the same time](docs/img/one-ticket-four-places.jpg)
 
-Every job is one ticket that moves by itself. One move shows up in four places, and nobody updates anything by hand.
+Omega opens tickets for the jobs it plans, and they move by themselves. One move shows up in four places, and nobody updates anything by hand.
 
 | Where | What happens there |
 |---|---|
@@ -123,7 +123,7 @@ If the crew gets stuck, the ticket is assigned to you. In Slack and Discord you 
 
 Nobody wants to read a report at 8 AM. So your night plays back as a short story with a voice: how long the crew worked, what merged, what passed, and what still needs you. For each job that is left, it gives you a prompt to finish it.
 
-A card lands in Slack and Discord every morning. **[Watch it with sound](https://lazarus-nightshift.vercel.app/comeback/2026-12-22T18-12-20Z)**.
+A card lands in Slack and Discord every morning, and the tickets in Jira and GitHub are already up to date. **[Watch it with sound](https://lazarus-nightshift.vercel.app/comeback/2026-12-22T18-12-20Z)**.
 
 ## How Tirion built Lazarus
 
