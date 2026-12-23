@@ -67,7 +67,7 @@ export async function runReportCli(options: ReportCliOptions = {}, args: readonl
     const siteUrl = readEnvUrl(env, "LAZARUS_SITE_URL");
     const ticketsUrl = readEnvUrl(env, "LAZARUS_TICKETS_URL");
 
-    const summary = buildChatCard(morning.model);
+    const summary = buildChatCard(morning.model, { siteUrl });
     const buttons = buildCardButtons(morning.model, { siteUrl, reportUrl, ticketsUrl, runUrl });
 
     // Future AGI scores for the card and the ticket titles. Nothing here may

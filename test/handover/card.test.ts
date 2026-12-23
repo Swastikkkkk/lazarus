@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildCardButtons, buildChatCard, slackCard } from "../../src/handover/card.js";
+import { buildCardButtons, buildChatCard, plainTitle, slackCard } from "../../src/handover/card.js";
 import { toDiscord, toPlain, toSlack } from "../../src/handover/links.js";
 import type { MorningModel, TreatmentEntry, VitalsRow } from "../../src/nurse/chart.js";
 
@@ -131,13 +131,13 @@ describe("buildChatCard", () => {
         "⏱ 6.2 h on shift · 🔌 stopped once, carried on",
         "🛡 Security warnings 24 → 21",
         "",
-        "✅ [Update uuid to the latest version](https://github.com/org/repo/commit/abc1234)",
+        "✅ [uuid updated](https://github.com/org/repo/commit/abc1234)",
         "✅ [Bump the semver range](https://github.com/org/repo/commit/abc1234)",
         "🙋 J01",
         "🙋 J03",
         "🙋 J07",
-        "🛑 Pin lodash to a patched version",
-        "🛑 Update axios past the advisory",
+        "🛑 Pin lodash to a patched version · no safe fix",
+        "🛑 Update axios past the advisory · no safe fix",
       ].join("\n"),
     );
     expect(text).not.toContain("/home/runner");
@@ -159,7 +159,7 @@ describe("buildChatCard", () => {
     expect(text).not.toContain("☀️");
     // The trouble lines stay; the card is not empty.
     expect(lines).toContain("🙋 J01");
-    expect(lines).toContain("🛑 Pin lodash to a patched version");
+    expect(lines).toContain("🛑 Pin lodash to a patched version · no safe fix");
   });
 
   it("leaves out the shift and security lines when they have nothing to say", () => {
@@ -210,7 +210,7 @@ describe("buildChatCard", () => {
         ],
       }),
     );
-    expect(text).toContain("✅ [Update uuid to the latest version](https://github.com/org/repo/commit/abc1234) · 16 of 20");
+    expect(text).toContain("✅ [uuid updated](https://github.com/org/repo/commit/abc1234) · 16 of 20");
     expect(text).toContain("✅ [Bump the semver range](https://github.com/org/repo/commit/abc1234) · partly fixed");
   });
 
@@ -241,7 +241,7 @@ describe("buildChatCard", () => {
         ],
       }),
     );
-    expect(text).toContain("✅ Update uuid to the latest version\n");
+    expect(text).toContain("✅ uuid updated\n");
     expect(text).toContain("✅ Bump the semver range\n");
     expect(text).not.toContain("ftp://");
   });
@@ -302,16 +302,16 @@ describe("buildChatCard", () => {
     expect(text).toContain("🙋 J09");
   });
 
-  it("shows at most 5, 3 and 3 job lines, each overlong list ending with its own 'and N more'", () => {
+  it("shows at most 3, 3 and 3 job lines, each overlong list ending with its own 'and N more'", () => {
     const treatments = Array.from({ length: 6 }, (_, i) => makeTreatment({ jobId: `J${10 + i}`, title: `Fix ${i}` }));
     const merged = buildChatCard(night6Model({ treatments })).text.split("\n");
-    expect(merged.filter((line) => line.startsWith("✅ ["))).toHaveLength(5);
-    expect(merged).toContain("✅ and 1 more");
+    expect(merged.filter((line) => line.startsWith("✅ ["))).toHaveLength(3);
+    expect(merged).toContain("✅ and 3 more");
 
-    const five = buildChatCard(
-      night6Model({ treatments: Array.from({ length: 5 }, (_, i) => makeTreatment({ jobId: `J${10 + i}`, title: `Fix ${i}` })) }),
+    const three = buildChatCard(
+      night6Model({ treatments: Array.from({ length: 3 }, (_, i) => makeTreatment({ jobId: `J${10 + i}`, title: `Fix ${i}` })) }),
     ).text;
-    expect(five).not.toContain("more");
+    expect(three).not.toContain("more");
 
     const needsYou = buildChatCard(
       night6Model({
@@ -359,6 +359,175 @@ describe("buildChatCard", () => {
     const payload = slackCard(text, []);
     const section = payload.blocks[0] as { type: "section"; text: { text: string } };
     expect(section.text.text.length).toBeLessThanOrEqual(2900);
+  });
+});
+
+describe("plainTitle", () => {
+  /** Every row of the card-title table: the title, its done and its not-done phrasing. */
+  const rows: [string, string, string][] = [
+    ["Fix the 10 failing tests in tests/test-https.js", "10 failing tests fixed in test-https.js", "10 failing tests in test-https.js"],
+    ["Fix the 1 failing test in tests/test-a.js", "1 failing test fixed in test-a.js", "1 failing test in test-a.js"],
+    ["Update uuid to the latest version", "uuid updated", "uuid is out of date"],
+    ["Upgrade karma to 6.4.4 in package.json, which clears braces", "karma upgraded", "karma needs an upgrade"],
+    ["Add tests for 12 untested lines in request.js (lines 269 to 604)", "tests added for request.js", "request.js needs tests"],
+    ["Add a test for 1 untested line in lib/auth.js (line 23)", "tests added for auth.js", "auth.js needs tests"],
+    ["Fix 1 SonarQube vulnerability in lib/helpers.js", "weak spot closed in helpers.js", "weak spot in helpers.js"],
+    ["Fix 2 SonarQube bugs in lib/oauth.js", "bug fixed in oauth.js", "bug in oauth.js"],
+    ["Fix 3 SonarQube code smells in lib/auth.js", "auth.js tidied up", "auth.js is untidy"],
+    ["Remove or replace the devDependency coveralls, which pulls in form-data", "coveralls removed", "coveralls is unsafe"],
+  ];
+
+  it.each(rows)("shortens the title both ways: %s", (title, done, undone) => {
+    expect(plainTitle(title, true)).toBe(done);
+    expect(plainTitle(title, false)).toBe(undone);
+  });
+
+  it("leaves any other title unchanged, both ways", () => {
+    for (const title of [
+      "Bump the semver range",
+      "Fix the 10 failing tests",
+      "Fix the 3 failing tests with no known file",
+      "Upgrade uuid to clear its npm audit advisories",
+      "Make npm test exit 0",
+      "Fix issue #3: the login redirect",
+      "Clear the 5 SonarQube code smells",
+      "",
+    ]) {
+      expect(plainTitle(title, true)).toBe(title);
+      expect(plainTitle(title, false)).toBe(title);
+    }
+  });
+});
+
+describe("buildChatCard job links", () => {
+  it("links every job line to the night's page with a site and a run stamp", () => {
+    const { text } = buildChatCard(night6Model(), { siteUrl: "https://site.example" });
+    expect(text).toContain("✅ [uuid updated](https://site.example/nights/2026-12-20T20-00-00Z/J02)");
+    expect(text).toContain("✅ [Bump the semver range](https://site.example/nights/2026-12-20T20-00-00Z/J06)");
+    expect(text).toContain("🙋 [J01](https://site.example/nights/2026-12-20T20-00-00Z/J01)");
+    expect(text).toContain("🛑 [Pin lodash to a patched version](https://site.example/nights/2026-12-20T20-00-00Z/J04) · no safe fix");
+    expect(text).not.toContain("github.com/org/repo/commit");
+  });
+
+  it("drops a trailing slash from the site URL before building the page links", () => {
+    const { text } = buildChatCard(night6Model(), { siteUrl: "https://site.example///" });
+    expect(text).toContain("https://site.example/nights/2026-12-20T20-00-00Z/J02");
+  });
+
+  it("links the merged list's 'and N more' line to the night's fixes when the site is known", () => {
+    const treatments = Array.from({ length: 4 }, (_, i) => makeTreatment({ jobId: `J${10 + i}`, title: `Fix ${i}` }));
+    const { text } = buildChatCard(night6Model({ treatments }), { siteUrl: "https://site.example" });
+    expect(text).toContain("[✅ and 1 more](https://site.example/nights/2026-12-20T20-00-00Z#fixes)");
+  });
+
+  it("keeps the commit links and leaves the other lines plain without a site", () => {
+    const { text } = buildChatCard(night6Model());
+    expect(text).toContain("✅ [uuid updated](https://github.com/org/repo/commit/abc1234)");
+    expect(text).toContain("🙋 J01");
+    expect(text).toContain("🛑 Pin lodash to a patched version · no safe fix");
+    expect(text).not.toContain("/nights/");
+  });
+
+  it("falls back to the commit links when the run stamp is unknown, even with a site", () => {
+    const { text } = buildChatCard(night6Model({ runStamp: null }), { siteUrl: "https://site.example" });
+    expect(text).toContain("✅ [uuid updated](https://github.com/org/repo/commit/abc1234)");
+    expect(text).toContain("🙋 J01");
+    expect(text).not.toContain("/nights/");
+  });
+});
+
+describe("buildChatCard job order", () => {
+  it("puts failing-tests and upgrade jobs before added-tests jobs", () => {
+    const { text } = buildChatCard(
+      night6Model({
+        treatments: [
+          makeTreatment({ jobId: "J03", title: "Add tests for 4 untested lines in src/a.js (lines 10 to 40)" }),
+          makeTreatment({ jobId: "J05", title: "Fix the 3 failing tests in tests/b.test.js" }),
+          makeTreatment({ jobId: "J02", title: "Upgrade karma to 6.4.4 in package.json, which clears braces" }),
+        ],
+      }),
+    );
+    expect(text.split("\n").filter((line) => line.startsWith("✅"))).toEqual([
+      "✅ [3 failing tests fixed in b.test.js](https://github.com/org/repo/commit/abc1234)",
+      "✅ [karma upgraded](https://github.com/org/repo/commit/abc1234)",
+      "✅ [tests added for a.js](https://github.com/org/repo/commit/abc1234)",
+    ]);
+  });
+
+  it("keeps the order of every other job, added tests among them", () => {
+    const { text } = buildChatCard(
+      night6Model({
+        treatments: [
+          makeTreatment({ jobId: "J01", title: "Bump the semver range" }),
+          makeTreatment({ jobId: "J03", title: "Add tests for 4 untested lines in src/a.js (lines 10 to 40)" }),
+          makeTreatment({ jobId: "J07", title: "Pin lodash to a patched version" }),
+        ],
+      }),
+    );
+    expect(text.split("\n").filter((line) => line.startsWith("✅"))).toEqual([
+      "✅ [Bump the semver range](https://github.com/org/repo/commit/abc1234)",
+      "✅ [tests added for a.js](https://github.com/org/repo/commit/abc1234)",
+      "✅ [Pin lodash to a patched version](https://github.com/org/repo/commit/abc1234)",
+    ]);
+  });
+});
+
+describe("buildChatCard cured failing-tests jobs", () => {
+  /** A night whose three needs-a-human jobs are two failing-tests jobs and one update. */
+  function curedModel(stillFailingFiles?: string[]): MorningModel {
+    return night6Model({
+      treatments: [],
+      jobNoSafeFix: [],
+      complications: [
+        {
+          kind: "needs a human",
+          job: "J01",
+          title: "Fix the 10 failing tests in tests/test-https.js",
+          text: "J01 needs a human after 2 attempts: stuck",
+        },
+        {
+          kind: "needs a human",
+          job: "J02",
+          title: "Fix the 1 failing test in tests/test-a.js",
+          text: "J02 needs a human after 2 attempts: stuck",
+        },
+        {
+          kind: "needs a human",
+          job: "J03",
+          title: "Update form-data to the latest version",
+          text: "J03 needs a human after 2 attempts: stuck",
+        },
+      ],
+      ...(stillFailingFiles === undefined ? {} : { stillFailingFiles }),
+    });
+  }
+
+  it("leaves out a failing-tests job whose file the last measurement no longer lists", () => {
+    const { text } = buildChatCard(curedModel(["tests/test-a.js"]));
+    expect(text).not.toContain("test-https.js");
+    expect(text).toContain("🙋 1 failing test in test-a.js");
+    // A title that is not a failing-tests job is never left out.
+    expect(text).toContain("🙋 form-data is out of date");
+  });
+
+  it("keeps a failing-tests job whose file the last measurement still lists", () => {
+    const { text } = buildChatCard(curedModel(["tests/test-https.js"]));
+    expect(text).toContain("🙋 10 failing tests in test-https.js");
+    expect(text).not.toContain("🙋 1 failing test in test-a.js");
+  });
+
+  it("leaves out every failing-tests job when the last measurement lists none", () => {
+    const { text } = buildChatCard(curedModel([]));
+    expect(text).not.toContain("test-https.js");
+    expect(text).not.toContain("test-a.js");
+    expect(text).toContain("🙋 form-data is out of date");
+  });
+
+  it("leaves every job in when stillFailingFiles is unknown", () => {
+    const { text } = buildChatCard(curedModel());
+    expect(text).toContain("🙋 10 failing tests in test-https.js");
+    expect(text).toContain("🙋 1 failing test in test-a.js");
+    expect(text).toContain("🙋 form-data is out of date");
   });
 });
 
@@ -549,7 +718,7 @@ describe("the report command writes the card", () => {
       const slackPath = path.join(reportsDir, "morning-2026-12-20.slack");
       expect(stdout.join("")).toContain(slackPath);
       const payload = JSON.parse(await fs.readFile(slackPath, "utf8")) as ReturnType<typeof slackCard>;
-      const { text } = buildChatCard(night6Model());
+      const { text } = buildChatCard(night6Model(), { siteUrl: "https://site.example" });
       expect(payload.text).toBe(toSlack(text));
       expect(payload.blocks[0]).toEqual({ type: "section", text: { type: "mrkdwn", text: toSlack(text) } });
       // The site URL lost its trailing slash; the blank tickets URL is not set.
