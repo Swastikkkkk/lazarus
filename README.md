@@ -179,7 +179,6 @@ On GitHub: cancel a running `night` workflow, then start it again with `prev_run
 | SonarQube, `request` | [live result](https://sonarcloud.io/project/overview?id=Swastikkkkk_request) |
 | Our repaired copy of `request` | [Swastikkkkk/request](https://github.com/Swastikkkkk/request/commits/master) |
 | Every ticket | [GitHub issues](https://github.com/Swastikkkkk/lazarus/issues?q=label%3Anight-job) |
-| Website code | [Swastikkkkk/lazarus-site](https://github.com/Swastikkkkk/lazarus-site) |
 | Rules, settings and other nights | [How it works, in detail](docs/HOW_IT_WORKS.md) |
 | Setup guide | [docs/SETUP.md](docs/SETUP.md) |
 | What the video shows, and its sources | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) |
