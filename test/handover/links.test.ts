@@ -56,6 +56,12 @@ describe("toSlack", () => {
     );
   });
 
+  it("keeps ) inside the label: the url ends at the first ) after ](", () => {
+    expect(toSlack("✅ [Add a test (line 23)](https://a.b/c) · ok")).toBe(
+      "✅ <https://a.b/c|Add a test (line 23)> · ok",
+    );
+  });
+
   it("keeps [not a link] and non-http links as they are", () => {
     expect(toSlack("[not a link]")).toBe("[not a link]");
     expect(toSlack("[x](ftp://a.b)")).toBe("[x](ftp://a.b)");
@@ -88,6 +94,15 @@ describe("toDiscord", () => {
     );
   });
 
+  it("keeps ) inside the label: the url ends at the first ) after ](", () => {
+    expect(toDiscord("✅ [Add a test (line 23)](https://a.b/c) · ok")).toBe(
+      "✅ [Add a test (line 23)](<https://a.b/c>) · ok",
+    );
+    expect(toDiscord("(see [a](https://a.b/c)) and [b (x)](https://a.b/d)")).toBe(
+      "(see [a](<https://a.b/c>)) and [b (x)](<https://a.b/d>)",
+    );
+  });
+
   it("keeps [not a link] and non-http links as they are", () => {
     expect(toDiscord("[not a link]")).toBe("[not a link]");
     expect(toDiscord("[x](ftp://a.b)")).toBe("[x](ftp://a.b)");
@@ -113,6 +128,12 @@ describe("toPlain", () => {
   it("turns two links in one text", () => {
     expect(toPlain("a [one](https://a.b/1) b [two](https://a.b/2) c")).toBe(
       "a one: https://a.b/1 b two: https://a.b/2 c",
+    );
+  });
+
+  it("keeps ) inside the label: the url ends at the first ) after ](", () => {
+    expect(toPlain("✅ [Add a test (line 23)](https://a.b/c) · ok")).toBe(
+      "✅ Add a test (line 23): https://a.b/c · ok",
     );
   });
 

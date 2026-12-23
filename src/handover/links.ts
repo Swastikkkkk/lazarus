@@ -15,7 +15,8 @@ export function link(label: string, url: string | undefined): string {
 }
 
 /** Splits text into text and link parts. A "[label](url)" only becomes a link
- * part when the url starts with http:// or https://; everything else stays text. */
+ * part when the url starts with http:// or https://; everything else stays text.
+ * The url ends at the first ")" after "](", so ")" inside the label is safe. */
 function splitLinks(text: string): Part[] {
   const parts: Part[] = [];
   let plain = "";
@@ -27,11 +28,9 @@ function splitLinks(text: string): Part[] {
       break;
     }
     const close = text.indexOf("]", open + 1);
-    const urlEnd = text.indexOf(")", open + 1);
-    const url =
-      close >= 0 && urlEnd >= close + 2 && text[close + 1] === "("
-        ? text.slice(close + 2, urlEnd)
-        : undefined;
+    const urlEnd =
+      close >= 0 && text[close + 1] === "(" ? text.indexOf(")", close + 2) : -1;
+    const url = urlEnd >= 0 ? text.slice(close + 2, urlEnd) : undefined;
     if (url === undefined || !/^https?:\/\//i.test(url)) {
       plain += text.slice(i, open + 1);
       i = open + 1;
