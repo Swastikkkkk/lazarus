@@ -10,9 +10,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promises as fs } from "node:fs";
 import { writeMorningReport, type MorningOptions, type MorningResult } from "./nurse/morning.js";
-import { buildChatCard } from "./handover/card.js";
-import { summaryDiscordMessage } from "./handover/summary.js";
-import { postDiscordMessage } from "./handover/discord.js";
+import { buildCardButtons, buildChatCard, slackCard } from "./handover/card.js";
+import { cardDiscordMessage, postDiscordMessage } from "./handover/discord.js";
+import { toPlain } from "./handover/links.js";
 import {
   buildEvalCases,
   createFutureAgiEvaluator,
@@ -26,6 +26,12 @@ import { evalSectionHtml, evalSectionMarkdown, insertEvalSection } from "./eval/
 
 interface Output {
   write(text: string): unknown;
+}
+
+/** Reads one URL from the env: trimmed, without trailing slashes; empty means not set. */
+function readEnvUrl(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  const value = env[name]?.trim().replace(/\/+$/, "");
+  return value === undefined || value === "" ? undefined : value;
 }
 
 export interface ReportCliOptions {
@@ -54,12 +60,15 @@ export async function runReportCli(options: ReportCliOptions = {}, args: readonl
         : {}),
     });
 
-    // Build the chat card
+    // Build the chat card and its buttons; the buttons carry the URLs, the card text does not.
     const env = options.env ?? process.env;
-    const reportUrl = env.LAZARUS_REPORT_URL?.trim() || undefined;
-    const runUrl = env.LAZARUS_WORKFLOW_RUN_URL?.trim() || undefined;
+    const reportUrl = readEnvUrl(env, "LAZARUS_REPORT_URL");
+    const runUrl = readEnvUrl(env, "LAZARUS_WORKFLOW_RUN_URL");
+    const siteUrl = readEnvUrl(env, "LAZARUS_SITE_URL");
+    const ticketsUrl = readEnvUrl(env, "LAZARUS_TICKETS_URL");
 
-    const summary = buildChatCard(morning.model, { reportUrl, runUrl });
+    const summary = buildChatCard(morning.model);
+    const buttons = buildCardButtons(morning.model, { siteUrl, reportUrl, ticketsUrl, runUrl });
 
     // Future AGI scores for the card and the ticket titles. Nothing here may
     // fail the report: any error becomes one stderr line and the report goes on.
@@ -67,7 +76,7 @@ export async function runReportCli(options: ReportCliOptions = {}, args: readonl
     let cloudResults: CloudCheckResult[] = [];
     let evalSummary: EvalSummary | null = null;
     try {
-      const cases = buildEvalCases(morning.model, summary.text);
+      const cases = buildEvalCases(morning.model, toPlain(summary.text));
       localResults = runLocalChecks(cases);
       cloudResults = (await createFutureAgiEvaluator({ env })?.runCloud(cases)) ?? [];
       evalSummary = summarize([...localResults, ...cloudResults]);
@@ -75,10 +84,20 @@ export async function runReportCli(options: ReportCliOptions = {}, args: readonl
       stderr.write("Future AGI: not scored\n");
     }
 
-    // Write summary text file next to markdown report, the eval line last.
+    // Write summary text file next to markdown report: the card without link
+    // syntax, a blank line and one "label: url" line per button, the eval line
+    // last. The eval line stays in the .txt and the reports, not in chat.
     const summaryPath = morning.markdownPath.replace(/\.md$/, ".txt");
-    const cardText = evalSummary === null ? summary.text : `${summary.text}\n${evalSummary.text}`;
+    let summaryText = toPlain(summary.text);
+    if (buttons.length > 0) {
+      summaryText += `\n\n${buttons.map((button) => `${button.label}: ${button.url}`).join("\n")}`;
+    }
+    const cardText = evalSummary === null ? summaryText : `${summaryText}\n${evalSummary.text}`;
     await fs.writeFile(summaryPath, cardText, "utf8");
+
+    // The Slack payload as JSON next to the other report files.
+    const slackPath = morning.markdownPath.replace(/\.md$/, ".slack");
+    await fs.writeFile(slackPath, JSON.stringify(slackCard(summary.text, buttons)), "utf8");
 
     // The scores as JSON next to the markdown report, and as report sections.
     if (evalSummary !== null) {
@@ -103,10 +122,11 @@ export async function runReportCli(options: ReportCliOptions = {}, args: readonl
     stdout.write(`  ${morning.markdownPath}\n`);
     stdout.write(`  ${morning.htmlPath}\n`);
     stdout.write(`  ${summaryPath}\n`);
+    stdout.write(`  ${slackPath}\n`);
 
-    // Post to Discord if configured; the eval line rides the message so chat shows it.
+    // Post to Discord if configured; the card carries the buttons, not the eval line.
     const discordResult = await postDiscordMessage({
-      message: summaryDiscordMessage({ subject: summary.subject, text: cardText }),
+      message: cardDiscordMessage(summary.text, buttons),
       env,
     });
 

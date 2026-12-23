@@ -1,237 +1,252 @@
 /**
  * The morning chat card: a short, scannable handover for chat.
  *
- * The same MorningModel as the plain summary, shaped for a chat window:
- * emoji headers, one line per job, and nothing else. One Discord message
- * fits 2000 characters; the card stays under 1900 so it always fits one.
+ * The same MorningModel as the plain summary, shaped for a chat window: one
+ * emoji line per fact and one line per job, nothing else. The text stays in
+ * the neutral "[label](url)" format; slackCard() turns it into the Slack
+ * webhook payload, cardDiscordMessage() (in discord.ts) into the Discord one,
+ * and buildCardButtons() carries the URLs as buttons instead of raw lines.
  */
 
 import type { Complication, MorningModel } from "../nurse/chart.js";
+import { link, toSlack } from "./links.js";
 
-/** Options for building the chat card. */
-export interface BuildChatCardOptions {
-  /** Full report URL, shown as a link line when given. */
+/** One chat button: its label, its emoji and the URL it opens. */
+export interface CardButton {
+  label: string;
+  emoji: string;
+  url: string;
+}
+
+/** Options for building the chat buttons. */
+export interface BuildCardButtonsOptions {
+  /** Public site origin, without a trailing slash. */
+  siteUrl?: string;
+  /** Full report URL. */
   reportUrl?: string;
-  /** Workflow run URL, shown as a link line when given. */
+  /** Ticket board URL. */
+  ticketsUrl?: string;
+  /** Workflow run URL. */
   runUrl?: string;
 }
 
-/** One card list: its header line and its bullet items. */
-interface CardList {
-  header: string;
-  items: string[];
-}
+/** The longest job title a card line shows, ellipsis included. */
+const MAX_TITLE_CHARS = 60;
 
-/** The card stays under this many characters so one Discord message fits it. */
-const MAX_CARD_CHARS = 1900;
+/** The lines the merged, needs-a-human and no-safe-fix lists show. */
+const MAX_MERGED_LINES = 5;
+const MAX_NEEDS_YOU_LINES = 3;
+const MAX_NO_SAFE_FIX_LINES = 3;
 
-/** The longest job title a list shows, ellipsis included. */
-const MAX_TITLE_CHARS = 70;
-
-/** The longest needs-a-human reason a list shows, ellipsis included. */
-const MAX_REASON_CHARS = 90;
-
-/** Items a list shows before a "+N more" line. */
-const MAX_LIST_ITEMS = 4;
-
-/** A list this long or shorter shows every item; a "+1 more" is never written. */
-const FULL_LIST_ITEMS = MAX_LIST_ITEMS + 1;
+/** The longest the section text of a Slack card may be. */
+const MAX_SLACK_SECTION_CHARS = 2900;
 
 /** Cuts a title to the card's title budget, ellipsis included. */
 function shortenTitle(title: string): string {
   return title.length <= MAX_TITLE_CHARS ? title : `${title.slice(0, MAX_TITLE_CHARS - 3).trimEnd()}...`;
 }
 
-/**
- * Shortens every absolute path to its last two parts, so runner paths stay
- * readable without the whole checkout in front of them. URLs (scheme://)
- * and slashes inside words are left alone.
- */
-function shortenPaths(text: string): string {
-  return text.replace(/(?<![:\w/])(?:\/[\w.@+-]+){2,}/g, (match) => {
-    const parts = match.split("/").filter((part) => part !== "");
-    return parts.slice(-2).join("/");
-  });
-}
-
-/** Strips the "J07 needs a human after 2 attempts:" opener from a reason. */
-function stripNeedsHumanPrefix(job: string, text: string): string {
-  const prefix = `${job} needs a human`;
-  if (!text.startsWith(prefix)) {
+/** Cuts text to at most max characters at a line end, never mid-line when one is near. */
+export function cutAtLineEnd(text: string, max: number): string {
+  if (text.length <= max) {
     return text;
   }
-  const colon = text.indexOf(":", prefix.length);
-  return colon === -1 ? text : text.slice(colon + 1).trimStart();
+  const cutoff = text.lastIndexOf("\n", max);
+  return text.slice(0, cutoff > 0 ? cutoff : max);
 }
 
-/** One needs-a-human job's reason: its first line, the opener removed, paths shortened, cut at the budget. */
-function needsHumanReason(job: string, complication: Complication): string {
-  let reason = stripNeedsHumanPrefix(job, complication.text.split("\n")[0] ?? "");
-  reason = shortenPaths(reason).trim();
-  if (reason.length <= MAX_REASON_CHARS) {
-    return reason;
-  }
-  return `${reason.slice(0, MAX_REASON_CHARS - 3).trimEnd()}...`;
+/** The partial note of a partly fixed job: " · 16 of 20" when the partial text names the numbers, else " · partly fixed". */
+const PARTIAL_NUMBERS = /fixed (\d+) of (\d+)/;
+
+function partialNote(partial: string): string {
+  const match = PARTIAL_NUMBERS.exec(partial);
+  return match === null ? " · partly fixed" : ` · ${match[1]} of ${match[2]}`;
 }
 
-/**
- * One bullet item: the job id with its title, the title cut to the budget, and
- * the partial text when the job was only partly fixed. Only the title is ever
- * cut: the job id and the partial text are never the part that is cut.
- */
-function bulletItem(jobId: string, title: string | undefined, partial?: string): string {
-  const cut = title === undefined || title.trim() === "" ? "" : ` ${shortenTitle(title)}`;
-  const note = partial === undefined ? "" : ` (${partial})`;
-  return `• ${jobId}${cut}${note}`;
+/** A job's card label: its shortened title, or its job id when it has no title. */
+function jobLabel(title: string | undefined, jobId: string): string {
+  const trimmed = title === undefined ? "" : title.trim();
+  return trimmed === "" ? jobId : shortenTitle(trimmed);
 }
 
 /**
- * The three card lists' items. A job appears in one list only, the first
- * list that claims it: merged jobs, then needs-a-human jobs, then the
- * Surgeon's no-safe-fix refusals.
+ * The card's job lines: merged jobs first, then needs-a-human, then the
+ * Surgeon's no-safe-fix refusals, each job once, in the order buildListItems
+ * always claimed them. No job ids, no headers, no reasons: the report has
+ * them. A merged title links to its commit link when that is an http URL.
  */
-function buildListItems(model: MorningModel): { merged: string[]; needsYou: string[]; noSafeFix: string[] } {
-  const merged = model.treatments.map((treatment) =>
-    bulletItem(treatment.jobId, treatment.title, treatment.partial),
-  );
+function buildJobLines(model: MorningModel): { merged: string[]; needsYou: string[]; noSafeFix: string[] } {
+  const merged = model.treatments.map((treatment) => {
+    const commit = link(jobLabel(treatment.title, treatment.jobId), treatment.commitLink ?? undefined);
+    const note = treatment.partial === undefined ? "" : partialNote(treatment.partial);
+    return `✅ ${commit}${note}`;
+  });
   const mergedJobIds = new Set(model.treatments.map((treatment) => treatment.jobId));
 
   // Each job's last "needs a human" complication; the map keeps first-seen order.
-  const needsHumanByJob = new Map<string, Complication>();
+  const needsHuman = new Map<string, Complication>();
   for (const complication of model.complications) {
     if (complication.kind === "needs a human" && complication.job !== undefined) {
-      needsHumanByJob.set(complication.job, complication);
+      needsHuman.set(complication.job, complication);
     }
   }
 
   const needsYou: string[] = [];
-  for (const [job, complication] of needsHumanByJob) {
+  for (const [job, complication] of needsHuman) {
     if (mergedJobIds.has(job)) {
       continue;
     }
-    needsYou.push(`• ${job} ${needsHumanReason(job, complication)}`);
+    needsYou.push(`🙋 ${jobLabel(complication.title, job)}`);
   }
 
-  const claimed = new Set<string>([...mergedJobIds, ...needsHumanByJob.keys()]);
+  const claimed = new Set<string>([...mergedJobIds, ...needsHuman.keys()]);
   const noSafeFix: string[] = [];
   for (const entry of model.jobNoSafeFix ?? []) {
     if (claimed.has(entry.jobId)) {
       continue;
     }
-    noSafeFix.push(bulletItem(entry.jobId, entry.title));
+    noSafeFix.push(`🛑 ${jobLabel(entry.title, entry.jobId)}`);
   }
 
   return { merged, needsYou, noSafeFix };
 }
 
-/** Renders one list: the header, the items it shows, and a "+N more" line. */
-function renderList(list: CardList): string[] {
-  const lines = [list.header];
-  const shown = list.items.length <= FULL_LIST_ITEMS ? list.items : list.items.slice(0, MAX_LIST_ITEMS);
-  lines.push(...shown);
-  const rest = list.items.length - shown.length;
-  if (rest > 1) {
-    lines.push(`+${rest} more`);
+/** One list's lines: the ones it shows, and its "and N more" line when it runs over its cap. */
+function renderList(emoji: string, items: readonly string[], max: number): string[] {
+  if (items.length <= max) {
+    return [...items];
   }
-  return lines;
-}
-
-/** The whole card text from the lists and their counts; empty lines separate the sections. */
-function renderCard(
-  model: MorningModel,
-  options: BuildChatCardOptions,
-  lists: readonly CardList[],
-  counts: { needsYou: number; noSafeFix: number },
-): string {
-  const hours = model.hoursOnShift === null ? "unknown" : model.hoursOnShift.toFixed(1);
-  const handover = model.restarts === 1 ? "handover" : "handovers";
-  const lines = [
-    `🫀 Lazarus night on ${model.patientName}`,
-    `⏱ ${hours} h on shift · 🔁 ${model.restarts} ${handover}`,
-    `✅ ${model.treatments.length} merged · 🛑 ${counts.noSafeFix} no safe fix · 🙋 ${counts.needsYou} need you`,
-  ];
-  const audit = model.vitalsRows.find((row) => row.label === "npm audit findings");
-  if (audit !== undefined && audit.before !== null && audit.after !== null) {
-    lines.push(`🩺 Warnings ${audit.before} → ${audit.after}`);
-  }
-  const knownCount = model.knownNoSafeFix.length;
-  if (knownCount > 0) {
-    const findingWord = knownCount === 1 ? "finding" : "findings";
-    lines.push(`🧠 ${knownCount} known ${findingWord} with no safe fix, unchanged`);
-  }
-
-  if (lists.length > 0) {
-    lines.push("");
-    for (const list of lists) {
-      lines.push(...renderList(list));
-    }
-  }
-
-  const links: string[] = [];
-  if (options.reportUrl !== undefined && options.reportUrl !== "") {
-    links.push(`📄 Report: ${options.reportUrl}`);
-  }
-  if (options.runUrl !== undefined && options.runUrl !== "") {
-    links.push(`🔗 Run: ${options.runUrl}`);
-  }
-  if (links.length > 0) {
-    lines.push("");
-    lines.push(...links);
-  }
-
-  return lines.join("\n");
+  return [...items.slice(0, max), `${emoji} and ${items.length - max} more`];
 }
 
 /**
  * Builds the morning chat card: the same facts as the plain summary, shaped
- * for a chat window. The text stays under 1900 characters; when it runs over,
- * list items drop from the end of the longest list first.
+ * for a chat window. The text is neutral "[label](url)" and "**bold**"
+ * markdown; slackCard() and cardDiscordMessage() render it for each app. The
+ * card carries no URLs of its own beyond the merged commits — the buttons
+ * from buildCardButtons() carry the rest.
  */
-export function buildChatCard(
-  model: MorningModel,
-  options: BuildChatCardOptions = {},
-): { subject: string; text: string } {
-  const items = buildListItems(model);
-  const lists: CardList[] = [];
-  if (items.merged.length > 0) {
-    lists.push({ header: "✅ Merged", items: items.merged });
-  }
-  if (items.needsYou.length > 0) {
-    lists.push({ header: "🙋 Needs you", items: items.needsYou });
-  }
-  if (items.noSafeFix.length > 0) {
-    lists.push({ header: "🛑 No safe fix", items: items.noSafeFix });
-  }
-  const counts = { needsYou: items.needsYou.length, noSafeFix: items.noSafeFix.length };
-
-  let text = renderCard(model, options, lists, counts);
-  // Over budget: drop list items from the end of the longest list first.
-  while (text.length >= MAX_CARD_CHARS) {
-    let longest = -1;
-    for (let index = 0; index < lists.length; index++) {
-      const candidate = lists[index]!;
-      if (longest === -1 || candidate.items.length > lists[longest]!.items.length) {
-        longest = index;
-      }
-    }
-    if (longest === -1 || lists[longest]!.items.length === 0) {
-      break;
-    }
-    lists[longest]!.items.pop();
-    if (lists[longest]!.items.length === 0) {
-      lists.splice(longest, 1);
-    }
-    text = renderCard(model, options, lists, counts);
-  }
-  if (text.length >= MAX_CARD_CHARS) {
-    // Last resort: whole lines only, up to the budget.
-    const cutoff = text.lastIndexOf("\n", MAX_CARD_CHARS - 1);
-    text = text.slice(0, cutoff > 0 ? cutoff : MAX_CARD_CHARS - 1);
-  }
-
+export function buildChatCard(model: MorningModel): { subject: string; text: string } {
   const fixCount = model.treatments.length;
   const fixWord = fixCount === 1 ? "1 fix" : `${fixCount} fixes`;
-  const subject = `Lazarus night report: ${fixWord} merged on ${model.patientName}`;
 
-  return { subject, text };
+  const lines: string[] = [];
+  if (fixCount === 0) {
+    lines.push(`🌧 **No fix merged on ${model.patientName} tonight**`);
+  } else {
+    lines.push(`☀️ **${fixWord} merged on ${model.patientName}**`);
+  }
+
+  // The shift line: the time when it is known, the stop part only when the night restarted.
+  const shiftParts: string[] = [];
+  if (model.hoursOnShift !== null) {
+    shiftParts.push(`⏱ ${model.hoursOnShift.toFixed(1)} h on shift`);
+  }
+  if (model.restarts === 1) {
+    shiftParts.push("🔌 stopped once, carried on");
+  } else if (model.restarts > 1) {
+    shiftParts.push(`🔌 stopped ${model.restarts} times, carried on`);
+  }
+  if (shiftParts.length > 0) {
+    lines.push(shiftParts.join(" · "));
+  }
+
+  // The security line: only when both numbers are known and differ.
+  const audit = model.vitalsRows.find((row) => row.label === "npm audit findings");
+  if (audit !== undefined && audit.before !== null && audit.after !== null && audit.before !== audit.after) {
+    lines.push(`🛡 Security warnings ${audit.before} → ${audit.after}`);
+  }
+
+  // The job lines, after an empty line when there is at least one.
+  const items = buildJobLines(model);
+  const jobLines = [
+    ...renderList("✅", items.merged, MAX_MERGED_LINES),
+    ...renderList("🙋", items.needsYou, MAX_NEEDS_YOU_LINES),
+    ...renderList("🛑", items.noSafeFix, MAX_NO_SAFE_FIX_LINES),
+  ];
+  if (jobLines.length > 0) {
+    lines.push("");
+    lines.push(...jobLines);
+  }
+
+  const subject = `Lazarus night report: ${fixWord} merged on ${model.patientName}`;
+  return { subject, text: lines.join("\n") };
+}
+
+/**
+ * The chat buttons, in order: "Watch your night" when at least one fix merged
+ * and the run stamp is known, then Report, Tickets, See everything and Run.
+ * Each only when its URL is known; only http and https URLs survive; at most
+ * five buttons.
+ */
+export function buildCardButtons(
+  model: MorningModel,
+  options: BuildCardButtonsOptions = {},
+): CardButton[] {
+  const siteUrl = options.siteUrl?.replace(/\/+$/, "") ?? "";
+  const runStamp = model.runStamp ?? "";
+  const buttons: CardButton[] = [];
+  const add = (label: string, emoji: string, url: string | undefined): void => {
+    if (url !== undefined) {
+      buttons.push({ label, emoji, url });
+    }
+  };
+
+  add(
+    "Watch your night",
+    "▶️",
+    siteUrl !== "" && runStamp !== "" && model.treatments.length > 0
+      ? `${siteUrl}/comeback/${runStamp}`
+      : undefined,
+  );
+  add("Report", "📄", options.reportUrl);
+  add("Tickets", "🎫", options.ticketsUrl);
+  add("See everything", "🔎", siteUrl !== "" ? `${siteUrl}/proof` : undefined);
+  add("Run", "🧾", options.runUrl);
+
+  return buttons.filter((button) => /^https?:\/\//i.test(button.url)).slice(0, 5);
+}
+
+/** One Slack button element; the first button of a card carries style "primary". */
+interface SlackButtonElement {
+  type: "button";
+  text: { type: "plain_text"; text: string; emoji: true };
+  url: string;
+  style?: "primary";
+}
+
+/** A Slack block: a section of mrkdwn text, or the button row. */
+type SlackBlock =
+  | { type: "section"; text: { type: "mrkdwn"; text: string } }
+  | { type: "actions"; elements: SlackButtonElement[] };
+
+/** The full Slack webhook payload for one chat card. */
+export interface SlackCardPayload {
+  text: string;
+  unfurl_links: false;
+  unfurl_media: false;
+  blocks: SlackBlock[];
+}
+
+/**
+ * The full Slack webhook payload for one card: the neutral text as Slack
+ * mrkdwn, the section text cut at a line end to 2900 characters, and one
+ * actions block with a button per URL — the first styled "primary". No
+ * actions block without buttons.
+ */
+export function slackCard(text: string, buttons: readonly CardButton[]): SlackCardPayload {
+  const slackText = toSlack(text);
+  const blocks: SlackBlock[] = [
+    { type: "section", text: { type: "mrkdwn", text: cutAtLineEnd(slackText, MAX_SLACK_SECTION_CHARS) } },
+  ];
+  if (buttons.length > 0) {
+    const elements = buttons.map((button, index) => ({
+      type: "button" as const,
+      text: { type: "plain_text" as const, text: `${button.emoji} ${button.label}`, emoji: true as const },
+      url: button.url,
+      ...(index === 0 ? { style: "primary" as const } : {}),
+    }));
+    blocks.push({ type: "actions", elements });
+  }
+  return { text: slackText, unfurl_links: false, unfurl_media: false, blocks };
 }
