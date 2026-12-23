@@ -1,155 +1,197 @@
+<div align="center">
+
 <img src="docs/logo.png" alt="Lazarus" width="110">
 
 # Lazarus
 
-**[Watch the night](https://lazarus-nightshift.vercel.app/comeback)** · **[See everything: results, tickets, code, logs](https://lazarus-nightshift.vercel.app/proof)** · **[Try your own repo](https://lazarus-nightshift.vercel.app/#scan)**
+**AI agents that fix abandoned code while you sleep.**
 
-**Your company runs on code nobody maintains. Lazarus brings it back overnight.**
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=Swastikkkkk_lazarus&metric=alert_status)](https://sonarcloud.io/project/overview?id=Swastikkkkk_lazarus)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=Swastikkkkk_lazarus&metric=coverage)](https://sonarcloud.io/project/overview?id=Swastikkkkk_lazarus)
+[![CI](https://github.com/Swastikkkkk/lazarus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Swastikkkkk/lazarus/actions/workflows/ci.yml?query=branch%3Amain)
 
-`request` was the HTTP library for Node.js. It was deprecated in February 2020, and its last real change was merged in 2018. It still gets around 14 million downloads a week. That's a big part of the JavaScript world running on code nobody looks after: a build that no longer passes on current Node, dependencies with known CVEs, and over a hundred issues that will never get an answer.
+[Website](https://lazarus-nightshift.vercel.app) · [Watch the night](https://lazarus-nightshift.vercel.app/comeback/2026-12-22T18-12-20Z) · [See everything](https://lazarus-nightshift.vercel.app/proof) · [Try your own repo](https://lazarus-nightshift.vercel.app/#scan) · [6-hour log](runs/2026-12-22T18-12-20Z.jsonl)
 
-Every company has its own version of this: the internal service nobody touched in years, the library everyone depends on and nobody owns.
+Built by team **7mod3** for the WeMakeDevs Night Shift hackathon, December 17 to 23, 2026
 
-Lazarus is a night crew of AI agents. You point it at an abandoned repo before you go to bed. By morning the patient builds again on current Node, its vulnerable dependencies are replaced, it has tests, and SonarQube shows the drop in issues. Every change is written by Tirion and nothing is merged until SonarQube passes it.
+</div>
+
+## The problem
+
+[`request`](https://www.npmjs.com/package/request) is an npm library with about **14 million downloads a week**. It has been abandoned since 2020. When we first checked it, it had **72 known security holes**, and nobody was going to fix them.
+
+Every company has code like this: everyone uses it, nobody owns it.
+
+Lazarus is named after the man who came back from the dead. You point it at an abandoned repo before bed, and it works on it until morning.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["Abandoned repo"] --> B["<b>Omega</b><br/>plans the night"]
+  B --> C["<b>Tirion</b><br/>writes the fix"]
+  C --> D{"<b>SonarQube</b><br/>good enough?"}
+  D -- yes --> E["Merged"]
+  D -- "no, here is why" --> C
+  C -. "still stuck" .-> F["Left for a person"]
+  E --> G["Morning report"]
+  F --> G
+```
+
+- **[Omega](https://github.com/future-agi/omega) is the brain.** It checks the library, plans the jobs and saves every finished step. If the machine dies, the next one carries on.
+- **[Tirion](https://www.tirioncode.com/) is the hands.** It writes every fix. It also wrote the code of Lazarus itself.
+- **[SonarQube](https://www.sonarsource.com/products/sonarqube/cloud/) is the gate.** No pass, no merge.
+
+Five agents share the work:
+
+| Agent | What it does | Runs on |
+|---|---|---|
+| Triage | Installs the library, runs its tests, finds the security holes | Omega |
+| Planner | Turns that into small jobs, each with a clear finish line | Omega |
+| Surgeon | Fixes one job at a time, on its own branch | Tirion |
+| Verifier | Runs the tests again, then asks SonarQube | SonarQube |
+| Nurse | Logs every step and writes the morning report | Omega |
+
+Every rule and setting is in [How it works, in detail](docs/HOW_IT_WORKS.md).
 
 ## The 6-hour night
 
-On the night of December 22 the crew worked on `request` for **6 hours 21 minutes** with nobody watching.
+On December 22, Lazarus worked on `request` for **6 hours 21 minutes** with nobody watching, from 23:42 to 06:03 India time.
 
 | | Before | After |
 |---|---|---|
-| Failing tests | 34 | 2 |
-| Passing tests | 1,476 | 1,592 |
-| Code covered by tests | 90.6% | 92.8% |
+| Failing tests | 34 | **2** |
+| Passing tests | 1,476 | **1,592** |
+| Code covered by tests | 90.6% | **92.8%** |
 
-- **12 fixes merged.** Each one passed SonarQube's quality gate first.
-- **2 jobs left alone** on purpose: the weak hash SonarQube flags there is required by HTTP Digest and OAuth 1.0.
-- **3 jobs ran out of time.** One of them, the tunnel tests, was cured by another fix before morning. Updating tape and 2 form-data tests still need a person.
-- GitHub stops one step after 330 minutes, so the night moved to a second machine by itself. The log says `resumed at job 15 of 24, 107 steps skipped`.
+**12 fixes merged.** SonarQube ran 58 checks on them and all 58 passed. Click any fix to see its code, who planned it and how long it took:
 
-Proof: [the full log with timestamps](runs/2026-12-22T18-12-20Z.jsonl), [the morning report](reports/51200456566/morning-2026-12-22.md), run [part 1](https://github.com/Swastikkkkk/lazarus/actions/runs/51132489800) (GitHub marks it failed because it hit that time limit) and [part 2](https://github.com/Swastikkkkk/lazarus/actions/runs/51200456566). The night ran with `push_patient=false`, so the fixes are in the git bundle next to the report, and their code is [on the site](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z).
+1. [Updated uuid](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J06)
+2. [Fixed 2 failing tests in test-agentOptions.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J01)
+3. [Fixed 10 failing tests in test-https.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J03)
+4. [Added tests for auth.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J09)
+5. [Added tests for getProxyFromURI.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J10)
+6. [Added tests for helpers.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J11)
+7. [Added tests for index.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J12)
+8. [Added tests for cookies.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J13)
+9. [Added tests for tunnel.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J14)
+10. [Added tests for redirect.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J15)
+11. [Added tests for har.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J16)
+12. [Added tests for request.js](https://lazarus-nightshift.vercel.app/nights/2026-12-22T18-12-20Z/J17)
 
-## The crew
+**What did not get fixed:**
+- 2 jobs still need a person: updating tape, and 2 failing tests in test-form-data.js. They ran out of time.
+- The job for the tunnel tests also ran out of time, but another fix had already cured them by morning.
+- 2 SonarQube warnings were left alone on purpose. They are about a weak hash that HTTP Digest and OAuth 1.0 require.
 
-| Agent | Job |
+**Check it yourself:** [full log with timestamps](runs/2026-12-22T18-12-20Z.jsonl) · [written report](reports/51200456566/morning-2026-12-22.md) · GitHub run [part 1](https://github.com/Swastikkkkk/lazarus/actions/runs/51132489800) and [part 2](https://github.com/Swastikkkkk/lazarus/actions/runs/51200456566)
+
+> Part 1 is marked failed on GitHub because it reached our 330-minute limit. The night then moved to a second machine by itself and went on at job 15, with 107 steps skipped.
+>
+> This night kept its fixes in a git bundle next to the report instead of pushing them to `request`.
+
+**Across our nights:** critical and high security holes went from [13 to 0 in one night](https://lazarus-nightshift.vercel.app/nights/2026-12-20T05-04-03Z), and all known holes from 72 to 8.
+
+## We pulled the plug
+
+![The log after the restart: job 1 of 6, 10 steps skipped, then merged](docs/img/pull-the-plug.jpg)
+
+We cancelled a run in the middle of a job, then started it again on a new machine about 8 minutes later. It went back to the **same job**, skipped the **10 steps** it had already done, passed SonarQube and merged.
+
+[The run we stopped](https://github.com/Swastikkkkk/lazarus/actions/runs/51062746920) · [the run that carried on](https://github.com/Swastikkkkk/lazarus/actions/runs/51064787286) · [the log](runs/2026-12-22T12-56-35Z.jsonl)
+
+This works because every finished step is saved to disk before the next one starts. [Try it yourself](#pull-the-plug-yourself).
+
+## Your whole team can see it
+
+![One ticket, shown in Jira, GitHub, Slack and Discord at the same time](docs/img/one-ticket-four-places.jpg)
+
+Every job is one ticket that moves by itself. One move shows up in four places, and nobody updates anything by hand.
+
+| Where | What happens there |
 |---|---|
-| Triage | Admits the patient: runs the install and tests on current Node, reads `npm audit`, outdated deps and SonarQube issues, and records the vitals. |
-| Planner | Turns the vitals into an ordered treatment plan: get the build green first, then security, then dependencies, tests and code smells. |
-| Surgeon (Tirion) | Takes one job at a time and fixes it on its own branch, with SonarQube checks (Vortex) running while it writes. |
-| Verifier | Reruns the build and tests, then waits for SonarQube's quality gate. Only a green gate gets merged. A fail goes back to the Surgeon, at most twice, then it's marked for a human. |
-| Night Nurse | Keeps the chart: a timestamped log of every step, and the morning report. |
+| **Jira** | Omega opens a ticket. It is assigned to Tirion for the fix, SonarQube for the check, then marked done. |
+| **GitHub** | Each ticket has a linked issue. It gets a comment on every move and closes itself. |
+| **Slack** | One short line per move, with links. |
+| **Discord** | The same, for teams that live there. |
 
-The agents run on [Omega](https://github.com/future-agi/omega). The code in this repo is written with [Tirion](https://www.tirioncode.com/).
+If the crew gets stuck, the ticket is assigned to you. In Slack and Discord you can also type `/lazarus status`, `report`, `goodnight 6` or `wakeup`.
 
-Triage, Planner and Nurse each think with a model through Omega (NVIDIA's free endpoint, `LAZARUS_AGENT_MODEL`), and every answer is checked against the real data before it's used. If the model is down or wrong, the agent falls back to plain rules and says so in the log. The Surgeon runs Tirion on Nemotron.
+[The ticket in the picture](https://github.com/Swastikkkkk/lazarus/issues/18) · [every ticket](https://github.com/Swastikkkkk/lazarus/issues?q=label%3Anight-job)
 
-## How one job gets merged
+## The Comeback, our morning report
 
-1. The Planner writes a job with a done condition a machine can check, like `npm audit reports no advisories for braces`. Jobs that share one fix (several advisories cleared by the same upgrade) become one job.
-2. Before the Surgeon starts, the night checks whether the condition already holds on the patient. If an earlier job already fixed it, the job is marked done and no Tirion time is spent.
-3. Tirion makes the change on the job's branch. Nothing else touches the patient's code.
-4. The Verifier reruns the build and tests and compares failing tests by name with the baseline, so a test that was already broken doesn't block a fix and a newly broken one always does. If fewer assertions ran than before, the result is rejected: a crashed test run never counts as a fix.
-5. The Sonar gate scans the job. On SonarQube Cloud's free plan only the main branch has a quality gate, so Lazarus scans each job as the main branch with its own version (`<run>-<job>-a<attempt>`) and reads the gate for that exact analysis. If the gate fails, it scans the untouched branch again so main's state is restored.
-6. A green gate merges. A fail goes back to the Surgeon with the reasons. After two tries the other jobs go first, then it gets one last try, and only then is it marked for a human.
-7. Failing tests are split into one job per test file. A job that fixes 8 of 10 merges as "partly fixed: 8 of 10", everywhere it is shown, and the next round plans the 2 that are left.
-8. When repairs run out, the crew writes tests for library lines that no test runs. Those jobs may only touch test files, and must cover new lines with new passing assertions.
+![The Comeback: 381 minutes, 12 fixes, 58 checks passed, 2 jobs still need you](docs/img/comeback.gif)
 
-## Your team sees the night where it already works
+Nobody wants to read a report at 8 AM. So your night plays back as a short story with a voice: how long the crew worked, what merged, what passed, and what still needs you. For each job that is left, it gives you a prompt to finish it.
 
-Lazarus doesn't ask anyone to learn a new tool. The night shows up in the ones a team already uses:
+A card lands in Slack and Discord every morning. **[Watch it with sound](https://lazarus-nightshift.vercel.app/comeback/2026-12-22T18-12-20Z)**, or read the [written version](reports/51200456566/morning-2026-12-22.md).
 
-| Where | What you see |
+## How Tirion built Lazarus
+
+![A real Tirion session: it reads the code, writes the change and runs the tests](docs/img/tirion-building.jpg)
+
+One prompt goes in. Tirion reads the code, writes the change and runs the tests. More than 185 sessions like this wrote all the TypeScript in `src/` and `test/`. Today it has **1,871 passing tests** and **94.4% coverage**.
+
+[Every prompt](docs/TIRION_PROMPTS.md) · [every session log](tirion/logs) · [the commit in the picture](https://github.com/Swastikkkkk/lazarus/commit/c9d1174) · [live SonarQube result](https://sonarcloud.io/project/overview?id=Swastikkkkk_lazarus)
+
+## Try it
+
+**In 1 minute, with nothing to install:** paste a GitHub link on [the website](https://lazarus-nightshift.vercel.app/#scan) and watch the crew plan it. This is a preview, nothing in your repo is changed.
+
+**For real, on your own repo** (about 45 minutes, all on free plans):
+
+1. Fork this repo, and fork the repo you want to fix.
+2. Add your fork to [SonarQube Cloud](https://sonarcloud.io).
+3. Add two secrets to your Lazarus fork: `SONAR_TOKEN`, and a free `NVIDIA_API_KEY` from [build.nvidia.com](https://build.nvidia.com).
+4. Open **Actions > night > Run workflow**, enter your repo and press Run.
+
+Jira, Slack and Discord are optional. [The setup guide](docs/SETUP.md) covers each step.
+
+| Setting | What it does |
 |---|---|
-| **Jira** | Omega plans the jobs, and each becomes a ticket with a plain name, like "Upgrade tape safely" or "Get the test suite passing". The ticket is assigned to whoever holds it: Tirion while the fix is written, SonarQube at the gate, Omega when it merges, and you only if the crew gets stuck. It moves on its own through To Do, In Progress, Gate, and then Done, No safe fix or Needs a person. |
-| **GitHub** | Every ticket opens an issue on this repo that explains the job, linked both ways. Each move adds a comment, Done closes it, and Needs a person labels it. |
-| **Slack and Discord** | One short line per new ticket and per move, like `✅ Upgrade uuid safely · merged · KAN-34`, with links to the issue and the ticket. In the morning, a short card with buttons: Watch your night, Report, Tickets, See everything. `/lazarus status`, `report`, `goodnight 6` and `wakeup` work from both. |
-| **The Comeback** | The night played back as a short story with a voice, on [the website](https://lazarus-nightshift.vercel.app/comeback). Every card opens the real fix, log or ticket behind it. |
-| **The morning report** | An ICU-style monitor of the night, what merged, what needs you, and Future AGI checks of the report's own claims against the night's log. |
-
-You can set it up with your own accounts in about 45 minutes: [docs/SETUP.md](docs/SETUP.md).
-
-## Run it
-
-The night runs as a GitHub Actions workflow (`.github/workflows/night.yml`), on a GitHub runner or a self-hosted one.
-
-Secrets: `NVIDIA_API_KEY` (free, for Tirion and the agents) and `SONAR_TOKEN`. The SonarQube organization is set in the workflow (`SONAR_ORGANIZATION`).
-
-Inputs worth knowing:
-
-| Input | What it does |
-|---|---|
-| `target_repo_url`, `target_branch` | The patient. Lazarus never hardcodes it. |
-| `sonar_project_key` | The patient's SonarQube Cloud project. |
-| `max_jobs`, `minutes`, `surgeon_minutes` | The night's budget. |
-| `plan_concerns` | Which kinds of job to plan, like `security,deps`. |
-| `push_patient` | `false` for a dry run that merges only in the night's checkout. |
-| `fresh` | Set aside saved state and start a new night. Otherwise a rerun resumes where it stopped. |
-
-The night writes its log to `runs/` and the morning report to `reports/<run id>/`, and commits both back to this repo.
-
-Code changes in this repo go through `.github/workflows/tirion.yml`: one prompt from `tirion/prompts/`, run by Tirion on the first free model that answers (Nemotron, GLM, Qwen, Kimi, MiniMax), with its full session log committed to `tirion/logs/`. Every prompt and its outcome is listed in [docs/TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md).
-
-## Night budgets
-
-These environment variables shape a night:
-
-- `NIGHT_MAX_HOURS`: stop starting new jobs once the night has run this many hours (default 6).
-- `NIGHT_MAX_JOBS`: stop starting new jobs once this many jobs have been attempted (default 60).
-- `LAZARUS_SURGEON_TIMEOUT_MINUTES`: time limit for one Surgeon try, in minutes (default 90). It must be a positive number; an invalid value stops the night before the first job starts.
-- `LAZARUS_ALLOWED_PATHS`: comma-separated path prefixes the codegen policy allows on the patient; unset means "tracked at the job's base commit, or new files in directories that already held tracked files".
-- `LAZARUS_PATIENT_INSTALL_COMMAND`: shell-free install command line for the patient checkout (for example `npm install --legacy-peer-deps --no-audit --no-fund`); unset runs `npm ci` with a lockfile, `npm install` without.
-- `LAZARUS_PLAN_CONCERNS`: comma list of concerns the planner keeps (build, tests, security, deps, smells, bugs, coverage); unset plans every concern the vitals call for.
-- `LAZARUS_SONAR_GATE_MODE`: `branch` (default, for paid plans with branch analysis) or `main` (for the free plan, as described above). The night workflow uses `main`.
-
-## Crash safe
-
-Every finished step is saved to disk before the next one starts. Kill the process at any point and restart it: it picks up at the job it was on ("resumed at job 23 of 60"), and nothing that already passed is redone.
-
-One night writes one log, `runs/<start>.jsonl`, also across restarts and runners. Each restart adds a `night.resumed` line that states how many seconds the crew was down.
+| `target_repo_url`, `target_branch` | The repo to fix |
+| `sonar_project_key` | Its SonarQube Cloud project |
+| `max_jobs`, `minutes`, `surgeon_minutes` | How long the crew may work |
+| `plan_concerns` | What to work on, like `security,deps` |
+| `push_patient` | `false` keeps the fixes out of your repo, to try it safely |
+| `fresh` | Start a new night instead of carrying on with the last one |
 
 ### Pull the plug yourself
 
-1. Copy `.env.example` to `.env` and fill it in (see [docs/SETUP.md](docs/SETUP.md)). Set `LAZARUS_RUN_ID=plug-test`, so both starts belong to one night.
+1. Copy `.env.example` to `.env`, fill it in, and set `LAZARUS_RUN_ID=plug-test`.
 2. Start it: `npm ci && npm run build && set -a && . ./.env && set +a && npm run night`
-3. When the log shows `surgeon.started`, press Ctrl+C or close the terminal.
-4. Run the same command again. The log goes on in the same file with `night.resumed`, and finished jobs are not run again.
+3. When the log shows `surgeon.started`, press Ctrl+C.
+4. Run the same command again. It carries on in the same log with `night.resumed`.
 
 On GitHub: cancel a running `night` workflow, then start it again with `prev_run` and `night_id` set to the cancelled run's id.
 
-## The morning report
+## All the links
 
-A hospital-style chart for the repo: build red to green, coverage before and after, SonarQube issues before and after, CVEs closed, and what still needs a human. Every number links to its proof (the commit, the test run, the SonarQube analysis).
-
-## Status
-
-Built for the WeMakeDevs Night Shift hackathon (Dec 17 to 23, 2026). See [docs/PLAN.md](docs/PLAN.md).
-
-Some of the runs on [our fork of request](https://github.com/Swastikkkkk/request). Every log is in [runs/](runs):
-
-| Night | Time | Merged through the Sonar gate | Needs a human | Report |
-|---|---|---|---|---|
-| **The 6-hour night, Dec 22** | **6.4 h** | **12** | 3, plus 2 correctly left as no safe fix | [morning report](reports/51200456566/morning-2026-12-22.md) |
-| 2 | 43 min | 2 (karma, braces) | 1 | [morning report](reports/50186106401/morning-2026-12-17.md) |
-| 3 | 22 min | 2 (karma-phantomjs-launcher, taper) | 1 | [morning report](reports/50201848233/morning-2026-12-18.md) |
-| 4 | 37 min | 2 (nyc, taper) | 1 | [morning report](reports/50207681896/morning-2026-12-18.md) |
-| Night of Dec 21 (planned for 6 h, stopped early) | 4.9 h | 1 (uuid) | 2, plus 2 correctly left as no safe fix | [morning report](reports/50917252223/morning-2026-12-21.md) |
-| Test night 1, Dec 22 | 0.6 h | 0 | 1, plus 2 correctly left as no safe fix | [morning report](reports/51030467705/) |
-| Test night 2, Dec 22 | 0.5 h | 1 (16 of 20 tunnel tests), 1 already done by that fix | 1 | [morning report](reports/51045079602/) |
-| Pull the plug, Dec 22 | 1.2 h, killed and resumed | 2 (tunnel tests, agentOptions tests), 1 already done | 0 | [morning report](reports/51064787286/) |
-
-In the pull-the-plug night the patient went from 34 failing tests to 6. The night was cancelled in the middle of a job and started again on a new machine; the log shows `night.resumed` with 497 seconds of downtime, and the same job then merged ([log](runs/2026-12-22T12-56-35Z.jsonl)). These nights ran with `push_patient=false`, so the fixes are in the git bundle next to each report.
-
-Night 3 cut npm audit findings on the patient from 72 to 63. Each "needs a human" in nights 2 to 4 traced back to a Lazarus bug (an old Tirion result reused, a policy false alarm), and each was fixed by a Tirion prompt the same morning.
+| What | Where |
+|---|---|
+| Website | [lazarus-nightshift.vercel.app](https://lazarus-nightshift.vercel.app) |
+| Every result in one place | [See everything](https://lazarus-nightshift.vercel.app/proof) |
+| The 6-hour log | [runs/2026-12-22T18-12-20Z.jsonl](runs/2026-12-22T18-12-20Z.jsonl) |
+| Every log, good and bad | [runs/](runs) |
+| Every written report | [reports/](reports) |
+| SonarQube, Lazarus | [live result](https://sonarcloud.io/project/overview?id=Swastikkkkk_lazarus) |
+| SonarQube, `request` | [live result](https://sonarcloud.io/project/overview?id=Swastikkkkk_request) |
+| Our repaired copy of `request` | [Swastikkkkk/request](https://github.com/Swastikkkkk/request/commits/master) |
+| Every ticket | [GitHub issues](https://github.com/Swastikkkkk/lazarus/issues?q=label%3Anight-job) |
+| Website code | [Swastikkkkk/lazarus-site](https://github.com/Swastikkkkk/lazarus-site) |
+| Rules, settings and other nights | [How it works, in detail](docs/HOW_IT_WORKS.md) |
+| Setup guide | [docs/SETUP.md](docs/SETUP.md) |
+| What the video shows, and its sources | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) |
 
 ## Tools used
 
-- Tirion (Sonar): writes the code in this repo and the fixes on the patient. It runs on free models: Qwen and Nemotron on NVIDIA's endpoint, gpt-oss on Groq as a backup.
-- Omega (Future AGI): runs the agents and traces every agent call.
-- SonarQube Cloud: quality gate for this repo and for every fix on the patient.
-- Future AGI evaluation SDK: checks each morning report against the night's log.
-- Jira, GitHub issues, Slack and Discord: where the team follows the night.
+- **Tirion** (Sonar) writes the code in this repo and every fix. It runs on free models: Qwen and Nemotron on NVIDIA's endpoint, with gpt-oss on Groq as a backup.
+- **Omega** (Future AGI) runs the agents, saves their steps and traces every call. The Future AGI evaluation SDK checks each morning report against the log.
+- **SonarQube Cloud** is the quality gate for this repo and for every fix.
+- **Jira, GitHub, Slack and Discord** are where the team follows the night.
 
-Other AI tools besides Tirion: Claude (Anthropic) helped plan the work, write the Tirion prompts, the GitHub workflows and the docs, and review what Tirion wrote. It also built the [website](https://github.com/Swastikkkkk/lazarus-site) and the demo video, whose voice is the open Kokoro model. The TypeScript in `src/` and `test/` is written by Tirion; every run's log is in `tirion/logs/`.
+**Other AI tools besides Tirion:** Claude (Anthropic) helped plan the work, write the Tirion prompts, the GitHub workflows and the docs, and review what Tirion wrote. It also built the website and the demo video, whose voice is the open Kokoro model.
 
 ## License
 
