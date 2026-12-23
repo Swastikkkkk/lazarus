@@ -12,7 +12,7 @@ import { promises as fs } from "node:fs";
 import { writeMorningReport, type MorningOptions, type MorningResult } from "./nurse/morning.js";
 import { buildCardButtons, buildChatCard, slackCard } from "./handover/card.js";
 import { cardDiscordMessage, postDiscordMessage } from "./handover/discord.js";
-import { toPlain } from "./handover/links.js";
+import { toPlain, trimTrailingSlashes } from "./handover/links.js";
 import {
   buildEvalCases,
   createFutureAgiEvaluator,
@@ -30,8 +30,8 @@ interface Output {
 
 /** Reads one URL from the env: trimmed, without trailing slashes; empty means not set. */
 function readEnvUrl(env: NodeJS.ProcessEnv, name: string): string | undefined {
-  const value = env[name]?.trim().replace(/\/+$/, "");
-  return value === undefined || value === "" ? undefined : value;
+  const trimmed = env[name] === undefined ? undefined : trimTrailingSlashes(env[name].trim());
+  return trimmed === undefined || trimmed === "" ? undefined : trimmed;
 }
 
 export interface ReportCliOptions {

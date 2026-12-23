@@ -9,7 +9,7 @@
  */
 
 import type { Complication, MorningModel, TreatmentEntry } from "../nurse/chart.js";
-import { link, toSlack } from "./links.js";
+import { link, toSlack, trimTrailingSlashes } from "./links.js";
 
 /** One chat button: its label, its emoji and the URL it opens. */
 export interface CardButton {
@@ -277,7 +277,7 @@ export interface BuildChatCardOptions {
  * buildCardButtons() carry the other URLs.
  */
 export function buildChatCard(model: MorningModel, options: BuildChatCardOptions = {}): { subject: string; text: string } {
-  const siteUrl = (options.siteUrl ?? "").replace(/\/+$/, "");
+  const siteUrl = trimTrailingSlashes(options.siteUrl ?? "");
   const runStamp = model.runStamp ?? "";
   const pageBase = siteUrl !== "" && runStamp !== "" ? `${siteUrl}/nights/${runStamp}` : "";
   const fixCount = model.treatments.length;
@@ -336,7 +336,7 @@ export function buildCardButtons(
   model: MorningModel,
   options: BuildCardButtonsOptions = {},
 ): CardButton[] {
-  const siteUrl = options.siteUrl?.replace(/\/+$/, "") ?? "";
+  const siteUrl = trimTrailingSlashes(options.siteUrl ?? "");
   const runStamp = model.runStamp ?? "";
   const buttons: CardButton[] = [];
   const add = (label: string, emoji: string, url: string | undefined): void => {
